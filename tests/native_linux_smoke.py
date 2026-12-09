@@ -1,0 +1,572 @@
+#!/usr/bin/env python3
+"""Run the packaged Linux desktop app against disposable Git fixtures."""
+
+import argparse
+from contextlib import ExitStack, contextmanager
+import ctypes
+import json
+import os
+from pathlib import Path
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_BINARY = ROOT / "src-tauri/target/debug/branchwork"
+MAIN_WINDOW = "^Branchwork$"
+PICKER_WINDOW = "^Open Repository$"
+
+
+@contextmanager
+def background(command, *, env, log, cwd=None, stdout=None):
+    with log.open("w") as output:
+        process = subprocess.Popen(
+            command,
+            env=env,
+            cwd=cwd,
+            stdout=output if stdout is None else stdout,
+            stderr=output,
+            start_new_session=True,
+            text=True,
+        )
+        try:
+            yield process
+        finally:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+            if process.stdout is not None:
+                process.stdout.close()
+
+
+def isolated_environment(work):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(
+        GDK_BACKEND="x11",
+        GDK_SCALE="1",
+        GDK_DPI_SCALE="1",
+        GTK_THEME="Adwaita",
+        GTK_USE_PORTAL="0",
+        LIBGL_ALWAYS_SOFTWARE="1",
+        NO_AT_BRIDGE="1",
+        GSETTINGS_BACKEND="memory",
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_CONFIG_GLOBAL=os.devnull,
+        TAURI_WEBVIEW_AUTOMATION="true",
+    )
+    for key in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
+                "XDG_STATE_HOME", "XDG_RUNTIME_DIR"):
+        directory = work / key.lower()
+        directory.mkdir(mode=0o700)
+        env[key] = str(directory)
+    return env
+
+
+def wait(check, message, timeout=15):
+    deadline = time.monotonic() + timeout
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            result = check()
+            if result:
+                return result
+        except (OSError, RuntimeError) as error:
+            last_error = error
+        time.sleep(0.15)
+    raise AssertionError(message) from last_error
+
+
+def close_window(display, window):
+    """Send the same WM_DELETE_WINDOW event a window manager sends."""
+    class ClientMessage(ctypes.Structure):
+        _fields_ = [
+            ("type", ctypes.c_int),
+            ("serial", ctypes.c_ulong),
+            ("send_event", ctypes.c_int),
+            ("display", ctypes.c_void_p),
+            ("window", ctypes.c_ulong),
+            ("message_type", ctypes.c_ulong),
+            ("format", ctypes.c_int),
+            ("data", ctypes.c_long * 5),
+        ]
+
+    class XEvent(ctypes.Union):
+        _fields_ = [("client", ClientMessage), ("padding", ctypes.c_long * 24)]
+
+    xlib = ctypes.CDLL("libX11.so.6")
+    xlib.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    xlib.XOpenDisplay.restype = ctypes.c_void_p
+    xlib.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    xlib.XInternAtom.restype = ctypes.c_ulong
+    xlib.XSendEvent.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long,
+        ctypes.POINTER(XEvent),
+    ]
+    xlib.XCloseDisplay.argtypes = [ctypes.c_void_p]
+
+    connection = xlib.XOpenDisplay(display.encode())
+    if not connection:
+        raise RuntimeError(f"Could not connect to X11 display {display}")
+    try:
+        event = XEvent()
+        event.client.type = 33  # ClientMessage
+        event.client.display = connection
+        event.client.window = int(window)
+        event.client.message_type = xlib.XInternAtom(connection, b"WM_PROTOCOLS", 0)
+        event.client.format = 32
+        event.client.data[0] = xlib.XInternAtom(connection, b"WM_DELETE_WINDOW", 0)
+        event.client.data[1] = 0  # CurrentTime
+        if not xlib.XSendEvent(connection, int(window), 0, 0, ctypes.byref(event)):
+            raise RuntimeError("Could not send WM_DELETE_WINDOW")
+    finally:
+        xlib.XCloseDisplay(connection)
+
+
+class Desktop:
+    def __init__(self, port, env):
+        self.port = port
+        self.env = env
+        self.session = None
+
+    def request(self, method, path, payload=None, timeout=5):
+        request = Request(f"http://127.0.0.1:{self.port}{path}", method=method)
+        if payload is not None:
+            request.data = json.dumps(payload).encode()
+            request.add_header("Content-Type", "application/json")
+        try:
+            with urlopen(request, timeout=timeout) as reply:
+                return json.load(reply)["value"]
+        except HTTPError as error:
+            raise RuntimeError(error.read().decode()) from error
+
+    def launch(self, binary):
+        result = self.request(
+            "POST", "/session",
+            {"capabilities": {"alwaysMatch": {
+                "webkitgtk:browserOptions": {"binary": str(binary), "args": []},
+            }}},
+            timeout=40,
+        )
+        self.session = "/session/" + result["sessionId"]
+
+    def end_session(self):
+        if self.session:
+            try:
+                self.request("DELETE", self.session)
+            finally:
+                self.session = None
+
+    def js(self, script, *args):
+        return self.request(
+            "POST", self.session + "/execute/sync", {"script": script, "args": args},
+        )
+
+    def expect(self, expression, message, *args):
+        return wait(lambda: self.js("return " + expression, *args), message)
+
+    def xdo(self, *args, check=True):
+        return subprocess.run(
+            ["xdotool", *args], env=self.env, check=check,
+            capture_output=True, text=True, timeout=8,
+        ).stdout.strip()
+
+    def window(self, title):
+        def visible_window():
+            return self.xdo("search", "--onlyvisible", "--name", title, check=False)
+
+        return wait(visible_window, f"Missing X11 window {title}").splitlines()[-1]
+
+    def key(self, chord):
+        self.xdo("key", "--clearmodifiers", chord)
+
+    def type_text(self, value):
+        self.xdo("type", "--clearmodifiers", "--delay", "20", "--", value)
+
+    def open_repo(self, path):
+        self.xdo("windowfocus", "--sync", self.window(MAIN_WINDOW))
+        self.key("ctrl+o")
+        self.choose_folder(PICKER_WINDOW, 0 if path.name == "atlas-one" else 1, places=True)
+        self.expect("document.querySelector('#repo')?.textContent.trim() === arguments[0]",
+                    f"Native picker did not open {path.name}", path.name)
+
+    def choose_folder(self, title, row, *, places=False):
+        picker = self.window(title)
+        self.xdo("windowfocus", "--sync", picker)
+        time.sleep(0.5)  # GTK maps the dialog before its widgets accept input.
+        geometry = self.geometry(picker)
+
+        def click(x, y):
+            self.xdo("mousemove", str(geometry["X"] + x), str(geometry["Y"] + y), "click", "1")
+
+        # The driver's working directory contains only the two sorted fixture repos.
+        # GTK adds that folder to Places. Use picker-relative offsets in Adwaita.
+        if places:
+            click(85, 135)
+            time.sleep(0.6)
+        click(320, 85 + 26 * row)
+        click(geometry["WIDTH"] - 40, geometry["HEIGHT"] - 22)
+        wait(lambda: not self.xdo("search", "--onlyvisible", "--name", title, check=False),
+             f"Native picker did not close: {title}")
+
+    def geometry(self, window):
+        output = self.xdo("getwindowgeometry", "--shell", window)
+        return {key: int(value) for key, value in
+                (line.split("=", 1) for line in output.splitlines())}
+
+    def dimensions(self, window):
+        geometry = self.geometry(window)
+        return geometry["WIDTH"], geometry["HEIGHT"]
+
+
+def verify_workflow(app, checkouts, binary):
+    app.launch(binary)
+    app.expect(
+        "location.pathname.endsWith('workspace.html') && !!window.__TAURI__ "
+        "&& !document.querySelector('#workspace-error')?.textContent",
+        "Native Workspace did not load",
+    )
+    atlas_one = checkouts / "atlas-one"
+    app.expect("!document.querySelector('#browse-checkout').hidden", "Workspace picker unavailable")
+    app.js("document.querySelector('#browse-checkout').click()")
+    repository_picker = "^Choose Repository Folder$"
+    app.choose_folder(repository_picker, 0, places=True)
+    app.expect("document.querySelector('#repo-path').value === arguments[0]",
+               "Checkout picker did not fill the path", str(atlas_one))
+    app.expect("!document.querySelector('#repos > li')", "Picking a folder saved a repository unexpectedly")
+    app.js("document.querySelector('#browse-checkout').click()")
+    app.xdo("windowfocus", "--sync", app.window(repository_picker))
+    app.key("Escape")
+    app.expect("document.querySelector('#repo-path').value === arguments[0] "
+               "&& document.activeElement.id === 'browse-checkout'",
+               "Cancel did not preserve the checkout path and restore focus", str(atlas_one))
+    app.js("document.querySelector('#add').requestSubmit()")
+    app.expect("location.pathname.endsWith('workspace.html') "
+               "&& document.querySelector('#repos').textContent.includes('atlas-one')",
+               "Submitting a picked checkout did not save it in the workspace")
+    app.js("""
+        document.querySelector('#folder-path').value = arguments[0];
+        document.querySelector('#browse-discover').click();
+    """, str(checkouts / "missing-folder"))
+    app.choose_folder("^Choose Folder to Search$", 1)
+    atlas_two = checkouts / "atlas-two"
+    app.expect("document.querySelector('#folder-path').value === arguments[0]",
+               "Discovery picker did not fill the path", str(atlas_two))
+    app.js("document.querySelector('#discover').requestSubmit()")
+    app.expect("document.querySelector('#candidate-list').textContent.includes('atlas-two')",
+               "Discovery did not find the selected checkout")
+    print("Native workspace folder selection supports saving, cancellation, and discovery.", flush=True)
+
+    app.open_repo(atlas_one)
+    app.expect("document.querySelector('#subtitle')?.textContent.includes('16 commits')",
+               "Fixture history did not load")
+    print("Ctrl+O opened the repository in the native GTK picker.", flush=True)
+
+    app.js("""
+        document.querySelector('[data-branch="feature/saved-places"]').dispatchEvent(
+            new MouseEvent('contextmenu', {bubbles:true, button:2, clientX:160, clientY:240}));
+        [...document.querySelectorAll('[role=menuitem]')].find(
+            item=>item.textContent==='Compare commits with current branch').click();
+    """)
+    app.expect("!!document.querySelector('dialog[open] button.file')", "Branch comparison did not load")
+    app.js("document.querySelector('dialog[open] button.file').click()")
+    app.expect("!!document.querySelector('dialog[open] .divergence-commit')",
+               "Opening the commit left the comparison")
+    app.key("Escape")
+    app.expect("document.activeElement === document.querySelector('dialog[open] button.file')",
+               "Returning to the comparison did not restore focus")
+    app.key("Escape")
+    app.expect("!document.querySelector('dialog[open]')", "Comparison did not close")
+    app.js("""
+        document.querySelector('[data-branch="feature/saved-places"]').dispatchEvent(
+            new MouseEvent('contextmenu', {bubbles:true, button:2, clientX:160, clientY:240}));
+        [...document.querySelectorAll('[role=menuitem]')].find(
+            item=>item.textContent==='Merge into current branch…').click();
+    """)
+    app.expect("!!document.querySelector('dialog[open] [data-merge-outcome]')?.textContent",
+               "The merge confirmation did not explain the relationship between the branches")
+    app.key("Escape")
+    app.expect("!document.querySelector('dialog[open]')", "Merge confirmation did not close")
+
+    app.js("""
+        document.querySelector('[data-branch="feature/saved-places"]').dispatchEvent(
+            new MouseEvent('contextmenu', {bubbles:true, button:2, clientX:160, clientY:240}));
+        [...document.querySelectorAll('[role=menuitem]')].find(
+            item=>item.textContent==='Compare files with HEAD').click();
+    """)
+    app.expect("!!document.querySelector('dialog[open] .compare-file summary')",
+               "The native comparison did not load its first file page")
+    app.js("document.querySelector('dialog[open] .compare-file summary').click()")
+    app.expect("!!document.querySelector('dialog[open] .compare-file [data-patch][data-loaded=true]')",
+               "Opening a comparison file did not load its patch")
+    app.key("Escape")
+    app.expect("!document.querySelector('dialog[open]')", "File comparison did not close")
+
+    app.js("document.querySelector('#changesNav').click()")
+    app.expect("document.querySelector('#workPatch')?.dataset.loaded === 'true'",
+               "Local diff did not load")
+    for path in ("src/filters.js", "docs/trails.md"):
+        app.js("""
+            const search = document.querySelector('#changedFileSearch');
+            search.value = arguments[0];
+            search.dispatchEvent(new Event('input', {bubbles:true}));
+            search.focus();
+        """, path)
+        app.key("Down")
+        app.expect("document.activeElement.title === arguments[0]",
+                   "Down did not focus the matching changed file", path)
+        app.key("Return")
+        app.expect("document.activeElement.title === arguments[0] "
+                   "&& document.querySelector('.patchhead strong')?.textContent === arguments[0] "
+                   "&& document.querySelector('#workPatch')?.dataset.loaded === 'true'",
+                   "Opening the changed file lost keyboard focus", path)
+    app.js("""
+        [...document.querySelectorAll('#workPatch button')]
+            .find(button => button.textContent.includes('Stage hunk')).click()
+    """)
+    app.expect("document.querySelector('#commitHelp')?.textContent.includes('1 staged file')",
+               "Hunk was not staged")
+    subject = "Commit hunk from native app"
+    app.js("""
+        const input = document.querySelector('#msg');
+        input.value = arguments[0];
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    """, subject)
+    app.expect("!!document.querySelector('#commit:enabled')", "Staging did not finish")
+    app.js("document.querySelector('#commit').click()")
+    app.expect("!!document.querySelector('#viewCommit:enabled')", "Commit did not finish")
+    changed = subprocess.check_output(
+        ["git", "-C", str(atlas_one), "show", "--format=", "--name-only", "HEAD"],
+        env=app.env, text=True,
+    ).strip()
+    assert changed == "docs/trails.md", f"Unexpected files in commit: {changed}"
+    app.js("document.querySelector('#viewCommit').click()")
+    app.expect("document.querySelector('.row.sel .subject')?.textContent.includes(arguments[0])",
+               "New commit was not selected", subject)
+    app.expect("!!document.querySelector('[data-diff]')", "Changed files did not load")
+    pane_width = "Math.round(document.getElementById(arguments[0]).getBoundingClientRect().width)"
+    widths = {}
+    for pane, direction in (("navigation", "Right"), ("inspector", "Left")):
+        original = app.expect(pane_width, f"{pane} had no visible width", pane)
+        app.js("""
+            document.querySelector(`[role=separator][aria-controls="${arguments[0]}"]`).focus()
+        """, pane)
+        app.key("shift+" + direction)
+        widths[pane] = original + 40
+        app.expect(pane_width + " === arguments[1]", f"{pane} did not resize", pane, widths[pane])
+
+    app.js("document.querySelector('[data-diff]').click()")
+    diff_text = app.expect("document.querySelector('#diffBody')?.textContent.includes('Before') "
+                           "&& document.querySelector('#diffBody').textContent",
+                           "Commit diff did not load")
+    title = app.js("return document.querySelector('.diffnav strong')?.textContent")
+    selected_line = app.js("""
+        const line = document.querySelector('#diffBody [data-review-side="after"]');
+        line.click();
+        return line.dataset.reviewLine;
+    """)
+
+    app.open_repo(checkouts / "atlas-two")
+    # Advance the other checkout far enough to move the reviewed commit off page one.
+    def git(*args):
+        return subprocess.check_output(["git", "-C", atlas_one, *args], env=app.env, text=True).strip()
+
+    reviewed = git("rev-parse", "HEAD")
+    tree = git("rev-parse", "HEAD^{tree}")
+    tip = reviewed
+    for index in range(100):
+        tip = git("commit-tree", tree, "-p", tip, "-m", f"Arrived while away {index+1}")
+    git("update-ref", "HEAD", tip, reviewed)
+
+    app.xdo("windowfocus", "--sync", app.window(MAIN_WINDOW))
+    app.key("ctrl+k")
+    app.expect("!!document.querySelector('.desktop-switcher[open]')",
+               "Ctrl+K did not open the switcher")
+    app.type_text("atlas-one")
+    app.expect("!!document.querySelector('.desktop-switcher [role=option]')",
+               "Switcher did not find Atlas One")
+    app.key("Return")
+
+    def expect_restored_diff():
+        app.expect("document.querySelector('#repo')?.textContent.trim() === 'atlas-one'",
+                   "Atlas One was not restored")
+        app.expect(
+            "document.querySelector('.diffnav strong')?.textContent === arguments[0] "
+            "&& document.querySelector('#diffBody')?.textContent === arguments[1]",
+            "Selected commit diff was not restored", title, diff_text,
+        )
+        app.expect("document.querySelector('#diffBody [data-review-side=after][aria-pressed=true]')"
+                   "?.dataset.reviewLine === arguments[0]",
+                   "The selected diff line was not restored", selected_line)
+
+    expect_restored_diff()
+    app.expect("document.querySelector('#historyPageStatus')?.textContent === 'Page 2' "
+               "&& document.querySelector('.row.sel')?.dataset.id === arguments[0]",
+               "The selected commit did not follow the updated history", reviewed)
+    print("Staged and committed a hunk, then restored the commit diff with Ctrl+K.", flush=True)
+    app.js("document.querySelector('#closeDiff').focus()")
+    app.key("ctrl+k")
+    app.expect("!!document.querySelector('.desktop-switcher[open]')",
+               "Ctrl+K did not open from the saved diff")
+    app.key("Escape")
+    app.expect("document.activeElement.id === 'closeDiff'", "Escape did not restore diff focus")
+
+    window = app.window(MAIN_WINDOW)
+    size = (1080, 720)
+    app.xdo("windowsize", window, *map(str, size))
+    wait(lambda: app.dimensions(window) == size, "Native resize did not apply")
+    close_window(app.env["DISPLAY"], window)
+    wait(lambda: not app.xdo("search", "--onlyvisible", "--name", MAIN_WINDOW, check=False),
+         "Native window did not close")
+    app.end_session()
+    app.launch(binary)
+    expect_restored_diff()
+    relaunched = app.window(MAIN_WINDOW)
+    wait(lambda: app.dimensions(relaunched) == size, "Window size was not restored")
+    app.js("document.querySelector('#closeDiff').click()")
+    for pane, width in widths.items():
+        app.expect(pane_width + " === arguments[1]", f"{pane} width was not restored", pane, width)
+    print("Escape restored focus. Native relaunch restored checkout, diff, window and pane sizes.",
+          flush=True)
+    verify_destination_pickers(app, checkouts)
+
+
+def verify_destination_pickers(app, checkouts):
+    destinations = checkouts.parent / "destinations"
+    clone_parent = destinations / "clones"
+    worktree_parent = destinations / "worktrees"
+    for path in (clone_parent, worktree_parent):
+        path.mkdir(parents=True)
+
+    app.js("document.querySelector('#worktreesNav').click()")
+    app.expect("document.querySelector('[data-browse-parent]')?.disabled === false",
+               "Worktree parent picker did not become ready")
+    app.js("""
+        document.querySelector('#worktree-new-path').value = arguments[0];
+        document.querySelector('[data-browse-parent]').click();
+    """, str(destinations / "missing-parent" / "saved-places"))
+    app.choose_folder("^Choose Parent Folder for Worktree$", 1)
+    worktree = worktree_parent / "saved-places"
+    app.expect("document.querySelector('#worktree-new-path').value === arguments[0]",
+               "Worktree picker did not retain the new folder name", str(worktree))
+    app.js("document.querySelector('[data-find-branch]').click()")
+    app.expect("[...document.querySelectorAll('.branch-picker-result strong')].some("
+               "name=>name.textContent==='feature/saved-places')", "Worktree branch picker did not load")
+    app.js("""
+        [...document.querySelectorAll('.branch-picker-result')].find(
+            row=>row.querySelector('strong').textContent==='feature/saved-places').click();
+    """)
+    app.expect("document.querySelector('#worktree-start').value==='refs/heads/feature/saved-places'",
+               "The selected branch did not fill the worktree form")
+    app.js("document.querySelector('.worktree-dialog form').requestSubmit()")
+    wait(lambda: (worktree / ".git").is_file(), "Worktree was not created at the selected path")
+    app.expect("document.querySelector('.worktree-list').textContent.includes(arguments[0])",
+               "The new worktree was not displayed", str(worktree))
+
+    app.js("location.assign('/workspace.html?overview=1')")
+    app.expect("!document.querySelector('#manage')?.hidden", "Workspace controls did not reload")
+    app.js("""
+        document.querySelector('.clone-panel').open = true;
+        document.querySelector('#clone-source').value = arguments[0];
+        document.querySelector('#clone-destination').value = arguments[1];
+        document.querySelector('#browse-clone-parent').click();
+    """, str(checkouts / "atlas-one"), str(destinations)+"/")
+    app.choose_folder("^Choose Parent Folder for Clone$", 0)
+    app.expect("document.querySelector('#clone-destination').value === arguments[0] "
+               "&& !document.querySelector('#clone-destination').checkValidity()",
+               "Clone must wait for a new folder name", str(clone_parent)+"/")
+    app.xdo("windowfocus", "--sync", app.window(MAIN_WINDOW))
+    app.expect("document.activeElement.id === 'clone-destination'",
+               "Folder selection did not move focus to the clone destination")
+    app.type_text("atlas-clone")
+    app.expect("document.querySelector('#clone-destination').value === arguments[0] "
+               "&& document.querySelector('#clone-destination').checkValidity()",
+               "Typing the clone name did not complete the path", str(clone_parent / "atlas-clone"))
+    app.js("document.querySelector('#clone').requestSubmit()")
+    app.expect("document.querySelector('#repo')?.textContent.trim() === 'atlas-clone'",
+               "The cloned checkout did not open")
+    assert (clone_parent / "atlas-clone" / ".git").is_dir()
+    print("Native parent pickers support a new linked worktree and clone destination.", flush=True)
+
+
+def run(binary):
+    with tempfile.TemporaryDirectory(prefix="branchwork-native-") as directory, ExitStack() as stack:
+        work = Path(directory)
+        env = isolated_environment(work)
+        checkouts = work / "checkouts"
+        checkouts.mkdir()
+        for name in ("atlas-one", "atlas-two"):
+            subprocess.run([sys.executable, str(ROOT / "demo.py"), str(checkouts / name)],
+                           env=env, check=True, stdout=subprocess.DEVNULL)
+
+        xvfb_log = work / "xvfb.log"
+        driver_log = work / "webdriver.log"
+        xvfb = stack.enter_context(background(
+            ["Xvfb", "-displayfd", "1", "-screen", "0", "1440x900x24", "-ac"],
+            env=env, log=xvfb_log, stdout=subprocess.PIPE,
+        ))
+        if not select.select([xvfb.stdout], [], [], 10)[0]:
+            raise RuntimeError(f"Timed out starting Xvfb\n{xvfb_log.read_text()}")
+        display = xvfb.stdout.readline().strip()
+        if not display.isdecimal():
+            raise RuntimeError(f"Could not start Xvfb\n{xvfb_log.read_text()}")
+        env["DISPLAY"] = ":" + display
+
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        stack.enter_context(background(
+            ["WebKitWebDriver", "--host=127.0.0.1", f"--port={port}"],
+            env=env, log=driver_log, cwd=checkouts,
+        ))
+        app = Desktop(port, env)
+        try:
+            wait(lambda: app.request("GET", "/status").get("ready"), "WebDriver unavailable")
+            verify_workflow(app, checkouts, binary)
+        except Exception:
+            if app.session:
+                try:
+                    print("App contents:", app.js("return document.body.innerText.slice(0, 2400)"),
+                          file=sys.stderr)
+                except (OSError, RuntimeError):
+                    pass
+            print("WebKitWebDriver log:", driver_log.read_text()[-4000:], file=sys.stderr)
+            raise
+        finally:
+            try:
+                app.end_session()
+            except (OSError, RuntimeError):
+                pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, default=DEFAULT_BINARY,
+                        help=f"Packaged desktop executable (default: {DEFAULT_BINARY.relative_to(ROOT)})")
+    binary = parser.parse_args().binary.resolve()
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        parser.error(f"Desktop executable is missing or not executable: {binary}")
+    missing = [tool for tool in ("git", "Xvfb", "WebKitWebDriver", "xdotool")
+               if not shutil.which(tool)]
+    if missing:
+        parser.error("Install required commands: " + ", ".join(missing))
+    if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        parser.error("Run under dbus-run-session, or supply a D-Bus session bus")
+    run(binary)
+
+
+if __name__ == "__main__":
+    main()

@@ -4,18 +4,17 @@ This comparison covers the Git Log commit menu and the branches popup/tree in In
 
 | Workflow | Branchwork prototype |
 | --- | --- |
-| Inspect a commit | Copy revision, compare with HEAD or another revision, diff tracked files against the working tree, browse a revision, download a first-parent Git patch, list containing branches and jump to visible parents/children. Text blob previews support UTF-8 up to 1 MiB. |
-| Apply a commit | Create branch or lightweight tag, check out a detached revision, cherry-pick, or revert. For a merge commit, choose its mainline parent. |
-| Edit HEAD | Change the message, undo the commit into local changes, or move the current branch using a soft or mixed reset. |
-| Edit a local series | Reword an older commit, drop a commit, or squash a linear range through HEAD. Publication checks use local remote-tracking refs and tags. The rewrite dialog supports up to 500 commits and saves the previous tip under refs/branchwork/backups/. Create a fixup! or squash! commit from staged changes for later autosquash. |
-| Work with branches | Filter history, compare committed file contents, compare branch-only commit lists, compare with the working tree, create, switch, rename, delete a merged local branch, merge into current, or rebase current onto selected. |
-| Remote tracking | Check out a remote-tracking branch under a new local name, fast-forward the current tracking branch, or push normally to an existing upstream. A configured remote and suitable credentials are required. |
-| Conflicts | Finish conflict resolution in your IDE. Branchwork shows the repository path and refreshes when its window regains focus. |
+| Inspect a commit | Copy a revision, compare with HEAD or another branch, diff tracked files against the working tree, search or browse files at the revision, download a first-parent Git patch, search branches pointing at or containing the commit, and jump to visible parents or children. Text blob previews support UTF-8 up to 1 MiB. |
+| Apply commits | Create a branch or lightweight tag, check out a detached revision, or cherry-pick or revert a commit. The commit selection toolbar also supports reviewing, ordering, and applying a series. Cherry-pick one commit or a series to an inactive local branch while keeping the current checkout. For a merge commit, act on it individually in the destination checkout and choose its mainline parent. |
+| Edit HEAD | Change the message, undo the commit into local changes, or review a soft, mixed, keep, or hard reset. Moving the tip creates a history backup, and hard reset saves existing tracked edits in a stash. |
+| Edit a local series | Reword an older commit, drop a commit, squash a linear range through HEAD, or review and apply autosquash. The interactive rebase planner can reorder, drop, squash, or fix up individual commits. Publication checks use local remote-tracking refs and tags. Rewrite reviews support up to 500 commits and save the previous tip under refs/branchwork/backups/. |
+| Work with branches | Filter history, compare tips or changes since a common ancestor, compare branch-only commit lists, compare with the working tree, create, switch, rename, delete a merged local branch, merge into current, or rebase current onto selected. |
+| Remote tracking | Check out a tracking branch, fetch one remote branch, fast-forward a local tracking branch, or push to an upstream. Clone, configure remotes, set an upstream, pull with rebase, and review a branch for deletion on the server. A branch checked out in a different worktree must be updated there. |
+| Conflicts | Review the conflict sides, stage a resolution, and continue, skip, or abort supported Git operations. The conflict panel also shows the repository path. |
 
 ## Differences to consider when testing
 
-- The desktop IDE also has an interactive rebase editor, worktree creation, a three-way conflict editor, additional reset modes, more multi-selection actions and operations on arbitrary selected commits pushed to remotes.
-- Remote configuration, changing upstreams, deleting remote branches, pull with rebase, updating noncurrent branches, and compound checkout/update or checkout/rebase commands are outside this build.
+- The desktop IDE also offers the merge reset mode, more multi-selection actions, and operations on arbitrary selected commits pushed to remotes.
 - Compare two revisions by marking the first in its context menu. Patch export uses the selected commit's first-parent delta and includes binary patches.
 - The sample repository has no upstream. Remote actions appear when you run Branchwork on a clone with tracking configured.
 
@@ -31,20 +30,24 @@ This comparison covers the Git Log commit menu and the branches popup/tree in In
 
 | Object under the pointer | Available actions |
 | --- | --- |
-| Repository name | Show all history or local changes, refresh, copy repository path, stash tracked edits. |
-| Local or remote-tracking branch in the sidebar | View history, compare commits or files with the current checkout, create a branch at the tip. Local branches also have switch, rename, merge, rebase and merged-branch deletion. Tracking adds checkout, update or push according to the selected ref. |
-| Branch badge | Filter history to that branch, compare history or tracked files, copy branch name. |
+| Repository name | Show all history or local changes, refresh, copy repository path, stash changes with an option to include untracked files. |
+| Local or remote-tracking branch in the sidebar | View history, compare commits or files with the current checkout, create a branch at the tip. Local branches also have switch, rename, merge, rebase and merged-branch deletion. Tracking adds checkout, stale-branch review, update or push according to the selected ref. |
+| Branch badge | Use the same branch actions as in the sidebar, subject to the checkout and tracking state. |
 | Tag in the sidebar or Log | Locate its commit, compare with HEAD, browse the tagged tree, export a patch, branch from it, copy its name. |
-| Commit, or pair of revisions | Inspect changes, browse files, cherry-pick, revert, create a branch or tag, edit eligible history. Select the first revision, then open the second revision’s menu to compare. |
+| Commit, or pair of revisions | Inspect changes, browse files, cherry-pick, revert, create a branch or tag, edit eligible history. A branch-tip commit also offers actions for the named branches pointing at it. Select the first revision, then open the second revision’s menu to compare. |
 | Author in the Log | Show this author’s commits across branches or copy their name. |
 | File in a commit | Show the diff, copy its repository-relative path, see the history of the file or its containing directory. |
 | Unstaged or staged file | Show its diff and history. Stage the whole unstaged file, or unstage the staged file while keeping its working copy. |
 | Hunk in a diff | Copy the hunk. In Local Changes, stage or unstage just the chosen hunk. Read-only comparisons offer inspection and copying. |
-| Stash entry | Inspect saved changes, apply while keeping the entry, or copy its object ID. |
+| Stash entry | Inspect saved changes, apply and keep, apply and remove on success, drop, or copy its object ID. |
 
-## Other objects worth supporting
+## Additional review and bulk actions
 
-- A selected range of lines could offer stage or unstage just those lines, plus blame and line history.
-- A named remote could offer fetch, inspect its URL, and show tracking relationships.
-- A worktree could open its checkout and show its branch and dirty state.
-- A multi-file selection could stage, unstage, or export the selected files together.
+- Text diffs support line blame and history, and a regular worktree file can stage or unstage selected changes in one hunk.
+- The conflict editor compares Git’s three versions and can take either side or both per recognized conflict block. Regular modify/delete conflicts have an explicit deletion action.
+- The Remotes panel lists URLs, starts fetches, configures upstreams, and reviews stale local tracking refs before removal.
+- A local branch’s Remote actions can switch to it and fast-forward from upstream, or switch and replay its local commits with rebase.
+- The Worktrees panel can open a checkout, add a linked worktree, or remove an eligible clean worktree.
+- **Clean up merged branches** lists merged local branches, skips branches checked out in worktrees, and reports each selected deletion.
+- A multi-file selection can stage, unstage, or export selected changes. Export staged and unstaged parts separately, or combine selected paths into one patch against the last commit.
+- A commit selection can export an ordered mailbox series for `git am`, including binary changes.

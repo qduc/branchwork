@@ -57,18 +57,26 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
         return Err("The index changed. Refresh and review this file again.".into());
     }
     let op = r.get("op")?;
+    if matches!(op, "stage-batch" | "unstage-batch") {
+        return batch(repo, r, op == "stage-batch");
+    }
     let area = match op {
-        "stage-file" => "unstaged",
-        "unstage-file" | "unstage-hunk" => "staged",
+        "stage-file" | "stage-lines" => "unstaged",
+        "unstage-file" | "unstage-hunk" | "unstage-lines" => "staged",
         _ => return Err("Unknown index action.".into()),
     };
     let file = safe_file(r.get("file")?)?;
-    let full = patch(repo, file, area)?;
-    if full.as_bytes() != r.body {
-        return Err("This patch changed. Refresh and review the file again.".into());
-    }
+    let hunk = if matches!(op, "stage-lines" | "unstage-lines" | "unstage-hunk") {
+        Some(r.get("hunk")?.parse().map_err(|_| "Invalid hunk number.")?)
+    } else { None };
+    let (full,index) = reviewed_patch(repo, r, file, area, hunk)?;
     if full.lines().filter(|line| line.starts_with("diff --git ")).count() != 1 {
         return Err("This action requires a single file patch.".into());
+    }
+    if matches!(op, "stage-lines" | "unstage-lines") {
+        let patch = selected_lines(&full, index, r.get("lines")?, op == "unstage-lines")?;
+        with_input(repo, &["apply", "--cached", "--whitespace=nowarn", "-"], patch.as_bytes())?;
+        return Ok(answer(JSON, "{\"ok\":true}".into()));
     }
     let binary = full.lines().any(|line| line.starts_with("Binary files ") && line.ends_with(" differ"));
     if binary && op == "stage-file" {
@@ -77,7 +85,6 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
         unstage_binary(repo, file)?;
     } else {
         let patch = if op == "unstage-hunk" {
-            let index = r.get("hunk")?.parse().map_err(|_| "Invalid hunk number.")?;
             one_hunk(&full, index)?
         } else { full };
         let mut args = vec!["apply", "--cached", "--whitespace=nowarn"];
@@ -86,4 +93,105 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
         with_input(repo, &args, patch.as_bytes())?;
     }
     Ok(answer(JSON, "{\"ok\":true}".into()))
+}
+
+pub(super) fn selected_files<'a>(body: &'a [u8], available: &[String]) -> Result<Vec<&'a str>> {
+    let selection = std::str::from_utf8(body).map_err(|_| "Choose UTF-8 file paths.")?;
+    let files = selection.split('\0').map(safe_file).collect::<Result<Vec<_>>>()?;
+    if files.is_empty() || files.len() > 200 {
+        return Err("Choose between 1 and 200 files.".into());
+    }
+    let available: std::collections::HashSet<_> = available.iter().map(String::as_str).collect();
+    let mut unique = std::collections::HashSet::new();
+    for file in &files {
+        if !available.contains(file) || !unique.insert(*file) {
+            return Err("The selected files changed. Refresh and review the selection again.".into());
+        }
+    }
+    Ok(files)
+}
+
+fn batch(repo: &Path, request: &Request, stage: bool) -> Result<Response> {
+    let changed = status(repo)?;
+    let available = if stage { changed.unstaged } else { changed.staged };
+    let files = selected_files(&request.body, &available)?;
+    if stage {
+        if files.iter().any(|file| fs::symlink_metadata(repo.join(file)).is_ok_and(|metadata| metadata.is_dir())) {
+            return Err("Stage directories or submodules individually.".into());
+        }
+        let mut args = vec!["add", "-A", "--"];
+        args.extend_from_slice(&files);
+        run(repo, &args)?;
+    } else {
+        let head = cmd(repo).args(["rev-parse", "--quiet", "--verify", "HEAD"])
+            .output().map_err(|error| error.to_string())?;
+        let source = if head.status.code() == Some(1) {
+            with_input(repo, &["mktree"], b"")?.trim().to_owned()
+        } else {
+            checked(head)?.trim().to_owned()
+        };
+        let mut args = vec!["restore", "--staged", "--source", source.as_str(), "--"];
+        args.extend_from_slice(&files);
+        run(repo, &args)?;
+    }
+    Ok(answer(JSON, "{\"ok\":true}".into()))
+}
+
+fn selected_lines(full: &str, hunk: usize, indices: &str, reverse: bool) -> Result<String> {
+    let header = full.split_once("\n@@ ").map(|(header, _)| header).unwrap_or(full);
+    let unsupported = || "Select a whole hunk for new, deleted, or mode-changing files.".to_owned();
+    if !header.lines().any(|line| line.starts_with("index ") &&
+        matches!(line.split_whitespace().last(), Some("100644" | "100755"))) ||
+       header.lines().any(|line| line.starts_with("old mode ") || line.starts_with("new mode ") ||
+           line.starts_with("--- /dev/null") || line.starts_with("+++ /dev/null")) {
+        return Err(unsupported());
+    }
+    let selected = indices.split(',').map(|index| index.parse::<usize>().map_err(|_| "Invalid selected patch line."))
+        .collect::<std::result::Result<std::collections::BTreeSet<_>, _>>()?;
+    if selected.len() > 200 { return Err("Choose up to 200 changed lines.".into()); }
+    let patch = one_hunk(full, hunk)?;
+    let mut lines = patch.split_inclusive('\n');
+    let prefix = lines.by_ref().take_while(|line| !line.starts_with("--- "))
+        .filter(|line| !line.starts_with("index ")).collect::<String>();
+    // The paths stay on their original sides. This operation only accepts same-path text diffs.
+    let paths = header.lines().filter(|line| line.starts_with("--- ") || line.starts_with("+++ "))
+        .collect::<Vec<_>>();
+    if paths.len() != 2 { return Err(unsupported()); }
+    let header = lines.find(|line| line.starts_with("@@ ")).ok_or("Missing text hunk.")?;
+    let range = header.split_whitespace().nth(if reverse { 2 } else { 1 }).ok_or("Invalid text hunk.")?;
+    let start = range.get(1..).and_then(|value| value.split(',').next())
+        .and_then(|value| value.parse::<usize>().ok()).ok_or("Invalid text hunk position.")?;
+    let mut old_count = 0;
+    let mut new_count = 0;
+    let mut applied = 0;
+    let mut body = String::new();
+    for (index, line) in lines.enumerate() {
+        let (marker, text) = line.split_at_checked(1).ok_or("Invalid text hunk.")?;
+        let marker = match (marker, reverse) {
+            ("+", true) | ("-", false) => '-',
+            ("-", true) | ("+", false) => '+',
+            (" ", _) => ' ',
+            _ => return Err("Select a whole hunk when the patch has no final newline.".into()),
+        };
+        let chosen = selected.contains(&index);
+        if chosen {
+            if marker == ' ' { return Err("Choose added or removed lines.".into()); }
+            applied += 1;
+        }
+        let output = match (marker, chosen) {
+            ('+', false) => continue,
+            ('-', false) => ' ',
+            _ => marker,
+        };
+        old_count += usize::from(output != '+');
+        new_count += usize::from(output != '-');
+        body.push(output);
+        body.push_str(text);
+    }
+    if applied == 0 || applied != selected.len() {
+        return Err("The selected lines no longer match this hunk.".into());
+    }
+    let new_start = if old_count == 0 { start.saturating_add(1) }
+        else if new_count == 0 { start.saturating_sub(1) } else { start };
+    Ok(format!("{prefix}{}\n{}\n@@ -{start},{old_count} +{new_start},{new_count} @@\n{body}", paths[0], paths[1]))
 }

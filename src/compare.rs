@@ -1,0 +1,221 @@
+use super::*;
+
+struct ChangedFile<T> {
+    status: T,
+    path: T,
+    old_path: Option<T>,
+}
+
+impl<T: AsRef<str>> ChangedFile<T> {
+    fn json(&self, source: &str) -> String {
+        let previous = self.old_path.as_ref().map_or_else(String::new, |path| {
+            format!(",\"oldPath\":{}", json(path.as_ref()))
+        });
+        format!("{{\"path\":{},\"status\":{}{previous}{source}}}", json(self.path.as_ref()), json(self.status.as_ref()))
+    }
+}
+
+fn changed_files<T: AsRef<str>>(mut fields: impl Iterator<Item = Result<T>>) -> impl Iterator<Item = Result<ChangedFile<T>>> {
+    std::iter::from_fn(move || {
+        let status = fields.next()?;
+        Some((|| {
+            let status = status?;
+            let path = fields.next().ok_or("Missing changed-file path.")??;
+            let (path, old_path) = if status.as_ref().starts_with(['R', 'C']) {
+                (fields.next().ok_or("Missing destination path.")??, Some(path))
+            } else {
+                (path, None)
+            };
+            Ok(ChangedFile { status, path, old_path })
+        })())
+    })
+}
+
+fn files_in_text(output: &str) -> impl Iterator<Item = Result<ChangedFile<&str>>> {
+    changed_files(output.split_terminator('\0').map(Ok))
+}
+
+pub(super) fn file_rows(output: &str, source: Option<&str>) -> Result<Vec<String>> {
+    let source = source.map_or_else(String::new, |name| format!(",\"source\":{}", json(name)));
+    files_in_text(output).map(|file| Ok(file?.json(&source))).collect()
+}
+
+pub(super) fn file_paths(output: &str) -> Result<Vec<&str>> {
+    files_in_text(output).map(|file| Ok(file?.path)).collect()
+}
+
+fn list_changes(repo: &Path, from: &str, to: &str) -> Command {
+    let mut args = diff_args();
+    args.extend(["--find-renames", "--name-status", "-z", from, to, "--"]);
+    let mut git = cmd(repo);
+    git.args(args);
+    git
+}
+
+pub(super) fn page_files(
+    workspace: &workspace::Workspace, repo: &Path, git: &mut Command, request: &Request,
+) -> Result<String> {
+    const PAGE_SIZE: usize = 50;
+    let mut page = request.get("filePage")?.parse::<usize>()
+        .ok().filter(|page| *page <= usize::MAX / PAGE_SIZE - 1)
+        .ok_or("Invalid changed-file page.")?;
+    let locate = request.query.get("locateFile").map(|path| safe_file(path)).transpose()?;
+    let query = request.query.get("q").map_or("", String::as_str).trim().to_lowercase();
+    let job = workspace.file_list_jobs.for_request(repo, request)?;
+    let untracked = GitRead::default();
+    let task = job.as_ref().map_or(&untracked, |job| job.process());
+    read_cancellable_git_stream(git, None, task, |stdout| {
+        let names = stdout.split(0).map(|field| {
+            String::from_utf8(field.map_err(|error| error.to_string())?)
+                .map_err(|_| "This view requires UTF-8 text.".into())
+        });
+        let mut all = 0;
+        let mut total = 0;
+        let mut rows = Vec::new();
+        let mut located = None;
+        for file in changed_files(names) {
+            let file = file?;
+            all += 1;
+            if !query.is_empty() && ![Some(&file.path), file.old_path.as_ref()].into_iter().flatten()
+                .any(|path| path.to_lowercase().contains(&query)) {
+                continue;
+            }
+            let file_page = total / PAGE_SIZE;
+            if let Some(path) = locate {
+                if located.is_none() && file_page != page {
+                    page = file_page;
+                    rows.clear();
+                }
+                if file.path == path || file.old_path.as_deref() == Some(path) { located = Some(total); }
+            }
+            if file_page == page { rows.push(file); }
+            total += 1;
+        }
+        if locate.is_some() && located.is_none() {
+            page = 0;
+            rows.clear();
+        }
+        let pages = usize::max(total.div_ceil(PAGE_SIZE), 1);
+        if page >= pages { return Err("This changed-file page is no longer available.".into()); }
+        let start = page * PAGE_SIZE;
+        let end = start + rows.len();
+        let located = located.map_or_else(|| "null".to_owned(), |index| index.to_string());
+        let files = rows.iter().map(|file| file.json("")).collect::<Vec<_>>().join(",");
+        Ok((format!("\"files\":[{files}],\"all\":{all},\"total\":{total},\"page\":{page},\"pages\":{pages},\"start\":{start},\"end\":{end},\"located\":{located}"), false))
+    })
+}
+
+pub(super) fn file_patch(repo: &Path, request: &Request, from: &str, to: &str, path: &str, old_path: Option<&str>) -> Result<Response> {
+    let mut args = diff_args();
+    if old_path.is_some() { args.push("--find-renames"); }
+    let nested = old_path.is_some_and(|old| path.strip_prefix(old).is_some_and(|suffix| suffix.starts_with('/'))
+        || old.strip_prefix(path).is_some_and(|suffix| suffix.starts_with('/')));
+    // Excluding an ancestor's descendants would hide one side of this rename.
+    if nested { args.push("--diff-filter=R"); }
+    args.extend([from, to, "--"]);
+    let pathspecs;
+    if nested {
+        args.push(path);
+        args.extend(old_path);
+    } else {
+        pathspecs = std::iter::once(path).chain(old_path).flat_map(exact_file_pathspecs).collect::<Vec<_>>();
+        use_file_pathspecs(&mut args, &pathspecs);
+    }
+    if patch_pages::requested(request) { return patch_pages::read(repo, &args, request, false); }
+    if patch_preview::requested(request) { return patch_preview::read(repo, &args, false, false); }
+    Ok(answer(TEXT, run(repo, &args)?))
+}
+
+fn relationship(repo: &Path, from: &str, to: &str) -> Result<Response> {
+    let output = cmd(repo).args(["merge-base", "--all", from, to])
+        .output().map_err(|error| error.to_string())?;
+    let relation = if output.status.code() == Some(1) && output.stdout.is_empty() {
+        "no-common-ancestor"
+    } else {
+        let bases = checked(output)?;
+        if bases.lines().any(|base| base == to) {
+            "already-merged"
+        } else if bases.lines().any(|base| base == from) {
+            "fast-forward"
+        } else {
+            "diverged"
+        }
+    };
+    Ok(answer(JSON, format!("{{\"relationship\":{}}}", json(relation))))
+}
+
+pub(super) fn handle(workspace: &workspace::Workspace, repo: &Path, r: &Request) -> Result<Response> {
+    let from = revision(repo, r.get("from")?)?;
+    let to = revision(repo, r.get("to")?)?;
+    match r.query.get("mode").map(String::as_str) {
+        Some("relationship") => relationship(repo, &from, &to),
+        None | Some("") => {
+            let mut args = diff_args();
+            args.extend([&from, &to, "--"]);
+            Ok(answer(TEXT, run(repo, &args)?))
+        }
+        Some("files") => {
+            let base = match r.query.get("base").map(String::as_str) {
+                None | Some("tip") => from.clone(),
+                Some("merge-base") => {
+                    let bases =
+                        run(repo, &["merge-base", "--all", &from, &to]).map_err(|error| {
+                            if error.is_empty() {
+                                "These revisions have no common ancestor.".into()
+                            } else {
+                                error
+                            }
+                        })?;
+                    let base = bases.trim();
+                    if !full_oid(base) {
+                        return Err("These revisions have multiple merge bases. Select a base commit or use the tip comparison.".into());
+                    }
+                    base.to_owned()
+                }
+                _ => return Err("Unknown comparison base.".into()),
+            };
+            let mut git = list_changes(repo, &base, &to);
+            let files = if r.query.contains_key("filePage") {
+                page_files(workspace, repo, &mut git, r)?
+            } else {
+                let output = checked(git.output().map_err(|error| error.to_string())?)?;
+                format!("\"files\":[{}]", file_rows(&output, None)?.join(","))
+            };
+            Ok(answer(
+                JSON,
+                format!(
+                    "{{\"from\":{},\"to\":{},\"base\":{},{files}}}",
+                    json(&from),
+                    json(&to),
+                    json(&base),
+                ),
+            ))
+        }
+        Some("file") => {
+            let path = safe_file(r.get("file")?)?;
+            let output;
+            let old_path = if let Some(path) = r.query.get("oldPath") {
+                if path.is_empty() {
+                    None
+                } else {
+                    Some(safe_file(path)?)
+                }
+            } else {
+                // Resolve a rename's source before path filtering hides it from Git.
+                output = checked(list_changes(repo, &from, &to).output().map_err(|error| error.to_string())?)?;
+                let file = files_in_text(&output).collect::<Result<Vec<_>>>()?.into_iter()
+                    .find(|file| file.path == path);
+                let Some(file) = file else {
+                    if patch_pages::requested(r) { return patch_pages::empty(r); }
+                    if patch_preview::requested(r) {
+                        return Ok(patch_preview::response("", false, false));
+                    }
+                    return Ok(answer(TEXT, String::new()));
+                };
+                file.old_path
+            };
+            file_patch(repo, r, &from, &to, path, old_path)
+        }
+        Some(_) => Err("Unknown comparison mode.".into()),
+    }
+}

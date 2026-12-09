@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Workspace · Branchwork</title>
+<style>
+:root{color-scheme:dark;--bg:#17191d;--panel:#1b1d22;--line:#30323a;--text:#e4e5e9;--muted:#a1a4ae;--purple:#c1a2ff;--green:#8bc9ac;--amber:#e6bd7f;--red:#f0a5a7;font:14px/1.5 "Inter","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text)}
+button,input,select{font:inherit}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--purple);outline-offset:3px}
+header{border-bottom:1px solid var(--line);background:#17181c}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:1220px;min-height:60px;margin:auto;padding:0 28px}
+.brand{display:flex;align-items:center;gap:9px;font-size:18px;letter-spacing:-.8px;font-weight:650}
+.brand svg{width:29px;height:30px}
+main{max-width:1220px;margin:auto;padding:38px 28px 64px}
+.page-head,.list-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.page-head{margin-bottom:24px}
+h1,h2,h3,p{margin:0}
+h1{font-size:30px;letter-spacing:-.95px;font-weight:640}
+h2{font-size:16px;font-weight:630}
+h3{font-size:14px;font-weight:620}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,302px);gap:22px;align-items:start}
+.layout:has(#manage[hidden]){grid-template-columns:minmax(0,1fr)}
+.list-head{padding:13px 16px;flex-wrap:wrap}
+.list-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.list-controls input[type=search]{width:min(215px,100%)}
+.list-controls .repo-search{flex-wrap:wrap}
+.list-controls label{display:flex;align-items:center;gap:5px}
+.list-controls input[type=checkbox]{width:auto}
+.list-controls select{max-width:100%;border:1px solid #41434c;border-radius:5px;background:#16171c;color:var(--text);padding:7px 9px}
+.repo-list,.tools,.totals{border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.totals{display:flex;flex-wrap:wrap;gap:8px 18px;padding:12px 16px;margin-bottom:16px}
+.total{color:var(--muted);white-space:nowrap}
+.total strong{color:var(--text);margin-right:4px}
+.total.attention strong{color:var(--amber)}
+.tracking-note{color:var(--muted);font-size:12px;margin-left:auto}
+ul{list-style:none;margin:0;padding:0}
+.repo,.candidate{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:13px 16px;border-top:1px solid var(--line)}
+.repo-content,.candidate-content{min-width:0}
+.repo-name{font-size:15px;font-weight:650;text-decoration:none;overflow-wrap:anywhere}
+a.repo-name:hover{text-decoration:underline;color:var(--purple)}
+.path{color:var(--muted);overflow-wrap:anywhere;font:11px/1.55 ui-monospace,monospace;margin-top:3px}
+.labels{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}
+.label{display:inline-block;border:1px solid #43424d;border-radius:4px;padding:1px 6px;font-size:11px;color:var(--muted);overflow-wrap:anywhere;max-width:100%}
+a.label{text-decoration:underline;text-underline-offset:2px}
+.clone-panel summary{cursor:pointer}
+.clone-panel form{margin-top:8px}
+.branch{border-color:#494053;background:#2b2634;color:#d5c3ee}
+.good{color:var(--green)}
+.attention,.error{color:var(--amber)}
+.error{margin-top:5px;font-size:12px;color:var(--red);white-space:pre-wrap;overflow-wrap:anywhere}
+button,.button{display:inline-flex;min-height:32px;align-items:center;justify-content:center;border:1px solid #41434c;background:#202228;color:var(--text);border-radius:5px;text-decoration:none;cursor:pointer;padding:4px 10px;white-space:nowrap}
+button:hover:not(:disabled),.button:hover{background:#2e3039}
+button:disabled,button[aria-disabled=true]{opacity:.5;cursor:default}
+.primary{background:#352b47;border-color:#594672;color:#e4d6ff}
+.primary:hover:not(:disabled){background:#46375e}
+.quiet{background:transparent;border-color:transparent;color:var(--muted);font-size:12px}
+.tools{display:grid;gap:16px;padding:16px}
+form{display:grid;gap:7px}
+form + form{border-top:1px solid var(--line);padding-top:16px}
+label,.muted,.message{color:var(--muted);font-size:12px}
+input{display:block;width:100%;min-width:0;border:1px solid #41434c;border-radius:5px;background:#16171c;color:var(--text);padding:7px 9px}
+form button{justify-self:start}
+#candidates>h3{padding-bottom:9px}
+.candidate{padding:9px 0}
+.candidate h4{margin:0;overflow-wrap:anywhere;font-size:13px}
+.empty{color:var(--muted);padding:15px 16px;border-top:1px solid var(--line)}
+#workspace-error,.notice{margin-bottom:12px}
+.message:empty,.repo-progress:empty{display:none}
+.repo-progress{font-size:12px;color:var(--purple);margin-top:5px}
+@media(max-width:760px){.layout{grid-template-columns:minmax(0,1fr)}main{padding:26px 16px 42px}.top{padding:0 16px}}
+@media(max-width:390px){.repo,.candidate{align-items:start}.top{gap:8px}.top .button{white-space:normal;text-align:center}}
+</style>
+<link rel="stylesheet" href="/desktop.css">
+<script src="/desktop.js"></script>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#c1a2ff" d="M3 5h8v10l7-7h10L17 19l-6 7H3z"/><path fill="#8766c5" d="M16 23l6-7h7L18 28h-7z"/></svg>Branchwork</div>
+    <a class="button" id="open-default" hidden>Open default repository</a>
+  </div>
+</header>
+<main>
+  <div class="page-head"><h1>Workspace</h1><div class="workspace-actions">
+    <button id="repo-switch-button" type="button" aria-keyshortcuts="Control+K Meta+K" hidden>Switch repository</button>
+    <button id="open-folder" type="button" class="primary" hidden>Open repository…</button>
+    <button id="refresh" type="button">Refresh</button>
+  </div></div>
+  <p id="workspace-error" class="error" role="alert" hidden></p>
+  <p id="notice" class="message notice" role="status"></p>
+  <div class="layout">
+    <div>
+      <div class="totals" id="totals" aria-label="Workspace status" hidden></div>
+      <section class="repo-list" aria-labelledby="saved-heading">
+        <div class="list-head"><div><h2 id="saved-heading" tabindex="-1">Saved repositories</h2>
+          <span id="saved-count" class="muted"></span></div>
+          <div class="list-controls" id="list-controls" hidden>
+            <label class="repo-search">Find saved repositories
+              <input type="search" id="repo-query" aria-label="Find saved repositories" aria-keyshortcuts="/" placeholder="Name, path, or branch" autocomplete="off">
+            </label>
+            <label><input type="checkbox" id="attention-only"> Needs attention</label>
+            <select id="repo-status" aria-label="Repository status">
+              <option value="">Any status</option>
+              <option value="operation">Interrupted operations</option>
+              <option value="changed">Changed files</option>
+              <option value="ahead">Commits to push</option>
+              <option value="behind">Commits to pull</option>
+              <option value="unavailable">Unavailable checkouts or upstreams</option>
+            </select>
+          </div>
+        </div>
+        <p id="empty" class="empty">Loading repositories…</p>
+        <ul id="repos"></ul>
+      </section>
+    </div>
+    <aside class="tools" id="manage" aria-label="Manage repositories" hidden>
+      <form id="add">
+        <h3>Add a repository</h3>
+        <label for="repo-path">Checkout path</label>
+        <div class="folder-picker-row">
+          <input name="path" id="repo-path" type="text" placeholder="/path/to/repository" required spellcheck="false">
+          <button id="browse-checkout" type="button" aria-label="Browse for an existing checkout folder" hidden>Browse…</button>
+        </div>
+        <button type="submit" class="primary">Add repository</button>
+        <p class="message" role="status"></p>
+      </form>
+      <form id="discover">
+        <h3>Find repositories in a folder</h3>
+        <label for="folder-path">Folder path</label>
+        <div class="folder-picker-row">
+          <input name="path" id="folder-path" type="text" placeholder="/path/to/projects" required spellcheck="false">
+          <button id="browse-discover" type="button" aria-label="Browse for a folder to search for repositories" hidden>Browse…</button>
+        </div>
+        <button type="submit">Find repositories</button>
+        <p class="message" role="status"></p>
+      </form>
+      <details class="clone-panel">
+        <summary>Clone a repository</summary>
+        <form id="clone">
+          <label for="clone-source">Git URL or source path</label>
+          <input id="clone-source" name="source" type="text" required spellcheck="false">
+          <label for="clone-destination">New checkout path</label>
+          <div class="folder-picker-row">
+            <input id="clone-destination" name="destination" type="text" required spellcheck="false">
+            <button id="browse-clone-parent" type="button" aria-label="Choose parent folder for the clone destination" hidden>Choose parent…</button>
+          </div>
+          <button type="submit">Clone repository</button>
+          <p class="message" role="status"></p>
+        </form>
+      </details>
+      <section id="candidates" aria-labelledby="candidate-heading" hidden>
+        <h3 id="candidate-heading" tabindex="-1">Repositories found</h3>
+        <ul id="candidate-list"></ul>
+      </section>
+    </aside>
+  </div>
+</main>
+<script>
+const find = id => document.getElementById(id);
+const refresh = find('refresh');
+const desktop = window.branchworkDesktop;
+const notice = find('notice');
+const workspaceError = find('workspace-error');
+const headers = {'X-Client':'workbench','Content-Type':'text/plain;charset=UTF-8'};
+const filterStorageKey = 'branchwork.workspace-filters';
+let candidates = [];
+let workspaceLoad;
+let workspaceRevision = 0;
+let currentWorkspace;
+let pendingSummaries = [];
+let activeSummaries = 0;
+let progressPending = false;
+const rows = new Map();
+const summaryConcurrency = 4;
+const reservedSlotThreshold = 12;
+
+function node(tag, value, className) {
+  const element = document.createElement(tag);
+  if (value !== undefined) element.textContent = value;
+  if (className) element.className = className;
+  return element;
+}
+
+async function request(op, path = '', extra = {}) {
+  const params = op ? {op,...extra} : extra;
+  const response = await window.branchworkTransport.fetch('/api/workspace?' + new URLSearchParams(params),
+    op ? {method:'POST',headers,body:path} : {cache:'no-store'});
+  if (!response.ok) throw new Error((await response.text()) || response.statusText);
+  return response.json();
+}
+
+function attention(repo) {
+  return Boolean(repo.error || repo.summaryError || repo.operation || repo.changed || repo.ahead || repo.behind ||
+    repo.tracking==='unavailable');
+}
+
+function repositoryFilters() {
+  return {query:find('repo-query').value.trim().toLowerCase(),
+    attentionOnly:find('attention-only').checked,status:find('repo-status').value};
+}
+
+function nameMatches(repo,query) {
+  return !query || [repo.name,repo.path,repo.branch].some(value=>value?.toLowerCase().includes(query));
+}
+
+function statusMatches(repo,status) {
+  switch(status) {
+    case 'operation': return Boolean(repo.operation);
+    case 'changed': return repo.changed>0;
+    case 'ahead': return repo.ahead>0;
+    case 'behind': return repo.behind>0;
+    case 'unavailable': return Boolean(repo.error||repo.summaryError||repo.tracking==='unavailable');
+    default: return true;
+  }
+}
+
+function matchesFilter(repo,filters) {
+  return nameMatches(repo,filters.query)&&(!filters.attentionOnly||attention(repo))&&statusMatches(repo,filters.status);
+}
+
+function repoShortcut(repo, text, view) {
+  const link = node('a',text,'label attention');
+  link.href = desktop.repoUrl(repo.id,view);
+  return link;
+}
+
+function repoRow(repo) {
+  const row = node('li', undefined, 'repo');
+  row.tabIndex = -1;
+  const content = node('div', undefined, 'repo-content');
+  const name = node('a', repo.name, 'repo-name');
+  const labels = node('div', undefined, 'labels');
+  const error = node('p', undefined, 'error');
+  const progress = node('p', undefined, 'repo-progress');
+  progress.setAttribute('role', 'status');
+  progress.dataset.repoProgress = repo.id;
+  content.append(name, node('p', repo.path, 'path'), labels, error, progress);
+  row.append(content);
+  const remove = node('button', 'Forget', 'quiet');
+  remove.type = 'button';
+  remove.setAttribute('aria-label', 'Forget ' + repo.name);
+  remove.title = 'Remove from workspace';
+  remove.addEventListener('click', async () => {
+    remove.disabled = true;
+    notice.textContent = 'Removing ' + repo.name + ' from the workspace…';
+    try {
+      await request('remove', '', {id:repo.id});
+      currentWorkspace?.repos.delete(repo.id);
+      rows.delete(repo.id);
+      row.remove();
+      scheduleSummaryPaint();
+      const refreshed = await loadAfterMutation();
+      notice.textContent = 'Removed ' + repo.name + ' from the workspace.'+
+        (refreshed ? '' : ' Select Refresh to update the list.');
+      find('saved-heading').focus();
+    } catch (error) {
+      notice.textContent = error.message;
+      remove.disabled = false;
+    }
+  });
+  row.append(remove);
+  return {row,name,labels,error,progress,remove};
+}
+
+function updateRepoRow(repo, defaultId, canAdd) {
+  const {row,name,labels,error,progress,remove} = rows.get(repo.id);
+  const focused = labels.contains(document.activeElement) ? document.activeElement.href : '';
+  if (repo.error) name.removeAttribute('href');
+  else name.href = desktop.repoUrl(repo.id);
+  remove.hidden = !canAdd;
+  error.textContent = repo.error || repo.summaryError || '';
+  error.hidden = !error.textContent;
+  const badges = [];
+  if (repo.id === defaultId) badges.push(node('span', 'Default', 'label'));
+  const detached = !repo.branch || repo.branch === 'Detached HEAD';
+  if (repo.pending && !repo.checked) badges.push(node('span', 'Checking status…', 'label'));
+  if (repo.pending && repo.checked) badges.push(node('span', 'Refreshing status…', 'label'));
+  if (repo.checked && !repo.summaryError && (!repo.error || repo.branch)) {
+    badges.push(node('span', repo.branch || 'Detached HEAD', 'label branch'));
+  }
+  if (repo.checked && !repo.error && !repo.summaryError) {
+    if (repo.operation) badges.push(repoShortcut(repo, repo.operation + ' in progress', 'recovery'));
+    badges.push(repo.changed
+      ? repoShortcut(repo, repo.changed + (repo.changed === 1 ? ' changed file' : ' changed files'), 'changes')
+      : node('span', 'Clean', 'label good'));
+    if (repo.ahead > 0) badges.push(repoShortcut(repo, repo.ahead + ' ahead', 'outgoing'));
+    if (repo.behind > 0) badges.push(repoShortcut(repo, repo.behind + ' behind', 'incoming'));
+    if (repo.ahead === 0 && repo.behind === 0) badges.push(node('span', 'Up to date', 'label'));
+    if (repo.ahead == null && repo.behind == null && !detached) {
+      badges.push(repo.tracking==='unavailable'
+        ? repoShortcut(repo,'Upstream unavailable','remotes')
+        : node('span',repo.tracking==='no-remote'?'No remote configured':'No upstream set','label'));
+    }
+  }
+  labels.replaceChildren(...badges);
+  labels.hidden = !badges.length;
+  if (focused) {
+    (badges.find(badge => badge.href === focused) || (name.hasAttribute('href') ? name : row))
+      .focus({preventScroll:true});
+  }
+  const message = desktop.progressMessage(repo.progress);
+  if (progress.textContent !== message) progress.textContent = message;
+}
+
+function renderWorkspace(entries) {
+  const previous = currentWorkspace;
+  currentWorkspace = {...entries, repos:new Map()};
+  const {repos,defaultId,canAdd} = currentWorkspace;
+  const ordered = [...entries.repos].sort((a,b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
+  const list = find('repos');
+  const savedIds = new Set(ordered.map(repo => repo.id));
+  for (const [id, controls] of rows) {
+    if (savedIds.has(id)) continue;
+    controls.row.remove();
+    rows.delete(id);
+  }
+  for (const [index, metadata] of ordered.entries()) {
+    const old = previous?.repos.get(metadata.id);
+    const cached = metadata.checkedAt&&(!old?.checkedAt||metadata.checkedAt>=old.checkedAt)?metadata:old?.checked?old:null;
+    const repo = {...metadata,...cached,checked:Boolean(cached),progress:metadata.progress,pending:true};
+    repos.set(repo.id,repo);
+    if (!rows.has(repo.id)) rows.set(repo.id,repoRow(repo));
+    const row = rows.get(repo.id).row;
+    if (list.children[index] !== row) list.insertBefore(row,list.children[index] || null);
+    updateRepoRow(repo,defaultId,canAdd);
+  }
+  find('manage').hidden = !canAdd;
+  find('list-controls').hidden = !repos.size;
+  if (desktop.native) desktop.cacheRepositories([...repos.values()]);
+  renderOverview();
+  filterRepositories();
+  if (syncCandidates()) renderCandidates();
+}
+
+function renderOverview() {
+  const {repos,defaultId} = currentWorkspace;
+  const entries = [...repos.values()];
+  const defaultRepo = repos.get(defaultId);
+  const defaultLink = find('open-default');
+  defaultLink.hidden = !defaultRepo || Boolean(defaultRepo.error);
+  if (!defaultLink.hidden) defaultLink.href = desktop.repoUrl(defaultId);
+  const checked = entries.filter(repo => repo.checked);
+  const needsAttention = checked.filter(attention).length;
+  const pending = entries.filter(repo => repo.pending).length;
+  if (desktop.native && !pending) desktop.cacheRepositories(entries);
+  const totals = find('totals');
+  totals.hidden = !entries.length;
+  const withoutAlerts = checked.length-needsAttention;
+  const refreshing = checked.filter(repo => repo.pending).length;
+  const counts = [];
+  if (needsAttention||checked.length===entries.length) counts.push([needsAttention, needsAttention===1?'needs attention':'need attention']);
+  if (withoutAlerts||checked.length===entries.length) counts.push([withoutAlerts,'without alerts']);
+  if (pending>refreshing) counts.push([pending-refreshing,'checking status']);
+  if (refreshing) counts.push([refreshing,'refreshing shown status']);
+  totals.replaceChildren(...counts.map(([count,label]) => {
+    const item = node('span', undefined, label.endsWith('attention')&&count ? 'total attention' : 'total');
+    item.append(node('strong', count), label);
+    return item;
+  }));
+  if (entries.some(repo => repo.ahead != null || repo.behind != null)) {
+    totals.append(node('span', 'Ahead and behind use local tracking data.', 'tracking-note'));
+  }
+}
+
+function filterRepositories() {
+  if (!currentWorkspace) return;
+  const {repos} = currentWorkspace;
+  const filters = repositoryFilters();
+  let visible = 0;
+  let checking = 0;
+  for (const repo of repos.values()) {
+    const row = rows.get(repo.id).row;
+    if (repo.pending&&!repo.checked&&nameMatches(repo,filters.query)) checking++;
+    const hidden = !matchesFilter(repo,filters);
+    if (row.hidden !== hidden) {
+      if (hidden && row.contains(document.activeElement)) find('repo-query').focus({preventScroll:true});
+      row.hidden = hidden;
+    }
+    if (!row.hidden) visible++;
+  }
+  find('saved-count').textContent = repos.size&&(visible||!checking)
+    ? (visible===repos.size ? String(visible) : visible+' of '+repos.size)+(repos.size===1?' repository':' repositories') : '';
+  find('empty').hidden = visible > 0;
+  find('empty').textContent = checking
+    ? 'Checking status for '+checking+' '+(checking===1?'repository…':'repositories…')
+    : repos.size ? 'No repositories match these filters.' : 'No saved repositories.';
+}
+
+let summaryPaint = 0;
+function scheduleSummaryPaint() {
+  if (summaryPaint) return;
+  summaryPaint = requestAnimationFrame(() => {
+    summaryPaint = 0;
+    renderOverview();
+    filterRepositories();
+  });
+}
+
+async function refreshSummary(id, revision) {
+  let result;
+  try {
+    result = await request('', '', {summary:id});
+  } catch (error) {
+    result = {summaryError:'Could not check status. '+error.message};
+  }
+  if (revision !== workspaceRevision || !currentWorkspace?.repos.has(id)) return;
+  const {repos,defaultId,canAdd} = currentWorkspace;
+  const previous = repos.get(id);
+  const repo = {...previous,summaryError:null,checked:true,...result,pending:false};
+  if (desktop.native) repo.progress = previous.progress;
+  if (repo.summaryError) {
+    Object.assign(repo,{branch:null,ahead:null,behind:null,changed:0,operation:null,error:null,tracking:null});
+  }
+  repos.set(id,repo);
+  updateRepoRow(repo,defaultId,canAdd);
+  scheduleSummaryPaint();
+}
+
+function prioritizeSummaries() {
+  if (!currentWorkspace) return;
+  const {repos,defaultId}=currentWorkspace;
+  const filters=repositoryFilters();
+  for (const pending of pendingSummaries) {
+    const repo=repos.get(pending.id);
+    pending.priority=(filters.query&&nameMatches(repo,filters.query)?8:0)+
+      (filters.status&&statusMatches(repo,filters.status)?4:0)+
+      (repo.checked&&attention(repo)?2:0)+(repo.id===defaultId?1:0);
+  }
+  pendingSummaries.sort((a,b)=>a.priority-b.priority||b.position-a.position);
+}
+
+function startSummaryRequests() {
+  if (!currentWorkspace) return;
+  const {repos}=currentWorkspace;
+  const filters=repositoryFilters();
+  while (activeSummaries < summaryConcurrency && pendingSummaries.length) {
+    const selected=repos.get(pendingSummaries.at(-1).id);
+    const interactive=(filters.query&&nameMatches(selected,filters.query))||
+      (filters.status&&statusMatches(selected,filters.status));
+    // Keep one slot free for a requested repository while a large list is checking in the background.
+    if (repos.size>=reservedSlotThreshold&&activeSummaries===summaryConcurrency-1&&!interactive) return;
+    const {id,revision} = pendingSummaries.pop();
+    activeSummaries++;
+    refreshSummary(id,revision).finally(() => {
+      activeSummaries--;
+      startSummaryRequests();
+    });
+  }
+}
+
+function load() {
+  if (!workspaceLoad) workspaceLoad = fetchWorkspace();
+  return workspaceLoad;
+}
+
+async function fetchWorkspace() {
+  refresh.setAttribute('aria-disabled', 'true');
+  find('repos').setAttribute('aria-busy', 'true');
+  try {
+    const entries = await request('', '', {summary:0,cached:1});
+    const revision = ++workspaceRevision;
+    renderWorkspace(entries);
+    pendingSummaries = [...currentWorkspace.repos.keys()].map((id,position) => ({id,revision,position}));
+    prioritizeSummaries();
+    startSummaryRequests();
+    workspaceError.hidden = true;
+    return true;
+  } catch (error) {
+    workspaceError.textContent = 'Could not load repositories. ' + error.message;
+    workspaceError.hidden = false;
+    if (!find('repos').children.length) find('empty').hidden = true;
+    return false;
+  } finally {
+    workspaceLoad = undefined;
+    refresh.removeAttribute('aria-disabled');
+    find('repos').removeAttribute('aria-busy');
+  }
+}
+
+async function loadAfterMutation() {
+  await workspaceLoad;
+  return load();
+}
+
+async function add(path) {
+  await request('add', path);
+  return loadAfterMutation();
+}
+
+function syncCandidates() {
+  if (!currentWorkspace) return false;
+  const saved = new Set(Array.from(currentWorkspace.repos.values(),repo => repo.path));
+  if (!candidates.some(candidate => candidate.saved !== saved.has(candidate.path))) return false;
+  candidates = candidates.map(candidate => ({...candidate,saved:saved.has(candidate.path)}));
+  return true;
+}
+
+function renderCandidates() {
+  find('candidates').hidden = !candidates.length;
+  const rows = candidates.map(candidate => {
+    const row = node('li', undefined, 'candidate');
+    const content = node('div', undefined, 'candidate-content');
+    content.append(node('h4', candidate.name), node('p', candidate.path, 'path'));
+    row.append(content);
+    if (candidate.saved) {
+      row.append(node('span', 'Saved', 'muted'));
+    } else {
+      const button = node('button', 'Add', 'primary');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Add ' + candidate.name);
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        const message = find('discover').querySelector('.message');
+        try {
+          const refreshed = await add(candidate.path);
+          if (!refreshed) button.disabled = false;
+          message.textContent = 'Added ' + candidate.name + '.'+
+            (refreshed ? '' : ' Select Refresh to update the list.');
+          find('candidate-heading').focus();
+        } catch (error) {
+          message.textContent = error.message;
+          button.disabled = false;
+        }
+      });
+      row.append(button);
+    }
+    return row;
+  });
+  find('candidate-list').replaceChildren(...rows);
+}
+
+find('add').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const message = form.querySelector('.message');
+  button.disabled = true;
+  message.textContent = '';
+  try {
+    const refreshed = await add(form.elements.path.value);
+    form.reset();
+    message.textContent = 'Repository saved.'+(refreshed ? '' : ' Select Refresh to update the list.');
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+find('discover').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const message = form.querySelector('.message');
+  button.disabled = true;
+  message.textContent = '';
+  candidates = [];
+  renderCandidates();
+  try {
+    ({repos:candidates} = await request('discover', form.elements.path.value));
+    syncCandidates();
+    renderCandidates();
+    if (!candidates.length) message.textContent = 'No repositories found.';
+    else find('candidate-heading').focus();
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function updateFilters() {
+  try {
+    sessionStorage.setItem(filterStorageKey,JSON.stringify({
+      query:find('repo-query').value,attentionOnly:find('attention-only').checked,status:find('repo-status').value
+    }));
+  } catch {}
+  filterRepositories();
+  prioritizeSummaries();
+  startSummaryRequests();
+}
+try {
+  const saved = JSON.parse(sessionStorage.getItem(filterStorageKey) || '{}');
+  find('repo-query').value = saved.query || '';
+  find('attention-only').checked = Boolean(saved.attentionOnly);
+  if ([...find('repo-status').options].some(option=>option.value===saved.status)) find('repo-status').value=saved.status;
+} catch {}
+find('repo-query').addEventListener('input',updateFilters);
+find('attention-only').addEventListener('change',updateFilters);
+find('repo-status').addEventListener('change',updateFilters);
+document.addEventListener('keydown',event=>{
+  if(event.key!=='/'||event.metaKey||event.ctrlKey||event.altKey||event.isComposing||
+    event.target.closest?.('input,textarea,select,[contenteditable]')||find('list-controls').hidden) return;
+  event.preventDefault();
+  find('repo-query').focus();
+});
+refresh.addEventListener('click', load);
+window.addEventListener('pageshow', event => {
+  if (event.persisted) load();
+});
+find('clone').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form=event.currentTarget;
+  const button=form.querySelector('button[type="submit"]');
+  const status=form.querySelector('[role="status"]');
+  button.disabled=true;
+  status.textContent='Cloning repository…';
+  try {
+    const {id}=await request('clone',form.elements.source.value,{destination:form.elements.destination.value});
+    location.assign(desktop.repoUrl(id));
+  } catch(error) {
+    status.textContent=error.message;
+  } finally {
+    button.disabled=false;
+  }
+});
+
+async function updateProgress() {
+  if (document.hidden || progressPending || workspaceLoad || !currentWorkspace?.repos.size) return;
+  progressPending = true;
+  const revision = workspaceRevision;
+  try {
+    const {repos} = await request('', '', {summary:0});
+    if (revision !== workspaceRevision) return;
+    for (const {id,progress} of repos) {
+      const repo = currentWorkspace.repos.get(id);
+      if (!repo) continue;
+      repo.progress = progress;
+      const status = rows.get(id).progress;
+      const message = desktop.progressMessage(progress);
+      if (status.textContent !== message) status.textContent = message;
+    }
+    desktop.cacheRepositories([...currentWorkspace.repos.values()]);
+  } catch {} finally {
+    progressPending = false;
+  }
+}
+
+async function startWorkspace() {
+  if (desktop.native) {
+    for (const [purpose, inputId, buttonId] of [
+      ['checkout', 'repo-path', 'browse-checkout'],
+      ['discover', 'folder-path', 'browse-discover'],
+      ['clone-parent', 'clone-destination', 'browse-clone-parent']
+    ]) {
+      const input = find(inputId);
+      const status = input.form.querySelector('[role="status"]');
+      const nameHint = 'Enter a name for the new checkout folder.';
+      input.addEventListener('input',()=>{
+        if (status.textContent===nameHint) status.textContent='';
+      });
+      desktop.bindFolderPicker(find(buttonId), input, {
+        purpose,
+        onError: error => {status.textContent = String(error);},
+        onPick: selection => {
+          status.textContent = selection.needsName ? nameHint : '';
+        }
+      });
+    }
+    const trigger = find('repo-switch-button');
+    const open = find('open-folder');
+    trigger.hidden = false;
+    open.hidden = false;
+    desktop.openSwitcher({trigger,onError: error => {notice.textContent=String(error);}});
+    open.addEventListener('click', async () => {
+      open.disabled = true;
+      try {
+        const id = await desktop.openRepository();
+        if (id) location.assign(desktop.repoUrl(id));
+      } catch (error) {
+        notice.textContent = String(error);
+      } finally {
+        open.disabled = false;
+      }
+    });
+    const last = desktop.lastCheckout();
+    if (last && !new URLSearchParams(location.search).has('overview')) {
+      try {
+        await desktop.verifyRepository(last);
+        location.replace(desktop.repoUrl(last));
+        return;
+      } catch {}
+    }
+    desktop.rememberCheckout(null).catch(error => {notice.textContent=String(error);});
+    window.setInterval(updateProgress, 1250);
+  }
+  await load();
+}
+startWorkspace();
+</script>
+</body>
+</html>
