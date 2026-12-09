@@ -1,0 +1,484 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Branchwork</title>
+<style>
+:root{color-scheme:dark;--bg:#17191d;--side:#15171a;--panel:#1b1d22;--line:#2b2e35;--text:#e4e5e9;--muted:#a1a4ae;--dim:#838894;--purple:#bca3ff;--selection:#302a40;--green:#8bc9ac;font:13px/1.45 "Inter","Segoe UI",system-ui,sans-serif}*{box-sizing:border-box}body{margin:0;color:var(--text);background:var(--bg)}button,input,textarea{font:inherit}button{background:none;border:0;color:inherit;cursor:pointer}button:disabled{opacity:.42;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--purple);outline-offset:-2px}button:hover:not(:disabled){background:#ffffff0b}svg{width:16px;height:16px;flex:none;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.app{height:100dvh;display:flex;flex-direction:column}.top{height:60px;flex:none;background:#17181c;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 22px;gap:18px}.logo{width:29px;height:30px}.brand{display:flex;align-items:center;gap:9px;font-size:18px;letter-spacing:-.8px;font-weight:650}.divider{height:22px;border-left:1px solid #393b43}.reponame,.current,.inline{display:flex;align-items:center;gap:8px}.reponame{font-weight:550}.reponame svg{color:var(--dim)}.current,.chip{border:1px solid #494053;background:#2b2634;color:#cab8e7;border-radius:5px;padding:2px 8px;font-size:11px;max-width:100%;overflow:hidden}.current{margin-left:auto}.layout{flex:1;min-height:0;display:flex}.side{width:204px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:22px 10px;overflow:auto}.eyebrow,.colhead{font-size:10px;letter-spacing:1.3px;font-weight:650;color:var(--dim);text-transform:uppercase}.eyebrow{padding:0 11px;margin-bottom:9px}.nav,.branch{display:flex;width:100%;align-items:center;gap:10px;text-align:left;border-radius:5px;min-height:34px;padding:5px 11px;color:var(--muted)}.nav.sel,.branch.sel{background:var(--selection);color:#ddceff}.nav.sel svg,.branch.sel svg{color:var(--purple)}.count{margin-left:auto;border:1px solid var(--line);border-radius:4px;font-size:10px;padding:0 5px}.rule{border:0;border-top:1px solid var(--line);width:calc(100% - 18px);margin:22px auto}.branch{font-size:12px}.branch.child{padding-left:30px}.branch svg{width:14px}.truncate{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.main{flex:1;min-width:0;display:flex;flex-direction:column}.mainhead{background:var(--panel);padding:22px 23px 17px;display:flex;gap:16px;align-items:center;border-bottom:1px solid var(--line);min-height:81px}.title{font-size:24px;font-weight:600;letter-spacing:-1px;margin:0}.sub{color:var(--dim);font-size:12px;margin-top:3px}.search{margin-left:auto;display:flex;align-items:center;gap:8px;border:1px solid #3b3e47;background:#16171c;border-radius:6px;padding:6px 9px;color:var(--dim);width:210px}.search input{width:100%;min-width:0;color:var(--text);background:none;border:0;outline:0;font-size:12px}.key,kbd{font:10px ui-monospace,monospace;color:var(--muted);padding:1px 4px;border:1px solid #41434c;border-radius:3px}.iconbtn{border:1px solid var(--line);border-radius:5px;padding:5px 7px;color:var(--muted)}.columns{flex:1;min-height:0;display:flex}.log{flex:1;min-width:0;overflow:auto}.inspect{width:280px;flex:none;border-left:1px solid var(--line);background:var(--panel);overflow:auto}.inspecthead{height:38px;display:flex;align-items:center;padding:0 17px;border-bottom:1px solid var(--line);color:var(--muted);gap:8px;font-size:12px;font-weight:550}.details{padding:16px}.hash{color:#baa2ed;font:11px ui-monospace,monospace;display:flex;align-items:center;gap:6px}.details h2{font-size:17px;line-height:1.45;font-weight:575;letter-spacing:-.35px;margin:9px 0 15px;overflow-wrap:anywhere}.meta{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:11px}.avatar{background:#343142;border:1px solid #484151;color:#cebbec;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:650}.fileshead{padding:12px 16px;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600}.file{display:flex;width:100%;align-items:center;text-align:left;gap:8px;padding:8px 16px;font-size:12px;min-width:0}.file svg{color:#b3a6cf}.file small{display:block;color:var(--dim);font-size:10px}.file .name{min-width:0;flex:1}.file .name span,.file small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.file .arrow{width:13px;color:var(--dim)}.table{min-width:345px}.row,.thead{display:grid;align-items:center;grid-template-columns:var(--graph,58px) minmax(130px,1fr) minmax(64px,16%) 79px 70px;width:100%;padding:0 12px 0 10px;gap:5px}.thead{position:sticky;top:0;z-index:1;background:#1b1d22;height:36px;border-bottom:1px solid var(--line);font-size:10px;color:var(--dim);font-weight:550}.row{height:37px;text-align:left;border-radius:0;border-bottom:1px solid #ffffff05;font-size:12px}.row.sel,.file.sel{background:#332c43}.row.sel{box-shadow:inset 2px 0 #b69aff}.gr{height:37px;max-width:100%;overflow:hidden}.subject{display:flex;gap:6px;align-items:center;overflow:hidden;min-width:0}.chip{padding:1px 5px;white-space:nowrap;flex-shrink:0;max-width:100px;text-overflow:ellipsis}.person,.date,.oid{color:var(--muted);font-size:11px}.oid,.mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}.oid{color:var(--dim)}.footer{height:27px;flex:none;border-top:1px solid var(--line);background:#1c1d22;padding:0 12px;display:flex;align-items:center;gap:8px;color:var(--muted);font-size:10px}.footer svg{width:13px}.grow{flex:1}.dot{width:6px;height:6px;border-radius:50%;background:var(--green)}.empty{padding:25px 16px;color:var(--muted);font-size:12px}.editor{flex:1;min-width:0;display:flex;flex-direction:column}.changes{width:250px;flex:none;overflow:auto;border-right:1px solid var(--line)}.patcharea{overflow:auto;flex:1;min-height:0}.patchhead,.diffnav{display:flex;align-items:center;gap:9px;min-height:43px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel)}.patchhead{font-size:12px}.action{border:1px solid #49444f;border-radius:5px;font-size:12px;padding:5px 11px;white-space:nowrap}.primary{background:#bba1ed;color:#211a2c;border:0;font-weight:650}.primary:hover:not(:disabled){background:#ccb3ff}.commitbox{padding:14px;border-top:1px solid var(--line);display:flex;align-items:flex-end;gap:10px}.commitbox textarea{flex:1;min-width:0;border:1px solid #3b3d46;border-radius:5px;background:#141519;color:var(--text);padding:8px;resize:vertical;min-height:51px}.overlay{position:fixed;inset:0;z-index:5;background:var(--bg);display:flex;flex-direction:column}.difflabels,.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.difflabels{background:var(--panel);color:var(--muted);font-size:11px}.difflabels span{padding:7px 15px}.diffbody{flex:1;min-height:0;overflow:auto}.pair{font:12px/22px ui-monospace,Consolas,monospace}.code{display:flex;min-width:0;white-space:pre-wrap;word-break:break-all;padding-right:4px}.code:first-child,.difflabels span:first-child{border-right:1px solid var(--line)}.line{display:inline-block;flex:none;min-width:40px;text-align:right;padding-right:8px;color:var(--dim);user-select:none}.add{background:#20382f;color:#b7e1c5}.del{background:#40292e;color:#e7b9c0}.void{background:#1c1d21}.hunk{color:#bfb1dc;background:#2a2633;padding:6px 12px;font:11px ui-monospace,monospace;display:flex;align-items:center;gap:12px;min-height:31px}.hunk .action{margin-left:auto;color:var(--text);font:11px system-ui}.toast{position:fixed;bottom:42px;left:50%;transform:translateX(-50%);border:1px solid #625569;background:#332c3a;color:#efe8fa;z-index:8;border-radius:6px;padding:8px 15px;max-width:90vw}.hide,[hidden]{display:none!important}@media(max-width:1180px){.side{width:172px}.inspect{width:238px}.row,.thead{grid-template-columns:var(--graph,48px) minmax(115px,1fr) minmax(60px,17%) 59px}.date{display:none}}@media(max-width:850px){.side{width:145px}.inspect{width:195px}.row,.thead{grid-template-columns:var(--graph,42px) 1fr 60px}.person{display:none}.table{min-width:230px}.mainhead{padding:15px}.changes{width:190px}}@media(max-width:650px){.layout{flex-direction:column}.side{width:100%;max-height:145px;display:block;padding:6px 10px}.side .eyebrow,.side .rule{display:none}.nav{width:auto;display:inline-flex}.side #branches{display:flex;overflow:auto}.branch,.branch.child{width:auto;flex:none;padding:3px 7px}.main{min-height:0}.inspect{width:35%}.mainhead{gap:5px;min-height:65px}.title{font-size:19px}.search{width:120px}.changes{width:32%}.top{height:44px}.table{min-width:195px}.row,.thead{grid-template-columns:var(--graph,40px) 1fr}.oid{display:none}.commitbox{flex-wrap:wrap}}
+
+.history-filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;background:var(--panel);border-bottom:1px solid var(--line);padding:8px 20px}
+.history-filters[hidden]{display:none}
+.history-filters label{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)}
+.history-filters input,.history-filters select{font-family:inherit;font-size:12px;background:var(--bg);border:1px solid #40434c;border-radius:4px;padding:4px 5px;color:var(--text);height:26px}
+.history-filters input{width:110px}.history-filters input[type=date]{width:118px}.history-filters button{font-size:12px;padding:3px 8px;border-radius:4px;color:var(--purple)}.history-filters button[type=submit]{border:1px solid #554668}.history-filters input:focus-visible,.history-filters select:focus-visible{outline:1px solid var(--purple)}
+</style></head><body><div class="app"><header class="top"><div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path fill="#c1a2ff" stroke="none" d="M3 5h8v10l7-7h10L17 19l-6 7H3z"/><path fill="#8766c5" stroke="none" d="M16 23l6-7h7L18 28h-7z"/></svg>Branchwork</div><i class="divider"></i><span class="reponame" id="repo" tabindex="0"></span><span id="current" tabindex="0" class="current"></span></header><div class="layout"><aside class="side"><div class="eyebrow">Workspace</div><button class="nav" id="historyNav"></button><button class="nav" id="changesNav"></button><hr class="rule"><div class="eyebrow">Branches</div><div id="branches"></div></aside><main class="main"><div class="mainhead"><div><h1 class="title" id="title">Commit history</h1><div class="sub" id="subtitle"></div></div><label class="search" id="searchLabel"><span id="searchIcon"></span><input id="query" aria-label="Search commits" placeholder="Search commits…"><kbd>/</kbd></label><button id="refresh" class="iconbtn" aria-label="Refresh repository" title="Refresh repository"></button></div>
+<form id="historyFilters" class="history-filters" aria-label="History filters">
+ <label>Author <input name="author" list="authorNames" placeholder="Name or email" autocomplete="off"></label><datalist id="authorNames"></datalist>
+ <label>Path <input name="path" placeholder="File or directory" autocomplete="off"></label>
+ <label>From <input name="since" type="date" aria-label="From date (UTC)"></label>
+ <label>To <input name="until" type="date" aria-label="Through date (UTC)"></label>
+ <label>Type <select name="merges"><option value="">All commits</option><option value="only">Merges only</option><option value="exclude">Hide merges</option></select></label>
+ <button type="submit">Apply</button><button type="button" id="clearFilters" title="Clear filters, text search and branch selection">Clear all</button>
+</form><div class="columns" id="content"></div></main></div><footer class="footer"><span id="footBranch" tabindex="0" class="inline"></span><span class="grow"></span><span class="dot"></span><span id="footStatus">Loading repository</span></footer></div><div id="overlay"></div><div id="toast" class="toast hide" role="status"></div>
+<script>
+const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const paths={branch:'M6 4v12m0-4c0-4 9-2 9-7 M8 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M8 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M17 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',repo:'M4 3h12v14H5a2 2 0 0 1 0-4h11M4 3v12m3-9h5',log:'M3 9a7 7 0 1 1 1 5M3 4v5h5m2-4v5l3 2',changes:'M4 4h8l4 4v9H4z M12 4v4h4M7 12h6m-3-3v6',search:'M13 13l4 4M15 9A6 6 0 1 1 3 9a6 6 0 1 1 12 0',refresh:'M16 8a6 6 0 0 0-11-3L3 8m0-4v4h4m-3 4a6 6 0 0 0 11 3l2-3m0 4v-4h-4',file:'M5 2h7l4 4v12H5z M12 2v5h4',right:'M7 4l6 6-6 6',left:'M13 4l-6 6 6 6',graph:'M2 10h5m6 0h5m-5 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',layers:'M2 7l8-4 8 4-8 4zM2 11l8 4 8-4m-16 4 8 4 8-4',close:'M5 5l10 10m0-10L5 15',all:'M3 5h14m-14 5h14m-14 5h14',folder:'M2 5h6l2 2h8v9H2z',check:'M3 10l4 4L17 4'};
+const ic=(name,cls='')=>'<svg class="'+cls+'" viewBox="0 0 20 20" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
+const url=(path,p={})=>'/api/'+path+'?'+new URLSearchParams(p);
+async function req(path,p={},body){let r=await fetch(url(path,p),body===undefined?{}:{method:'POST',headers:{'X-Client':'workbench','Content-Type':'text/plain;charset=UTF-8'},body});let t=await r.text();if(!r.ok)throw Error(t||r.statusText);return ['patch','diff','compare'].includes(path)?t:t?JSON.parse(t):null}
+const s={view:'history',branch:'',branches:[],rows:[],list:[],id:'',files:[],status:{branch:'',staged:[],unstaged:[]},active:null,patch:'',message:'',diff:-1,loading:0,preview:0,fileToken:0,openGroups:new Set(),groupsLoaded:false,busy:false,cacheScroll:0};let timer;
+function notify(msg){$('toast').textContent=msg;$('toast').classList.remove('hide');clearTimeout(timer);timer=setTimeout(()=>$('toast').classList.add('hide'),5200)}
+function time(v,full=false){let d=new Date(v);return isNaN(d)?String(v||''):d.toLocaleDateString(undefined,full?{year:'numeric',month:'short',day:'numeric'}:{month:'short',day:'numeric'})}
+function fileButton(path,i,mode,active=false){let parts=path.split('/'),name=parts.pop();return '<button class="file '+(active?'sel':'')+'" data-'+mode+'="'+i+'" title="'+esc(path)+'">'+ic('file')+'<span class="name"><span>'+esc(name)+'</span>'+(parts.length?'<small>'+esc(parts.join('/'))+'</small>':'')+'</span>'+ic('right','arrow')+'</button>'}
+function branchRow(name,label,icon,child=false){return '<button class="branch '+(child?'child ':'')+(s.view==='history'&&s.branch===name?'sel':'')+'" data-branch="'+esc(name)+'" title="'+esc(name||'All branches')+'">'+ic(icon)+'<span class="truncate">'+esc(label)+'</span></button>'}
+function shell(){let st=s.status, n=new Set([...st.staged,...st.unstaged]).size;$('repo').innerHTML=ic('repo')+esc(st.repo||st.name||'Repository');$('current').innerHTML=ic('branch')+esc(st.branch||'Detached HEAD');$('footBranch').innerHTML=ic('branch')+esc(st.branch||'Detached HEAD');$('footStatus').textContent=n?n+' changed file'+(n===1?'':'s'):'Working tree clean';$('historyNav').innerHTML=ic('log')+'Commit history';$('changesNav').innerHTML=ic('changes')+'Local changes<span class="count">'+n+'</span>';for(let [id,view] of [['historyNav','history'],['changesNav','changes']])$(id).classList.toggle('sel',s.view===view);let groups=new Map,html=branchRow('','All branches','all');for(let b of s.branches){let p=b.indexOf('/');if(p<0){html+=branchRow(b,b,'branch');continue}let g=b.slice(0,p);if(!groups.has(g))groups.set(g,[]);groups.get(g).push(b)}for(let [g,bs] of groups){html+='<button class="branch" data-group="'+esc(g)+'" aria-expanded="'+s.openGroups.has(g)+'">'+ic('folder')+esc(g)+'<span class="count">'+bs.length+'</span></button>';if(s.openGroups.has(g))for(let b of bs)html+=branchRow(b,b.slice(g.length+1),'branch',true)}$('branches').innerHTML=html;$('searchLabel').hidden=s.view!=='history';$('refresh').style.marginLeft=s.view==='history'?'':'auto';$('title').textContent=s.view==='history'?'Commit history':'Local changes';$('subtitle').textContent=s.view==='history'?(s.branch||'All branches')+' · '+s.rows.length+' commits':n+' changed file'+(n===1?'':'s')}
+const palette=['#b198f1','#67bda7','#dfad77','#71b5e4','#d48fa6','#b9bc7c'];
+function makeGraph(rows){const shown=new Set(rows.map(r=>r.id));let lanes=[],counter=0,max=1;let results=rows.map(r=>{let ix=lanes.findIndex(l=>l.id===r.id);if(ix<0){ix=lanes.length;lanes.push({id:r.id,color:palette[counter++%palette.length]})}let here=lanes[ix],old=lanes.slice(),next=lanes.filter((_,i)=>i!==ix),edge=[];for(let [i,id] of (r.parents||[]).filter(id=>shown.has(id)).entries()){let dest=next.find(l=>l.id===id);if(!dest){dest={id,color:i===0?here.color:palette[counter++%palette.length]};next.splice(Math.min(ix+i,next.length),0,dest)}edge.push(dest)}const x=i=>8+i*11;let lines='';function line(a,b,c,y1=0,y2=37){let m=(y1+y2)/2;lines+='<path d="M'+x(a)+' '+y1+' C'+x(a)+' '+m+' '+x(b)+' '+m+' '+x(b)+' '+y2+'" stroke="'+c+'" fill="none" stroke-width="1.6"/>'}for(let [i,l] of old.entries())if(i!==ix)line(i,next.indexOf(l),l.color);if(rows[0]!==r&&r._incoming)line(ix,ix,here.color,0,18);for(let l of edge)line(ix,next.indexOf(l),l.color,18,37);max=Math.max(max,next.length,old.length);lanes=next;return '<div class="gr"><svg style="width:'+Math.max(32,x(Math.max(old.length,next.length))+5)+'px;height:37px">'+lines+'<circle cx="'+x(ix)+'" cy="18" r="3.8" stroke="'+here.color+'" stroke-width="1.5" fill="#1b1d22"/></svg></div>'});return [results,Math.min(105,Math.max(38,14+max*11))]}
+function history(){let q=$('query').value.trim().toLowerCase(),incoming=new Set();s.list=s.rows.filter(r=>[r.subject,r.author,r.id,r.refs].join(' ').toLowerCase().includes(q));
+for(let r of s.list){r._incoming=incoming.has(r.id);for(let p of r.parents||[])incoming.add(p)}
+let [graph,w]=makeGraph(s.list);
+$('subtitle').textContent=(s.branch||'All branches')+' · '+s.list.length+(s.list.length===1?' commit':' commits')+(s.rows.length===500?' · latest 500 loaded':'');
+$('content').innerHTML='<section class="log" id="log"><div class="table" style="--graph:'+w+'px"><div class="thead"><span>Graph</span><span>Commit message</span><span class="person">Author</span><span class="date">Date</span><span class="oid">Hash</span></div>'+s.list.map((r,i)=>{let ref=String(r.refs||'').split(',').map(t=>t.trim().replace(/^HEAD -> /,'')).filter(t=>t&&t!=='HEAD')[0];return '<button class="row '+(r.id===s.id?'sel':'')+'" data-id="'+esc(r.id)+'">'+graph[i]+'<span class="subject">'+(ref?'<span class="chip" tabindex="0" title="'+esc(r.refs)+'">'+esc(ref)+'</span>':'')+'<span class="truncate" title="'+esc(r.subject)+'">'+esc(r.subject)+'</span></span><span class="person truncate" data-author-name="'+esc(r.author)+'" tabindex="0">'+esc(r.author)+'</span><span class="date">'+esc(time(r.date))+'</span><span class="oid">'+esc(r.id.slice(0,7))+'</span></button>'}).join('')+(s.list.length?'':'<div class="empty">'+(q||Object.keys(filters).length?'No commits match these filters':'No commits yet')+'</div>')+'</div></section><aside class="inspect" id="inspector"></aside>';$('log').scrollTop=s.cacheScroll;inspect()}
+function inspect(){let r=s.rows.find(r=>r.id===s.id),box=$('inspector');if(!box)return;box.innerHTML='<div class="inspecthead">'+ic('graph')+'Commit details</div>'+(r?'<div class="details"><div class="hash">'+esc(r.id.slice(0,10))+'</div><h2>'+esc(r.subject)+'</h2><div class="meta"><div class="avatar">'+esc(r.author.split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase())+'</div><div>'+esc(r.author)+'<br>'+esc(time(r.date,true))+'</div></div></div><div class="fileshead">'+ic('layers')+'Changed files <span class="count">'+s.files.length+'</span></div>'+s.files.map((f,i)=>fileButton(f,i,'diff')).join(''):'<div class="empty">Select a commit to view its files.</div>')}
+async function select(id){s.id=id;s.files=[];let token=++s.fileToken;document.querySelectorAll('.row').forEach(b=>b.classList.toggle('sel',b.dataset.id===id));inspect();if(id){let files=await req('files',{id});if(token===s.fileToken){s.files=files;inspect()}}}
+function parsePatch(txt){let blocks=[],cur;for(let line of txt.split('\n')){let m=/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);if(m){cur={label:line,old:+m[1],fresh:+m[2],lines:[]};blocks.push(cur)}else if(cur&&/^[ +\-]/.test(line))cur.lines.push(line)}return blocks}
+function codeCell(text,num,cls){return '<div class="code '+cls+'"><span class="line">'+(num??'')+'</span>'+esc(text)+'</div>'}
+function renderPatch(txt,stage=false){let blocks=parsePatch(txt);
+const raw=txt.split(/^(?=@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)/m);
+const header=raw.shift()||'';if(!blocks.length)return '<div class="empty mono" style="white-space:pre-wrap">'+esc(txt||'No text changes to display.')+'</div>';let html='<div class="difflabels"><span>Before</span><span>After</span></div>';for(let [idx,h] of blocks.entries()){html+='<section tabindex="0" aria-label="Hunk '+(idx+1)+'" data-hunk-index="'+idx+'" data-hunk-patch="'+esc(encodeURIComponent(header+(raw[idx]||'')))+'"><div class="hunk"><span>'+esc(h.label)+'</span>'+(stage?'<button class="action" data-stage="'+idx+'">+ Stage hunk</button>':'')+'</div>';let o=h.old,n=h.fresh,del=[],add=[];function flush(){for(let i=0;i<Math.max(del.length,add.length);i++)html+='<div class="pair">'+codeCell(del[i]||'',i<del.length?o++:null,i<del.length?'del':'void')+codeCell(add[i]||'',i<add.length?n++:null,i<add.length?'add':'void')+'</div>';del=[];add=[]}for(let line of h.lines){if(line[0]==='-')del.push(line.slice(1));else if(line[0]==='+')add.push(line.slice(1));else{flush();html+='<div class="pair">'+codeCell(line.slice(1),o++,'')+codeCell(line.slice(1),n++,'')+'</div>'}}flush();html+='</section>'}return html}
+async function showDiff(i){if(i<0||i>=s.files.length)return;let file=s.files[i],id=s.id;s.diff=i;let token=++s.preview;$('overlay').innerHTML='<section class="overlay" role="dialog" aria-label="Commit diff"><div class="diffnav">'+ic('file')+'<strong class="truncate">'+esc(file)+'</strong><span class="grow"></span><span>'+ (i+1)+' / '+s.files.length+'</span><button class="iconbtn" id="prev" title="Previous file (←)" aria-label="Previous file" '+(i?'':'disabled')+'>'+ic('left')+'</button><button class="iconbtn" id="next" title="Next file (→)" aria-label="Next file" '+(i+1<s.files.length?'':'disabled')+'>'+ic('right')+'</button><button class="action" id="closeDiff">Close <kbd>Esc</kbd></button></div><div id="diffBody" class="diffbody"><div class="empty">Loading diff…</div></div></section>';$('closeDiff').focus();let txt=await req('diff',{id,file});if(s.preview===token&&s.diff===i)$('diffBody').innerHTML=renderPatch(txt)}
+function closeDiff(){let i=s.diff;s.diff=-1;s.preview++;$('overlay').innerHTML='';document.querySelector('[data-diff="'+i+'"]')?.focus({preventScroll:true})}
+function changes(){let st=s.status,groups=['unstaged','staged'];if(!s.active||!st[s.active.area].includes(s.active.file)){let area=st.unstaged.length?'unstaged':'staged';s.active=st[area].length?{area,file:st[area][0]}:null}let left=groups.map(area=>'<div class="fileshead">'+ic(area==='staged'?'check':'layers')+(area==='staged'?'Staged':'Unstaged')+'<span class="count">'+st[area].length+'</span></div>'+st[area].map((f,i)=>fileButton(f,i,area,s.active?.area===area&&s.active.file===f)).join('')+(st[area].length?'':'<div class="empty">No '+area+' files</div>')).join('');$('content').innerHTML='<aside class="changes">'+left+'</aside><section class="editor">'+(s.active?'<div class="patchhead">'+ic('file')+'<strong class="truncate">'+esc(s.active.file)+'</strong><span class="grow"></span><span class="chip">'+(s.active.area==='staged'?'Staged':'Unstaged')+'</span></div>':'')+'<div class="patcharea" id="workPatch"><div class="empty">'+(s.active?'Loading diff…':'Working tree clean')+'</div></div><div class="commitbox"><textarea id="msg" aria-label="Commit message" placeholder="Commit message">'+esc(s.message)+'</textarea><button id="commit" class="action primary">Commit staged'+(st.staged.length?' ('+st.staged.length+')':'')+'</button></div></section>';commitState();return loadPatch()}
+function commitState(){if($('commit'))$('commit').disabled=s.busy||!s.message.trim()||!s.status.staged.length}
+async function loadPatch(){let token=++s.preview;s.patch='';if(!s.active)return;let txt=await req('patch',s.active);if(s.view==='changes'&&token===s.preview){s.patch=txt;$('workPatch').dataset.loaded='true';$('workPatch').innerHTML=renderPatch(txt,s.active.area==='unstaged')}}
+
+let filters = {};
+const authorNames = new Set();
+const historyFilters = $('historyFilters');
+async function applyFilters() {
+    const values = Object.fromEntries(new FormData(historyFilters));
+    if (values.since && values.until && values.since > values.until) {
+        historyFilters.elements.until.setCustomValidity('Choose an end date on or after the start date.');
+        historyFilters.elements.until.reportValidity();
+        return;
+    }
+    filters = Object.fromEntries(Object.entries(values).map(([k,v])=>[k,v.trim()]).filter(([,v])=>v));
+    s.cacheScroll = 0;
+    await refresh();
+}
+historyFilters.addEventListener('input',()=>historyFilters.elements.until.setCustomValidity(''));
+historyFilters.addEventListener('submit', e=>{e.preventDefault();applyFilters().catch(fail)});
+$('clearFilters').addEventListener('click',()=>{
+    historyFilters.reset();
+    historyFilters.elements.until.setCustomValidity('');
+    $('query').value='';
+    s.branch='';
+    applyFilters().catch(fail);
+});
+window.applyAuthorFilter = name=>{
+    historyFilters.elements.author.value=name;
+    return applyFilters();
+};
+
+async function refresh(){let token=++s.loading;let [st,bs,rows]=await Promise.all([req('status'),req('branches'),req('history',{branch:s.branch,...filters})]);if(token!==s.loading)return;s.status=st;s.branches=bs;window.syncActionState?.().catch(fail);window.refreshTags?.().catch(fail);window.refreshStashes?.().catch(fail);if(!s.groupsLoaded){s.openGroups=new Set(bs.filter(b=>b.includes('/')).map(b=>b.split('/')[0]));s.groupsLoaded=true}s.rows=rows;
+    rows.forEach(row=>authorNames.add(row.author));
+    $('authorNames').replaceChildren(...Array.from(authorNames).sort().map(name=>new Option(name,name)));
+    historyFilters.hidden=s.view!=='history';
+    shell();if(s.view==='history'){s.id=rows.some(r=>r.id===s.id)?s.id:rows[0]?.id||'';history();await select(s.list.some(r=>r.id===s.id)?s.id:s.list[0]?.id||'')}else await changes()}
+async function switchView(view){if(s.view==='history'&&$('log'))s.cacheScroll=$('log').scrollTop;s.view=view;s.preview++;s.fileToken++;await refresh()}
+async function stageHunk(idx){if(s.busy||!s.active||s.active.area!=='unstaged')return;s.busy=true;let file=s.active.file;try{await req('stage',{file,hunk:idx},s.patch);await refresh();notify('Hunk staged')}finally{s.busy=false;commitState()}}
+async function commit(){if(s.busy||!s.status.staged.length||!s.message.trim())return;s.busy=true;commitState();try{await req('commit',{tree:s.status.tree},s.message);s.message='';await refresh();notify('Created commit')}finally{s.busy=false;commitState()}}
+async function click(e){let b=e.target.closest('button');if(!b||b.disabled||s.busy)return;let a=b.dataset;if('group'in a){s.openGroups.has(a.group)?s.openGroups.delete(a.group):s.openGroups.add(a.group);shell();return}if('branch'in a){s.branch=a.branch;s.cacheScroll=0;s.view='history';await refresh();return}if('id'in a){await select(a.id);return}if('diff'in a){await showDiff(+a.diff);return}if('stage'in a){await stageHunk(+a.stage);return}for(let area of ['staged','unstaged'])if(area in a){s.active={area,file:s.status[area][+a[area]]};await changes();return}switch(b.id){case 'historyNav':await switchView('history');break;case 'changesNav':await switchView('changes');break;case 'refresh':if($('log'))s.cacheScroll=$('log').scrollTop;await refresh();break;case 'prev':await showDiff(s.diff-1);break;case 'next':await showDiff(s.diff+1);break;case 'closeDiff':closeDiff();break;case 'commit':await commit();break}}
+function fail(e){notify(e.message||String(e))}
+document.addEventListener('click',e=>click(e).catch(fail));$('query').addEventListener('input',()=>{s.cacheScroll=0;history();if(!s.list.some(r=>r.id===s.id))select(s.list[0]?.id||'').catch(fail)});document.addEventListener('input',e=>{if(e.target.id==='msg'){s.message=e.target.value;commitState()}});document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(s.diff!==-1){if(e.key==='Escape'){e.preventDefault();closeDiff()}else if(['ArrowLeft','ArrowRight','j','k'].includes(e.key)){e.preventDefault();showDiff(s.diff+(['ArrowLeft','k'].includes(e.key)?-1:1)).catch(fail)}return}if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName))return;if(e.key==='/'&&s.view==='history'){e.preventDefault();$('query').focus()}if(s.view==='history'&&['ArrowUp','ArrowDown'].includes(e.key)&&s.list.length){e.preventDefault();let i=s.list.findIndex(r=>r.id===s.id),r=s.list[Math.max(0,Math.min(s.list.length-1,i+(e.key==='ArrowDown'?1:-1)))];select(r.id).catch(fail);document.querySelector('.row.sel')?.scrollIntoView({block:'nearest'})}if(s.view==='history'&&e.key==='Enter'&&document.activeElement?.classList.contains('row')&&s.files.length){e.preventDefault();showDiff(0).catch(fail)}});
+$('refresh').innerHTML=ic('refresh');$('searchIcon').innerHTML=ic('search');refresh().catch(e=>{$('footStatus').textContent='Repository unavailable';fail(e)});
+</script><style>
+.operation-banner{display:flex;align-items:center;gap:8px;padding:8px 16px;background:#332c24;border-bottom:1px solid #55473b;color:#e2c5a2}
+ .operation-banner{flex-wrap:wrap}.operation-banner>span{font-size:11px;color:var(--muted);flex:1;min-width:min(300px,70%)}.operation-form select{display:block;background:var(--bg);color:var(--text);padding:6px}
+.operation-banner strong{margin-right:auto;font-size:12px}.operation-form{width:min(430px,95vw)}.operation-form textarea{width:100%;padding:8px;border:1px solid #49464e;border-radius:4px;color:var(--text);background:var(--bg);font:inherit}
+.operation-target{padding:9px 11px;border:1px solid var(--line);display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:11px}.operation-target span{color:var(--muted)}.operation-target code{overflow-wrap:anywhere}
+.context-menu{max-height:min(80dvh,680px);overscroll-behavior:contain;scrollbar-width:thin}
+.context-menu .menu-heading{color:var(--dim);border-top:1px solid var(--line);border-radius:0;padding:8px 8px 3px;margin-top:4px;font-size:10px;text-transform:uppercase;letter-spacing:.7px;font-weight:600}
+.context-menu button.menu-heading{display:flex;align-items:center;justify-content:space-between;padding-bottom:7px;color:var(--muted)}
+.context-menu button.menu-heading::after{content:'▸';color:var(--dim)}.context-menu button.menu-heading[aria-expanded=true]::after{content:'▾'}
+.context-menu{position:fixed;z-index:11;background:#24262c;border:1px solid #42434b;border-radius:7px;box-shadow:0 9px 30px #0006;padding:5px;min-width:218px;max-width:95vw;max-height:95dvh;overflow:auto}
+.context-menu .caption{color:var(--dim);font:11px ui-monospace,monospace;padding:5px 8px 7px;overflow-wrap:anywhere}
+.context-menu button{display:block;text-align:left;width:100%;border-radius:4px;padding:6px 8px;font-size:12px}
+.context-menu button:focus{background:var(--selection);color:var(--purple);outline:none}
+.context-target,[data-hunk-index]:focus-visible{outline:1px solid #9882b4;outline-offset:-1px}
+.branch-form{width:min(360px,95vw);border-radius:8px;background:var(--panel);border:1px solid #46434d;color:var(--text);padding:20px}
+.branch-form::backdrop{background:#08090c99}.branch-form h2{margin:0 0 8px;font-size:18px}.branch-form label{display:block;margin:13px 0 5px;color:var(--muted)}
+.branch-form input{width:100%;background:var(--bg);color:var(--text);border:1px solid #49464e;border-radius:4px;padding:7px}
+.branch-form nav{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.form-error{color:#edafbd;margin-top:8px}
+.compare-panel{position:fixed;inset:0;width:100%;height:100dvh;max-width:none;max-height:none;padding:0;margin:0;border:0;background:var(--bg);color:var(--text)}
+.compare-panel[open]{display:flex;flex-direction:column}.compare-panel summary{cursor:pointer;padding:10px 14px;border-top:1px solid var(--line);background:var(--panel);font:12px ui-monospace,monospace;overflow-wrap:anywhere}
+</style>
+<script>
+(()=>{
+  let menu, opener, firstRevision, modal;
+  const targetSelector = '.row[data-id], .branch[data-branch]:not([data-branch=""])';
+  function returnFocus() {
+    if (opener?.isConnected) opener.focus({preventScroll:true});
+    else document.querySelector('.row.sel, .branch.sel')?.focus({preventScroll:true});
+  }
+  function dismiss(focus=true) {
+    if (!menu) return;
+    menu.remove();
+    menu = null;
+    opener?.classList.remove('context-target');
+    if (focus) returnFocus();
+  }
+  function getTarget(el) {
+    if (el.dataset.branch) return {ref:el.dataset.branch, label:el.dataset.branch};
+    const row = s.rows.find(r => r.id === el.dataset.id);
+    return row && {ref:row.id, label:row.id.slice(0,8), author:row.author, parents:row.parents, subject:row.subject};
+  }
+  function makeDialog(cls, title, html) {
+    const dlg = document.createElement('dialog');
+    dlg.className = cls;
+    dlg.setAttribute('aria-label',title);
+    dlg.innerHTML = html;
+    document.body.append(dlg);
+    modal = dlg;
+    dlg.addEventListener('close',()=>{
+      dlg.remove();
+      modal = null;
+      returnFocus();
+    },{once:true});
+    dlg.showModal();
+    return dlg;
+  }
+  function branchForm(target) {
+    const dlg = makeDialog('branch-form','Create branch',
+      '<form><h2>Create branch</h2><div class="sub">Starting at '+esc(target.label)+'</div>'+
+      '<label for="newBranchName">Branch name</label><input id="newBranchName" autocomplete="off" required autofocus>'+
+      '<div role="alert" class="form-error"></div><nav><button type="button" class="action">Cancel</button>'+
+      '<button class="action primary" type="submit">Create branch</button></nav></form>');
+    const form = dlg.querySelector('form');
+    form.querySelector('[type=button]').onclick = ()=>dlg.close();
+    form.onsubmit = async e=>{
+      e.preventDefault();
+      const input=form.querySelector('input'), name=input.value.trim(), submit=form.querySelector('[type=submit]');
+      if (!name || submit.disabled) return;
+      submit.disabled=true;
+      try {
+        await req('branch',{at:target.ref},name);
+        if (dlg.open) dlg.close();
+        if (name.includes('/')) s.openGroups.add(name.split('/')[0]);
+        await refresh();
+        notify('Created branch '+name);
+      } catch(error) {
+        if (dlg.open) { form.querySelector('[role=alert]').textContent=error.message; input.focus(); }
+        else fail(error);
+      } finally { submit.disabled=false; }
+    };
+  }
+  async function compare(from,to) {
+    const dlg=makeDialog('compare-panel','Compare revisions',
+      '<header class="diffnav">'+ic('graph')+'<strong>Compare revisions</strong>'+
+      '<span class="chip truncate">'+esc(from.label)+'</span> → <span class="chip truncate">'+esc(to.label)+'</span>'+
+      '<span class="grow"></span><button class="action" autofocus>Close <kbd>Esc</kbd></button></header>'+
+      '<div class="diffbody"><div class="empty">Loading comparison…</div></div>');
+    dlg.querySelector('button').onclick=()=>dlg.close();
+    const body=dlg.querySelector('.diffbody');
+    try {
+      const patch=await req('compare',{from:from.ref,to:to.ref});
+      if (!dlg.open) return;
+      const parts=patch.split(/^(?=diff --git )/m).filter(x=>x.trim());
+      body.innerHTML=parts.length?parts.map(part=>{
+        const paths=[...part.matchAll(/^(?:\+\+\+ |--- )([^\n]+)/gm)].map(m=>m[1].trim()).filter(p=>p!=='/dev/null');
+        const file=(paths.at(-1)||part.split('\n')[0]).replace(/^[ab]\//,'');
+        return '<details open><summary>'+esc(file)+'</summary>'+renderPatch(part)+'</details>';
+      }).join(''):'<div class="empty">No differences between these revisions.</div>';
+    } catch(error) {body.innerHTML='<div class="empty">'+esc(error.message)+'</div>';}
+  }
+  async function copy(text) {
+    try {await navigator.clipboard.writeText(text);}
+    catch {
+      const input=document.createElement('textarea');
+      input.style.position='fixed';input.style.opacity='0';input.value=text;
+      document.body.append(input);input.select();
+      const ok=document.execCommand('copy');input.remove();returnFocus();
+      if (!ok) throw Error('Clipboard unavailable.');
+    }
+    notify('Copied to clipboard');
+  }
+  let repositoryState = null;
+  let stateSequence = 0;
+  const recovery = document.createElement('div');
+  recovery.className = 'operation-banner';
+  recovery.hidden = true;
+  document.querySelector('.mainhead').after(recovery);
+
+  async function syncActionState() {
+    const sequence = ++stateSequence;
+    const next = await req('action',{op:'state'});
+    if (sequence !== stateSequence) return next;
+    repositoryState = next;
+    recovery.hidden = !next.operation;
+    recovery.replaceChildren();
+    if (next.operation) {
+      const label = document.createElement('strong');
+      label.textContent = next.operation + ' in progress';
+      recovery.append(label);
+      const help = document.createElement('span');
+      help.textContent = 'Finish this operation in your IDE, then return here.';
+      recovery.append(help);
+      const button=document.createElement('button');
+      button.className='action';button.textContent='Copy repository path';
+      button.onclick=()=>copy(s.status.root).catch(fail);
+      recovery.append(button);
+    }
+    return next;
+  }
+  window.syncActionState = syncActionState;
+  window.addEventListener('focus',()=>{if(!s.busy)refresh().catch(fail)});
+
+  const operations = {
+    tag:['Create tag','Create a lightweight tag at this revision.','Tag name'],
+    checkout:['Check out revision','Detach HEAD at this revision. New commits will belong to detached HEAD until you create a branch.'],
+    fixup:['Create fixup commit','Commit the staged changes as a fixup! commit for this revision. Apply it later with an interactive rebase using --autosquash.'],
+    squash:['Create squash commit','Commit the staged changes as a squash! commit for this revision. Combine the commits and edit their message later using an interactive rebase with --autosquash.'],
+    'cherry-pick':['Cherry-pick commit','Apply this commit’s changes to the current checkout as a new commit.'],
+    revert:['Revert commit','Create a new commit that reverses the changes introduced by this commit.'],
+    reword:['Edit commit message','Replace the message of the latest commit. Git will give it a new commit ID.','Commit message'],
+    undo:['Undo latest commit','Move HEAD to its parent and return the changes from this commit to the working tree as unstaged changes.'],
+    'reset-soft':['Reset HEAD (soft)','Move HEAD to this revision. Keep the index and working tree contents.'],
+    'reset-mixed':['Reset HEAD (mixed)','Move HEAD and the index to this revision. Keep working tree contents and unstage existing staged changes.'],
+    rename:['Rename branch','Rename this local branch and move its configuration and reflog to the new name.','New branch name'],
+    delete:['Delete merged branch','Delete this local branch reference. Git requires the branch to be fully merged.'],
+    merge:['Merge into current branch','Merge this branch into your current checkout. Git may fast-forward or create a merge commit.'],
+    rebase:['Rebase current branch onto this branch','Replay commits from the current branch onto the selected branch. Replayed commits receive new IDs.'],
+  };
+  async function operationDialog(op,target) {
+    if (s.busy || modal?.open) return;
+    const [state,revision,working] = await Promise.all([
+      req('action',{op:'state'}),
+      req('action',{op:'resolve',ref:target.ref}),
+      ['fixup','squash'].includes(op) ? req('status') : null
+    ]);
+    if (modal?.open || s.busy) return;
+    if (state.operation) throw Error('Finish the active '+state.operation+' operation first.');
+    if (['undo','reword'].includes(op) && state.head!==revision.oid) throw Error('This action requires the current HEAD commit.');
+    const [title,description,field] = operations[op];
+    const targetDescription = target.label+' · '+revision.oid.slice(0,10);
+    if (working && !working.staged.length) throw Error('Stage changes before creating this commit.');
+    const messageField = op==='reword';
+    const mergeParents = ['cherry-pick','revert'].includes(op) && target?.parents?.length>1 ? target.parents : [];
+    const prerequisite = ['merge','rebase','cherry-pick','revert'].includes(op)
+      ? 'Commit or stash tracked changes before continuing.' : ['undo','reset-mixed'].includes(op)
+      ? 'The index must be clean before continuing.' : '';
+    const html = '<form><h2>'+esc(title)+'</h2><p>'+esc(description)+'</p>'+
+      '<div class="operation-target"><span>Current checkout</span><code>'+esc(s.status.branch||'Detached HEAD')+' · '+esc(state.head.slice(0,10))+'</code>'+
+      '<span>Target</span><code>'+esc(targetDescription)+'</code></div>'+
+      (working?'<p>Include '+working.staged.length+' staged file'+(working.staged.length===1?'':'s')+'.</p>':'')+
+      (prerequisite?'<p class="sub">'+esc(prerequisite)+'</p>':'')+
+      (mergeParents.length?'<label for="mainlineParent">Mainline parent</label><select id="mainlineParent">'+
+        mergeParents.map((id,i)=>'<option value="'+(i+1)+'">Parent '+(i+1)+' · '+esc(id.slice(0,10))+'</option>').join('')+'</select>':'')+
+      (field?'<label for="opValue">'+esc(field)+'</label>'+(messageField?
+        '<textarea id="opValue" required autofocus rows="5">'+esc(revision.message)+'</textarea>':
+        '<input id="opValue" autocomplete="off" required autofocus value="'+esc(op==='rename'?target.ref:'')+'">'):'')+
+      '<div role="alert" class="form-error"></div><nav><button type="button" class="action" '+(field?'':'autofocus')+'>Cancel</button>'+
+      '<button type="submit" class="action primary">'+esc(title)+'</button></nav></form>';
+    const dlg = makeDialog('branch-form operation-form',title,html);
+    const form = dlg.querySelector('form');
+    const cancel = form.querySelector('[type=button]');
+    const submit = form.querySelector('[type=submit]');
+    cancel.onclick = ()=>dlg.close();
+    dlg.addEventListener('cancel',e=>{if(submit.disabled)e.preventDefault()});
+    form.onsubmit = async e=>{
+      e.preventDefault();
+      if (s.busy || submit.disabled) return;
+      const value = form.querySelector('#opValue')?.value || '';
+      if (field && !value.trim()) { form.querySelector('[role=alert]').textContent='Enter '+field.toLowerCase()+'.';return; }
+      const params = {op,ref:target.ref,head:state.head,oid:revision.oid};
+      if (working) params.tree = working.tree;
+      if (mergeParents.length) params.mainline = form.querySelector('#mainlineParent').value;
+      submit.disabled = true;
+      cancel.disabled = true;
+      s.busy = true;
+      let applied = false;
+      try {
+        await req('action',params,messageField?value:value.trim());
+        applied = true;
+        if (op==='rename' && s.branch===target.ref) s.branch=value.trim();
+        if (op==='delete' && s.branch===target.ref) s.branch='';
+        if (op==='rename' && value.includes('/')) s.openGroups.add(value.trim().split('/')[0]);
+        dlg.close();
+      } catch(error) {
+        form.querySelector('[role=alert]').textContent=error.message;
+        const stateAfter=await syncActionState().catch(()=>null);
+        if (stateAfter?.operation) {dlg.close();fail(error);}
+      } finally {
+        s.busy = false;
+        cancel.disabled = false;
+        submit.disabled = false;
+        try { await Promise.all([refresh(),syncActionState()]); }
+        catch(error) {fail(error);}
+      }
+      if (applied) notify(title+' completed');
+    };
+  }
+  function addOperationActions(target,action,group) {
+    const state = repositoryState;
+    if (!state || !Array.isArray(state.localBranches)) return;
+    const commit = !!target.author;
+    const local = state.localBranches.includes(target.ref);
+    const current = target.ref===s.status.branch;
+    const head = target.ref===state.head;
+    function item(op,available=true,reason='') {
+      action(operations[op][0]+'…',()=>operationDialog(op,target),state.operation?
+        'Finish the active '+state.operation+' first':available?'':reason);
+    }
+    group(commit?'Commit actions':'Branch actions',true);
+    item('tag');
+    if (commit) {
+      item('checkout');item('cherry-pick');item('revert');
+      item('fixup',s.status.staged.length>0,'Stage changes first');
+      item('squash',s.status.staged.length>0,'Stage changes first');
+      group('Edit history',true);
+      item('reword',head,'Select the HEAD commit');
+      item('undo',head,'Select the HEAD commit');
+      item('reset-soft');item('reset-mixed');
+      window.addRewriteActions?.(target,action);
+    } else {
+      item('merge',!current,'Select a different branch');
+      item('rebase',!current,'Select a different branch');
+      item('rename',local,'Select a local branch');
+      item('delete',local&&!current,'Select a local branch other than the current branch');
+    }
+  }
+  syncActionState().catch(()=>{});
+  window.branchworkRevisionActions={compare,branchForm,copy};
+  function objectAt(element) {
+    return window.getFileObjectMenu?.(element) || window.getExtraObjectMenu?.(element);
+  }
+  function show(el,x,y,object=null) {
+    const target=object||getTarget(el);
+    if (!target) return;
+    dismiss(false);
+    opener=el;opener.classList.add('context-target');
+    menu=document.createElement('div');
+    menu.className='context-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Actions for '+target.label);
+    menu.innerHTML='<div class="caption">'+esc(target.label)+'</div>';
+    let container=menu;
+    function group(label,collapsible=false) {
+      const heading=document.createElement(collapsible?'button':'div');
+      heading.className='menu-heading';
+      heading.textContent=label;
+      if(collapsible) heading.setAttribute('aria-label',label);
+      menu.append(heading);
+      container=document.createElement('div');
+      container.setAttribute('role','group');
+      container.setAttribute('aria-label',label);
+      menu.append(container);
+      if (!collapsible) return;
+      heading.type='button';
+      heading.tabIndex=-1;
+      heading.setAttribute('role','menuitem');
+      heading.setAttribute('aria-expanded','false');
+      const section=container;
+      section.hidden=true;
+      heading.onclick=()=>{
+        section.hidden=!section.hidden;
+        heading.setAttribute('aria-expanded',String(!section.hidden));
+        if (!section.hidden) section.querySelector('button:not(:disabled)')?.focus();
+      };
+    }
+    function action(label,fn,disabledReason='',section=container) {
+      const b=document.createElement('button');
+      b.type='button';b.setAttribute('role','menuitem');b.tabIndex=-1;b.textContent=label;
+      if (disabledReason) { b.disabled=true;b.title=disabledReason; }
+      b.onclick=()=>{dismiss();Promise.resolve().then(fn).catch(fail)};
+      section.append(b);
+    }
+    if (object) {
+      for (const item of object.items) action(...item);
+    } else {
+    if (!target.author) {
+      action('Show branch history',()=>el.click());
+      action('Compare branch history with current',()=>window.branchworkInspection.inspect(target,'unique'));
+      if (target.ref!==s.status.branch && repositoryState?.localBranches?.includes(target.ref)) action('Switch to branch',async()=>{
+        if (s.busy) return;
+        s.busy=true;
+        try {
+          await req('switch',{},target.ref);
+          await refresh();
+          notify('Switched to '+target.ref);
+        } finally {
+          s.busy=false;
+          commitState();
+        }
+      });
+    }
+    action('Compare with HEAD',()=>compare(target,{ref:'HEAD',label:'HEAD'}));
+    if (firstRevision && firstRevision.ref!==target.ref)
+      action('Compare '+firstRevision.label+' with this revision',()=>{const from=firstRevision;firstRevision=null;return compare(from,target)});
+    action('Select as first revision',()=>{firstRevision=target;notify('Selected '+target.label+'. Open a second revision’s menu to compare.')});
+    action('Create branch here…',()=>branchForm(target));
+    if (target.author) action('Filter by '+target.author,()=>window.applyAuthorFilter(target.author));
+    action(target.author?'Copy commit hash':'Copy branch name',()=>copy(target.ref));
+    if (window.addInspectionActions) {
+      group('Inspect',true);
+      const section=container, ownerMenu=menu;
+      const inspectAction=(label,fn,disabledReason)=>action(label,fn,disabledReason,section);
+      window.addInspectionActions(target,inspectAction);
+      if (!target.author && window.addNetworkActions) {
+        group('Remote actions',true);
+        const networkSection=container;
+        req('network',{ref:target.ref}).then(network=>{
+          if(menu!==ownerMenu)return;
+          target.network=network;
+          window.addNetworkActions(target,(label,fn,reason)=>action(label,fn,reason,networkSection));
+          if(!networkSection.childElementCount)networkSection.textContent='No remote actions for this branch.';
+        }).catch(error=>{networkSection.textContent=error.message;});
+      }
+    }
+    addOperationActions(target,action,group);
+    }
+    (el.closest('dialog[open]')||document.body).append(menu);
+    menu.style.left=Math.max(3,Math.min(x,window.innerWidth-menu.offsetWidth-4))+'px';
+    const top=Math.max(3,Math.min(y,window.innerHeight-menu.offsetHeight-4));
+    menu.style.top=top+'px';
+    menu.style.maxHeight=(window.innerHeight-top-4)+'px';
+    menu.querySelector('button').focus();
+  }
+  document.addEventListener('contextmenu',e=>{
+    const object=objectAt(e.target);
+    const el=object ? object.anchor || e.target.closest('[tabindex],button') || e.target : e.target.closest(targetSelector);
+    if (!el || (!object && (modal || s.diff!==-1))) return;
+    e.preventDefault();
+    show(el,e.clientX,e.clientY,object);
+  });
+  document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target))dismiss(false)},true);
+  window.addEventListener('resize',()=>dismiss());
+  document.addEventListener('keydown',e=>{
+    const contextKey=(e.shiftKey&&e.key==='F10') || e.key==='ContextMenu';
+    if (modal && !menu && !contextKey) {
+      // Native dialogs handle Tab, form submission, and Escape.
+      e.stopPropagation();
+      return;
+    }
+    if (menu) {
+      const buttons=Array.from(menu.querySelectorAll('button:not(:disabled)')).filter(b=>!b.closest('[hidden]'));
+      const i=buttons.indexOf(document.activeElement);
+      if (['ArrowUp','ArrowDown','Home','End','Escape','Tab'].includes(e.key)) {
+        e.stopPropagation();e.preventDefault();
+        if (e.key==='Escape'||e.key==='Tab') dismiss();
+        else {
+          const n=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowUp'?-1:1)+buttons.length)%buttons.length;
+          buttons[n].focus();
+        }
+      }
+      if (['Enter',' ','ArrowLeft','ArrowRight','j','k','/'].includes(e.key)) e.stopPropagation();
+      return;
+    }
+    if (contextKey){
+      const focused=document.activeElement;
+      const object=objectAt(focused);
+      const el=object ? object.anchor || focused : focused?.closest(targetSelector);
+      if (!el || (!object && (modal || s.diff!==-1))) return;
+      e.preventDefault();e.stopPropagation();
+      const rect=el.getBoundingClientRect();
+      show(el,rect.left+12,Math.min(rect.bottom,rect.top+32),object);
+    }
+  },true);
+})();
+</script>
+<script src="/objects.js"></script><script src="/rewrite.js"></script><script src="/network.js"></script><script src="/inspect.js"></script><script src="/workspace.js"></script><script src="/tags.js"></script><script src="/stashes.js"></script></body></html>
