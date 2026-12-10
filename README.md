@@ -2,9 +2,11 @@
 
 Branchwork is a desktop Git client for reviewing diffs, staging individual changes, and switching between repositories.
 
-[**Download Branchwork**](https://github.com/qduc/branchwork/releases) · Windows x64, macOS, and Ubuntu 24.04 x64 · [Git 2.38+](https://git-scm.com/downloads)
+[**Linux**](https://github.com/qduc/branchwork/releases/latest/download/branchwork-linux-x64.deb) · [**Windows (preview)**](https://github.com/qduc/branchwork/releases/latest/download/branchwork-windows-x64-preview.exe) · [**macOS (preview)**](https://github.com/qduc/branchwork/releases/latest/download/branchwork-macos-universal-preview.dmg)
 
-The first public release is in [testing](https://github.com/qduc/branchwork/pull/1).
+The Windows installer is unsigned, and the macOS app hasn’t been notarized. Your system may show a warning or block the first launch.
+
+Branchwork requires [Git 2.38 or later](https://git-scm.com/downloads). See the [latest release](https://github.com/qduc/branchwork/releases/latest) for supported systems and checksums.
 
 Open a repository, clone one, or choose **Try a sample** to make your first commit in a practice repository.
 
@@ -44,7 +46,7 @@ On macOS and Windows, use two disposable checkouts created with `demo.py` for th
 4. Check right-click and **Shift+F10** menus, arrow-key navigation, and the system copy shortcut. Switch the OS between light and dark mode and verify the app and its focus indicators in each mode.
 5. Resize the window and its panes, quit, and relaunch. Verify Branchwork restores the checkout, window size, pane widths, and diff.
 
-The [Desktop installers workflow](.github/workflows/installers.yml) builds versioned candidates as GitHub Actions artifacts. Before publishing, validate the exact packages on clean machines for the platforms listed in the release. Confirm they install and launch without requiring users to bypass OS trust prompts. Verify the sample, repository opening, staging, committing, and syncing. Check a private clone and push if the release advertises private repository support. Publish the validated artifacts and release notes together.
+The [Desktop installers workflow](.github/workflows/installers.yml) builds installers as GitHub Actions artifacts. To publish a version, update the app version in `src-tauri/tauri.conf.json` and push a matching tag such as `v0.1.1` from that commit. The workflow runs the backend checks on all three platforms and smoke-tests the Linux package. After every job passes, it publishes the installers, release notes, and SHA-256 checksums together.
 
 ## Browser sample
 

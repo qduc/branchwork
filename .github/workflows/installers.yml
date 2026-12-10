@@ -3,6 +3,7 @@ name: Desktop installers
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -63,7 +64,17 @@ jobs:
       - name: Read Branchwork version
         id: app
         shell: bash
-        run: node -p "'version=' + require('./src-tauri/tauri.conf.json').version" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [[ "$GITHUB_REF_TYPE" == tag && ( ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ) ]]; then
+            echo "Release tag must match the Branchwork version v$version." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Test shared Git backend and desktop workspace for release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: cargo test --locked
 
       - name: Build installer
         env:
@@ -83,3 +94,44 @@ jobs:
           name: Branchwork-${{ steps.app.outputs.version }}-${{ matrix.platform }}
           path: src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.file }}
           if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: desktop-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Branchwork-*
+          path: installers
+
+      - name: Stage release downloads
+        run: bash scripts/prepare-release.sh "$GITHUB_REF_NAME" installers release
+
+      - name: Publish all verified downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if is_draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$is_draft" == false ]]; then
+              echo "$tag is already published."
+              exit 0
+            fi
+          else
+            gh release create "$tag" --verify-tag --draft --title "Branchwork ${tag#v}" \
+              --notes-file release/release-notes.md --generate-notes
+          fi
+          gh release upload "$tag" release/branchwork-* release/SHA256SUMS --clobber
+          gh release edit "$tag" --draft=false --latest
