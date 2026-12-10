@@ -10,7 +10,8 @@
 .reponame,.inline{display:flex;align-items:center;gap:8px}
 .reponame{font-weight:600}
 .reponame svg{color:var(--dim)}
-.current{display:inline-flex;align-items:center;gap:6px;min-height:24px;max-width:min(32vw,280px);padding:0 9px;border-radius:999px;background:var(--raised);color:var(--muted);font-size:var(--fs-meta);overflow:hidden}
+.current{display:inline-flex;align-items:center;gap:6px;min-height:24px;max-width:min(32vw,280px);padding:0 4px;color:var(--muted);font-size:var(--fs-meta);overflow:hidden}
+.current svg{width:14px;height:14px;color:var(--dim)}
 .top .current-branch-sync{margin-left:auto}
 
 .layout{flex:1;min-height:0;display:flex}
@@ -26,13 +27,13 @@
 .rule{border:0;border-top:1px solid var(--line);margin:10px 4px}
 .eyebrow,.colhead{font-size:var(--fs-meta);font-weight:500;color:var(--muted)}
 .side .branch[aria-controls=tagList]{min-height:var(--control-h);padding:0 10px;font-size:var(--fs-meta);font-weight:500}
-.side .branch[aria-controls=tagList] svg{width:12px;height:12px;transition:transform .12s ease}
+.side .branch[aria-controls=tagList] svg{width:16px;height:16px;padding:2px;transition:transform .12s ease}
 .side .branch[aria-controls=tagList][aria-expanded=true] svg{transform:rotate(90deg)}
 .side .branch[aria-controls=tagList] .count{margin-left:auto}
 #stashSection{margin-top:0}
 
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
-.mainhead{display:flex;align-items:center;gap:12px;min-height:64px;padding:12px 20px;background:var(--bg);border-bottom:1px solid var(--line)}
+.mainhead{display:flex;align-items:center;gap:12px;flex:none;height:var(--head-h);padding:0 20px;background:var(--bg);border-bottom:1px solid var(--line)}
 .title{font-size:var(--fs-title);font-weight:600;letter-spacing:-.3px}
 .history-context{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px}
 .sub{margin-top:0}
@@ -44,7 +45,7 @@
 .columns{flex:1;min-height:0;display:flex}
 .log{flex:1;min-width:0;overflow:auto}
 .inspect{width:300px;flex:none;overflow:auto;border-left:1px solid var(--line);background:var(--panel)}
-.inspecthead{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-bottom:1px solid var(--line);color:var(--muted);font-size:var(--fs-meta);font-weight:600}
+.inspecthead{display:flex;align-items:center;gap:8px;height:var(--bar-h);padding:0 16px;border-bottom:1px solid var(--line);color:var(--muted);font-size:var(--fs-meta);font-weight:600}
 .details{padding:16px}
 .details h2{margin:8px 0 12px;font-size:var(--fs-head);line-height:1.4;font-weight:600;overflow-wrap:anywhere}
 .hash{display:flex;align-items:center;gap:6px;color:var(--accent);font:12px var(--mono)}
@@ -81,7 +82,7 @@
 /* ---- Commit table ---------------------------------------------------- */
 .table{min-width:345px}
 .row,.thead{display:grid;align-items:center;grid-template-columns:var(--graph,58px) minmax(130px,1fr) minmax(64px,16%) 79px 70px;gap:6px;width:100%;padding:0 14px 0 10px}
-.thead{position:sticky;top:0;z-index:1;height:34px;background:var(--bg);border-bottom:1px solid var(--line);color:var(--dim);font-size:var(--fs-meta);font-weight:500}
+.thead{position:sticky;top:0;z-index:1;height:var(--bar-h);background:var(--bg);border-bottom:1px solid var(--line);color:var(--dim);font-size:var(--fs-meta);font-weight:500}
 .thead .oid{font-family:var(--font);font-weight:500}
 .row{height:36px;text-align:left;border-radius:0;font-size:var(--fs-body)}
 .row.sel{background:var(--selection);box-shadow:inset 2px 0 var(--accent)}
@@ -97,7 +98,7 @@
 .changes-stack{display:flex;flex-direction:column;flex:none;width:300px;min-height:0;border-right:1px solid var(--line);background:var(--bg)}
 .changes{flex:1;min-height:0;overflow:auto}
 .editor{flex:1;min-width:0;display:flex;flex-direction:column}
-.patchhead,.diffnav{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--bg);font-size:var(--fs-body)}
+.patchhead,.diffnav{display:flex;align-items:center;gap:8px;min-height:var(--bar-h);padding:4px 16px;border-bottom:1px solid var(--line);background:var(--bg);font-size:var(--fs-body)}
 .patcharea,.diffbody,.patch-review-patch{overflow:auto;flex:1;min-height:0;container-type:inline-size;container-name:patch}
 .commitbox{display:flex;flex-direction:column;gap:8px;padding:12px;border-top:1px solid var(--line);background:var(--panel)}
 .commitbox textarea{flex:1;min-width:0;resize:vertical;min-height:72px}
@@ -111,7 +112,7 @@
 .line{order:-1;display:inline-block;flex:none;min-width:44px;padding-right:10px;text-align:right;color:var(--dim);user-select:none}
 .add{background:var(--add-bg);color:var(--add-ink)}
 .del{background:var(--del-bg);color:var(--del-ink)}
-.void{background:var(--side)}
+.void{background:color-mix(in srgb,var(--line) 28%,var(--bg))}
 /* Changes are never colour-only. */
 .code::before{content:"";width:16px;flex:none;text-align:center;font-weight:700}
 .code.add::before{content:"+";color:var(--green)}
@@ -141,7 +142,7 @@ section[data-hunk-index]:hover .hunk .action,section[data-hunk-index]:focus-with
 .commit-parent-tools{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}
 .patch-pagination{display:flex;align-items:center;justify-content:center;gap:10px;position:sticky;top:0;z-index:2;background:var(--panel);border-bottom:1px solid var(--line);padding:6px;color:var(--muted)}
 .patch-raw{padding:0 14px;white-space:pre-wrap;overflow-wrap:anywhere}
-.hunk-actions{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.hunk-actions{display:flex;flex:none;gap:6px;margin-left:auto}
 .hunk .hunk-actions .action{margin-left:0}
 .line-review-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
 .line-review-tools [role=status]{flex:1;min-width:138px;color:var(--muted);font-size:12px}
@@ -153,7 +154,8 @@ section[data-hunk-index]:hover .hunk .action,section[data-hunk-index]:focus-with
 .file-list-pages{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:7px 10px}
 .compare-toolbar .chip{max-width:min(28vw,300px)}
 .history-context{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.history-context .action,.inspecthead .action{padding:4px 7px;font-size:var(--fs-meta)}
+.history-context .action{min-height:22px;padding:0 8px;font-size:var(--fs-meta)}
+.inspecthead .action{padding:0 8px;font-size:var(--fs-meta)}
 #current{gap:5px}
 .commitbox{align-items:stretch;flex-direction:column;gap:6px}
 .commit-input,.commit-result{display:flex;gap:10px;align-items:flex-end}
@@ -2061,7 +2063,7 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
 .context-menu button{display:block;text-align:left;width:100%;border-radius:4px;padding:6px 8px;font-size:12px}
 .context-menu button[aria-disabled=true]{color:var(--muted)}.context-menu button small{display:block;color:var(--dim);font-size:var(--fs-meta)}
 .context-menu button:focus{background:var(--selection);color:var(--accent);outline:none}
-.row[aria-pressed=true]{background:var(--selection)}.selectable-file{display:flex;align-items:center;padding-left:7px}.selectable-file .file{min-width:0}.changed-file-search{margin:0 6px 6px;width:calc(100% - 12px);border:1px solid var(--line);border-radius:4px;padding:5px;background:var(--bg);color:var(--text)}.file-batch{padding:6px;display:flex;gap:4px;flex-wrap:wrap}.worktree-list section{padding:7px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.worktree-list small{display:block;color:var(--muted)}.worktree-list button{margin:4px 5px 0 0}.worktree-dialog select{max-width:100%;background:var(--bg);color:var(--text);padding:6px}.recovery-dialog select{width:100%;background:var(--bg);color:var(--text);padding:6px}.operation-receipt{display:flex;align-items:center;gap:8px;padding:6px 14px}.conflict-list li{margin-bottom:6px}.recovery-dialog details{margin-bottom:6px}.recovery-dialog textarea{max-height:46vh}.recovery-dialog{width:min(680px,95vw)}
+.row[aria-pressed=true]{background:var(--selection)}.selectable-file{display:flex;align-items:center;padding-left:7px}.selectable-file .file{min-width:0}.changed-file-search{margin:0 16px 8px;width:calc(100% - 32px)}.file-batch{padding:6px;display:flex;gap:4px;flex-wrap:wrap}.worktree-list section{padding:7px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.worktree-list small{display:block;color:var(--muted)}.worktree-list button{margin:4px 5px 0 0}.worktree-dialog select{max-width:100%;background:var(--bg);color:var(--text);padding:6px}.recovery-dialog select{width:100%;background:var(--bg);color:var(--text);padding:6px}.operation-receipt{display:flex;align-items:center;gap:8px;padding:6px 14px}.conflict-list li{margin-bottom:6px}.recovery-dialog details{margin-bottom:6px}.recovery-dialog textarea{max-height:46vh}.recovery-dialog{width:min(680px,95vw)}
 .context-target,[data-hunk-index]:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
 .branch-form{width:min(360px,95vw);border-radius:8px;background:var(--panel);border:1px solid var(--line-strong);color:var(--text);padding:20px}
 .operation-form.batch-series{width:min(650px,95vw)}.batch-series ol{max-height:50vh;overflow:auto;padding:0 12px 0 2em}.batch-series li{padding:6px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.batch-series li div{margin-top:4px}.batch-series li button{margin-right:5px}

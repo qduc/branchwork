@@ -9,7 +9,7 @@
 <style>
 body{min-height:100dvh}
 header{border-bottom:1px solid var(--line);background:var(--bg)}
-.top{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:1160px;min-height:56px;margin:auto;padding:0 28px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:1160px;min-height:48px;margin:auto;padding:0 28px}
 .brand{display:flex;align-items:center;gap:8px;font-size:var(--fs-head);font-weight:650;letter-spacing:-.2px}
 .brand svg{width:22px;height:22px}
 main{max-width:1160px;margin:auto;padding:40px 28px 64px}
@@ -22,14 +22,15 @@ h3{font-size:var(--fs-body)}
 .layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,320px);gap:32px;align-items:start}
 .layout:has(#manage[hidden]){grid-template-columns:minmax(0,1fr)}
 .list-head{padding:14px 16px;flex-wrap:wrap}
-.list-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
-.list-controls input[type=search]{width:min(220px,100%)}
+.list-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;flex-basis:100%}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.list-controls input[type=search]{width:min(280px,100%)}
 .list-controls .repo-search{flex-direction:row;flex-wrap:wrap;gap:8px}
 .list-controls label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:var(--fs-meta)}
 .list-controls input[type=checkbox]{width:15px}
-.list-controls select{max-width:100%}
-.repo-list,.totals,.welcome{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--panel)}
-.totals{display:flex;flex-wrap:wrap;gap:8px 20px;padding:12px 16px;margin-bottom:16px}
+.list-controls select{width:auto;max-width:100%}
+.repo-list,.welcome{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--panel)}
+.totals{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 12px;line-height:20px}
 .total{color:var(--muted);white-space:nowrap}
 .total strong{color:var(--text);margin-right:4px}
 .total.attention strong{color:var(--amber)}
@@ -114,10 +115,9 @@ form button{justify-self:start}
         <div class="list-head"><div><h2 id="saved-heading" tabindex="-1">Saved repositories</h2>
           <span id="saved-count" class="muted"></span></div>
           <div class="list-controls" id="list-controls" hidden>
-            <label class="repo-search">Find saved repositories
+            <label class="repo-search"><span class="sr-only">Find saved repositories</span>
               <input type="search" id="repo-query" aria-label="Find saved repositories" aria-keyshortcuts="/" placeholder="Name, path, or branch" autocomplete="off">
             </label>
-            <label><input type="checkbox" id="attention-only"> Needs attention</label>
             <select id="repo-status" aria-label="Repository status">
               <option value="">Any status</option>
               <option value="operation">Interrupted operations</option>
@@ -126,6 +126,7 @@ form button{justify-self:start}
               <option value="behind">Commits to pull</option>
               <option value="unavailable">Unavailable checkouts or upstreams</option>
             </select>
+            <label><input type="checkbox" id="attention-only"> Needs attention</label>
           </div>
         </div>
         <p id="empty" class="empty">Loading repositories…</p>

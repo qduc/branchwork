@@ -155,12 +155,12 @@
 }
 
 /* Sidebar. */
-.side-disclosure .nav { padding-left: 24px; }
+.side-disclosure .nav { padding-left: 36px; }
 #desktop-repos { margin-top: 0; }
 #desktop-repo-list a {
   display: block;
   min-height: 28px;
-  padding: 4px 10px 4px 24px;
+  padding: 4px 10px 4px 36px;
   border-radius: var(--radius);
   color: var(--muted);
   text-decoration: none;
@@ -184,7 +184,9 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px;
   align-items: center;
-  padding: 10px 12px 4px;
+  min-height: var(--bar-h);
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
 }
 .file-tools .changed-file-search { width: 100%; margin: 0; min-width: 0; }
 .file-tools .file-batch { padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }

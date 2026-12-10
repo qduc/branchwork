@@ -51,6 +51,8 @@
 
   --control-h: 28px;
   --control-h-lg: 32px;
+  --bar-h: 40px;      /* every pane header: table head, inspector, file tools, diff file bar */
+  --head-h: 72px;     /* page title block */
   --radius: 6px;
   --radius-lg: 10px;
   --gap: 8px;
@@ -175,6 +177,12 @@ button:hover:not(:disabled) { background: var(--hover); }
   background: var(--primary-hover);
   color: var(--primary-ink);
 }
+/* A faded blue reads as broken; a disabled primary goes neutral instead. */
+.primary:disabled, .action.primary:disabled {
+  opacity: 1;
+  background: var(--raised);
+  color: var(--dim);
+}
 
 /* Text-only control for tertiary actions. */
 .quiet {
@@ -267,7 +275,7 @@ summary::-webkit-details-marker { display: none; }
 details.disclosure > summary {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   min-height: var(--control-h);
   padding: 0 10px;
   border-radius: var(--radius);
@@ -280,7 +288,7 @@ details.disclosure > summary::before {
   content: "";
   width: 6px;
   height: 6px;
-  margin-right: 2px;
+  margin: 0 5px;      /* 6 + 5 + 5 = the 16px icon column */
   border-right: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor;
   transform: rotate(-45deg);
