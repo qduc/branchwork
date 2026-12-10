@@ -1,24 +1,24 @@
 # Branchwork
 
-Branchwork is a desktop Git client for reviewing changes, staging the pieces you want, and working across repositories and branches.
+Branchwork is a desktop Git client for reviewing diffs, staging individual changes, and switching between repositories.
 
-## Desktop app
+[**Download Branchwork**](https://github.com/qduc/branchwork/releases) · Windows x64, macOS, and Ubuntu 24.04 x64 · [Git 2.38+](https://git-scm.com/downloads)
 
-Get the installer for your computer from [GitHub Releases](https://github.com/qduc/branchwork/releases). Install [Git 2.38 or later](https://git-scm.com/downloads) if it isn't already available.
+The first public release is in [testing](https://github.com/qduc/branchwork/pull/1).
 
-| Platform | Installer |
-| --- | --- |
-| Windows x64 | `.exe` |
-| macOS on Apple silicon or Intel | `.dmg` |
-| Ubuntu 24.04 x64 | `.deb` |
+Open a repository, clone one, or choose **Try a sample** to make your first commit in a practice repository.
 
-Open Branchwork and choose **Open repository** for a folder you already have, **Clone a repository** if you have a Git URL, or **Try a sample** to practice in a disposable checkout. Open **Local changes** to stage files or individual changes and make a commit. Use the current branch's sync controls when you're ready to update or push.
+![Branchwork’s Local Changes view showing a staged file, the remaining diff, and the commit box](docs/branchwork-local-changes.png)
+
+## Using Branchwork
+
+Open **Local changes** to stage a file, hunk, or individual line. Use the current branch's sync controls to fetch, update, or push.
 
 Branchwork uses your existing Git credentials. For a private HTTPS repository, set up your Git credential helper and complete any required sign-in. For SSH, use a key that your SSH agent can access and verify the host with your Git provider. Git identity and hooks from the repository also apply to commits made in Branchwork.
 
 Use **⌘O** on macOS or **Ctrl+O** on Windows and Linux to open repositories. Use **⌘K** or **Ctrl+K** to search your saved checkouts. Branchwork remembers the window size, pane widths, and last view for each checkout.
 
-### Build from source
+## Build from source
 
 Install stable Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. From the checkout, build the desktop app:
 
