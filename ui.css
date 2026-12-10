@@ -1,0 +1,335 @@
+/*
+ * Branchwork design system: tokens and shared primitives.
+ * Used by the workspace page and the repository view.
+ *
+ * Rules the rest of the UI follows:
+ *  - Neutrals plus one accent. Green, red and amber only mean added, removed and attention.
+ *  - Type: 12 (meta), 13 (body), 15 (heading), 20 (page title). Nothing smaller than 12.
+ *  - Controls: one height (--control-h), larger inside dialogs and for the primary action.
+ *  - Radius: --radius for controls, --radius-lg for surfaces, pills fully round.
+ *  - Separate with space and surface lightness first, hairlines second.
+ */
+
+:root {
+  color-scheme: dark;
+
+  --bg: #111418;
+  --side: #0e1115;
+  --panel: #161a20;
+  --raised: #1d222a;
+  --line: #262d36;
+  --line-strong: #364050;
+  --text: #e8ecf1;
+  --muted: #a6b0bd;
+  --dim: #8995a4;
+  --accent: #7fb2f7;
+  --accent-ink: #0e1115;
+  --primary-bg: #2c69cf;
+  --primary-hover: #2459b4;
+  --primary-ink: #fff;
+  --selection: #1f2a3a;
+  --hover: #ffffff0d;
+  --green: #62c795;
+  --amber: #e2ab55;
+  --red: #f2808f;
+  --add-bg: #1b3a2c;
+  --add-ink: #c4ecd5;
+  --del-bg: #43232b;
+  --del-ink: #f6c4cc;
+  --hunk-bg: #1a2230;
+  --lane-1: #b198f1; --lane-2: #67bda7; --lane-3: #dfad77;
+  --lane-4: #71b5e4; --lane-5: #d48fa6; --lane-6: #b9bc7c;
+  --shadow: 0 10px 30px #0008;
+  --backdrop: #05070a99;
+
+  --font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --fs-meta: 12px;
+  --fs-body: 13px;
+  --fs-head: 15px;
+  --fs-title: 20px;
+
+  --control-h: 28px;
+  --control-h-lg: 32px;
+  --radius: 6px;
+  --radius-lg: 10px;
+  --gap: 8px;
+  --pad: 16px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+
+    --bg: #ffffff;
+    --side: #f5f6f8;
+    --panel: #fbfcfd;
+    --raised: #eff2f5;
+    --line: #e3e7ec;
+    --line-strong: #cdd4dd;
+    --text: #18222e;
+    --muted: #4c5b6d;
+    --dim: #5f6f83;
+    --accent: #1d5cb8;
+    --accent-ink: #fff;
+    --primary-bg: #1d5cb8;
+    --primary-hover: #174c9a;
+    --selection: #e6eef9;
+    --hover: #0f2a4a0d;
+    --green: #1a6b48;
+    --amber: #7a4a08;
+    --red: #a3354a;
+    --add-bg: #dcf3e5;
+    --add-ink: #14432c;
+    --del-bg: #fbe3e7;
+    --del-ink: #6e1f31;
+    --hunk-bg: #eef3fa;
+    --lane-1: #7a52d6; --lane-2: #1f8068; --lane-3: #b8741f;
+    --lane-4: #1f6fb0; --lane-5: #b34a72; --lane-6: #6c7a1c;
+    --shadow: 0 10px 30px #0f2a4a24;
+    --backdrop: #0f1a2866;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  font: var(--fs-body)/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  background: var(--bg);
+  font-variant-numeric: tabular-nums;
+}
+
+h1, h2, h3, h4 { margin: 0; font-weight: 600; }
+a { color: var(--accent); text-underline-offset: 2px; }
+code, kbd, pre, samp { font-family: var(--mono); }
+::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  vertical-align: middle;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- Controls ------------------------------------------------------- */
+
+button, input, select, textarea { font: inherit; color: inherit; }
+
+button {
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+button:disabled { opacity: .45; cursor: default; }
+button:hover:not(:disabled) { background: var(--hover); }
+
+/* Secondary action: a soft fill, no outline, so it never competes with content. */
+.action, .iconbtn, .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--control-h);
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text);
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  list-style: none;
+}
+.action::-webkit-details-marker, summary.action::marker { display: none; }
+.action:hover:not(:disabled), .iconbtn:hover:not(:disabled), .button:hover {
+  background: color-mix(in srgb, var(--raised) 78%, var(--text));
+}
+.iconbtn { padding: 0; width: var(--control-h); color: var(--muted); }
+
+/* The one heavy element on a screen. */
+.primary, .action.primary {
+  min-height: var(--control-h-lg);
+  padding: 0 14px;
+  border: 0;
+  background: var(--primary-bg);
+  color: var(--primary-ink);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.primary:hover:not(:disabled), .action.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+  color: var(--primary-ink);
+}
+
+/* Text-only control for tertiary actions. */
+.quiet {
+  background: none;
+  color: var(--muted);
+}
+.quiet:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+
+input, select, textarea {
+  min-height: var(--control-h);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: var(--fs-body);
+  padding: 0 9px;
+}
+textarea { padding: 7px 9px; min-height: 56px; line-height: 1.45; }
+input::placeholder, textarea::placeholder { color: var(--dim); opacity: 1; }
+input:hover, select:hover, textarea:hover { border-color: color-mix(in srgb, var(--line-strong) 60%, var(--muted)); }
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+select { padding-right: 4px; }
+input[type=checkbox], input[type=radio] {
+  appearance: auto;
+  width: 15px;
+  min-height: 0;
+  height: 15px;
+  padding: 0;
+  accent-color: var(--primary-bg);
+  vertical-align: middle;
+}
+input[type=search]::-webkit-search-cancel-button { filter: grayscale(1); }
+input[type=date] { color-scheme: inherit; }
+:disabled { cursor: default; }
+
+kbd, .key {
+  font: 11px/1 var(--mono);
+  color: var(--dim);
+  padding: 3px 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: none;
+}
+
+/* ---- Small things ----------------------------------------------------- */
+
+.chip, .label {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--fs-meta);
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.count {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--fs-meta);
+  line-height: 18px;
+  text-align: center;
+}
+
+.sub { color: var(--dim); font-size: var(--fs-meta); }
+.mono { font-family: var(--mono); }
+.truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grow { flex: 1; }
+.hide, [hidden] { display: none !important; }
+
+.empty { padding: 24px var(--pad); color: var(--muted); font-size: var(--fs-meta); }
+
+/* ---- Disclosure: one pattern everywhere -------------------------------- */
+
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+.side-disclosure > summary,
+details.disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h);
+  padding: 0 10px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: var(--fs-meta);
+  font-weight: 500;
+}
+.side-disclosure > summary::before,
+details.disclosure > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform .12s ease;
+  flex: none;
+}
+.side-disclosure[open] > summary::before,
+details.disclosure[open] > summary::before { transform: rotate(45deg); }
+.side-disclosure > summary:hover,
+details.disclosure > summary:hover { background: var(--hover); color: var(--text); }
+
+/* ---- Surfaces ----------------------------------------------------------- */
+
+dialog {
+  --control-h: var(--control-h-lg);
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+dialog::backdrop { background: var(--backdrop); }
+
+.toast {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  max-width: 90vw;
+  padding: 9px 16px;
+  border-radius: var(--radius);
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: var(--shadow);
+  font-size: var(--fs-body);
+}
+
+.menu, .context-menu, .repo-menu, .branch-sync-actions {
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  padding: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+* { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }

@@ -11,6 +11,7 @@ fn main() {
         ("workspace.html", "workspace.html"),
         ("desktop.js", "desktop.js"),
         ("desktop.css", "desktop.css"),
+        ("ui.css", "ui.css"),
         ("objects.js", "objects.js"),
         ("rewrite.js", "rewrite.js"),
         ("network.js", "network.js"),
