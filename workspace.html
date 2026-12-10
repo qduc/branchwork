@@ -57,8 +57,6 @@ a.label{text-decoration:underline;text-underline-offset:2px}
 button,.button{display:inline-flex;min-height:32px;align-items:center;justify-content:center;border:1px solid #41434c;background:#202228;color:var(--text);border-radius:5px;text-decoration:none;cursor:pointer;padding:4px 10px;white-space:nowrap}
 button:hover:not(:disabled),.button:hover{background:#2e3039}
 button:disabled,button[aria-disabled=true]{opacity:.5;cursor:default}
-.primary{background:#352b47;border-color:#594672;color:#e4d6ff}
-.primary:hover:not(:disabled){background:#46375e}
 .quiet{background:transparent;border-color:transparent;color:var(--muted);font-size:12px}
 .tools{display:grid;gap:16px;padding:16px}
 form{display:grid;gap:7px}
@@ -91,7 +89,7 @@ form button{justify-self:start}
 <body>
 <header>
   <div class="top">
-    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#c1a2ff" d="M3 5h8v10l7-7h10L17 19l-6 7H3z"/><path fill="#8766c5" d="M16 23l6-7h7L18 28h-7z"/></svg>Branchwork</div>
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="var(--accent)" d="M3 5h8v10l7-7h10L17 19l-6 7H3z"/><path fill="var(--accent)" opacity=".64" d="M16 23l6-7h7L18 28h-7z"/></svg>Branchwork</div>
     <a class="button" id="open-default" hidden>Open default repository</a>
   </div>
 </header>

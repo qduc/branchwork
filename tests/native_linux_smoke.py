@@ -333,6 +333,8 @@ def verify_workflow(app, checkouts, binary):
     app.js("document.querySelector('#changesNav').click()")
     app.expect("document.querySelector('#workPatch')?.dataset.loaded === 'true'",
                "Local diff did not load")
+    app.expect("document.querySelector('#branch-navigation').open === false",
+               "Local changes did not collapse the branch browser")
     for path in ("src/filters.js", "docs/trails.md"):
         app.js("""
             const search = document.querySelector('#changedFileSearch');
@@ -483,7 +485,10 @@ def verify_destination_pickers(app, checkouts):
     for path in (clone_parent, worktree_parent):
         path.mkdir(parents=True)
 
-    app.js("document.querySelector('#worktreesNav').click()")
+    app.js("""
+        document.querySelector('#worktreesNav').closest('details').open = true;
+        document.querySelector('#worktreesNav').click();
+    """)
     app.expect("document.querySelector('[data-browse-parent]')?.disabled === false",
                "Worktree parent picker did not become ready")
     app.js("""
@@ -531,6 +536,16 @@ def verify_destination_pickers(app, checkouts):
     app.expect("document.querySelector('#repo')?.textContent.trim() === 'atlas-clone'",
                "The cloned checkout did not open")
     assert (clone_parent / "atlas-clone" / ".git").is_dir()
+    app.expect("!!document.querySelector('.current-branch-sync:not([hidden])')",
+               "The current branch sync disclosure is missing")
+    app.js("document.querySelector('.current-branch-sync summary').click()")
+    app.expect("[...document.querySelectorAll('.current-branch-sync[open] button')]"
+               ".some(button => button.textContent === 'Push…')",
+               "The sync disclosure did not expose the branch's actions")
+    app.js("document.querySelector('.current-branch-sync summary').focus()")
+    app.key("Escape")
+    app.expect("!document.querySelector('.current-branch-sync[open]')",
+               "Escape did not close the sync disclosure")
     print("Native parent pickers support a new linked worktree and clone destination.", flush=True)
     new_file = clone_parent / "atlas-clone" / "untracked.txt"
     new_file.write_text("An untracked change\n")

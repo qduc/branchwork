@@ -37,18 +37,37 @@
   let syncRequest = 0;
   let syncRef = '';
   let syncSnapshot = '';
-  const sync = document.createElement('section');
+  const sync = document.createElement('details');
   sync.className = 'current-branch-sync';
-  sync.setAttribute('aria-label', 'Current branch sync');
+  const syncToggle = document.createElement('summary');
+  syncToggle.className = 'action';
+  syncToggle.textContent = 'Sync branch';
+  const syncActions = document.createElement('div');
+  syncActions.className = 'branch-sync-actions';
+  sync.append(syncToggle, syncActions);
   sync.hidden = true;
-  $('networkSettings').before(sync);
+  $('current').after(sync);
+  document.addEventListener('pointerdown', event => {
+    if (sync.open && !sync.contains(event.target)) sync.open = false;
+  });
+  sync.addEventListener('keydown', event => {
+    if (sync.open && event.key === 'Escape') {
+      event.preventDefault();
+      sync.open = false;
+      syncToggle.focus();
+    }
+  });
 
   function syncButton(label, action, operation = false) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'action';
     button.textContent = label;
-    button.onclick = action;
+    button.onclick = () => {
+      sync.open = false;
+      syncToggle.focus();
+      action();
+    };
     if (operation) {
       button.dataset.syncOperation = '';
       button.disabled = pending.has(checkoutId) || indicator.dataset.state === 'active';
@@ -63,6 +82,7 @@
       syncRef = ref;
       syncSnapshot = '';
       sync.hidden = true;
+      sync.open = false;
     }
     if (!ref?.startsWith('refs/heads/')) return;
     const label = ref.slice('refs/heads/'.length);
@@ -76,17 +96,14 @@
     sync.hidden = false;
     if (snapshot === syncSnapshot) return;
     syncSnapshot = snapshot;
-    const heading = document.createElement('div');
-    heading.className = 'eyebrow';
-    heading.textContent = 'Current branch sync';
-    sync.replaceChildren(heading);
+    syncActions.replaceChildren();
     if (network.current) {
       const target = {ref,label,network};
       for (const [op, text] of [['fetch','Fetch…'],['update','Update…'],['pull-rebase','Pull with rebase…'],['push','Push…']]) {
-        if (network[op]) sync.append(syncButton(text, () => review(target, op), true));
+        if (network[op]) syncActions.append(syncButton(text, () => review(target, op), true));
       }
     } else {
-      sync.append(syncButton('Set upstream…', () => window.openNetworkSettings()));
+      syncActions.append(syncButton('Set upstream…', () => window.openNetworkSettings()));
     }
   };
 
