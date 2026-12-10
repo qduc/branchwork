@@ -239,6 +239,15 @@ def verify_workflow(app, checkouts, binary):
         "&& !document.querySelector('#workspace-error')?.textContent",
         "Native Workspace did not load",
     )
+    app.expect("['welcome', 'welcome-open', 'welcome-clone', 'welcome-sample']"
+               ".every(id => document.getElementById(id)?.hidden === false)",
+               "First-run shortcuts did not appear")
+    app.js("document.querySelector('#welcome-sample').click()")
+    app.expect("!!document.querySelector('#sample-dialog[open]')",
+               "Try a sample did not open its destination dialog")
+    app.key("Escape")
+    app.expect("!document.querySelector('#sample-dialog[open]')",
+               "Escape did not dismiss the sample dialog")
     atlas_one = checkouts / "atlas-one"
     app.expect("!document.querySelector('#browse-checkout').hidden", "Workspace picker unavailable")
     app.js("document.querySelector('#browse-checkout').click()")
@@ -275,6 +284,12 @@ def verify_workflow(app, checkouts, binary):
                "Fixture history did not load")
     print("Ctrl+O opened the repository in the native GTK picker.", flush=True)
 
+    app.js("document.querySelector('[data-branch=\"feature/saved-places\"]').click()")
+    app.expect("document.querySelector('#current').textContent.includes('Checked out: main') "
+               "&& !document.querySelector('#switchBranch').hidden "
+               "&& document.querySelector('#switchBranch').textContent === 'Switch to feature/saved-places'",
+               "Browsing another branch did not show the current checkout and explicit switch action")
+
     app.js("""
         document.querySelector('[data-branch="feature/saved-places"]').dispatchEvent(
             new MouseEvent('contextmenu', {bubbles:true, button:2, clientX:160, clientY:240}));
@@ -283,8 +298,8 @@ def verify_workflow(app, checkouts, binary):
     """)
     app.expect("!!document.querySelector('dialog[open] button.file')", "Branch comparison did not load")
     app.js("document.querySelector('dialog[open] button.file').click()")
-    app.expect("!!document.querySelector('dialog[open] .divergence-commit')",
-               "Opening the commit left the comparison")
+    app.expect("document.activeElement.matches('dialog[open] .divergence-commit input[type=search]')",
+               "Opening the comparison commit did not focus the changed-file search")
     app.key("Escape")
     app.expect("document.activeElement === document.querySelector('dialog[open] button.file')",
                "Returning to the comparison did not restore focus")
@@ -318,6 +333,8 @@ def verify_workflow(app, checkouts, binary):
     app.js("document.querySelector('#changesNav').click()")
     app.expect("document.querySelector('#workPatch')?.dataset.loaded === 'true'",
                "Local diff did not load")
+    app.expect("document.querySelector('#branch-navigation').open === false",
+               "Local changes did not collapse the branch browser")
     for path in ("src/filters.js", "docs/trails.md"):
         app.js("""
             const search = document.querySelector('#changedFileSearch');
@@ -346,6 +363,23 @@ def verify_workflow(app, checkouts, binary):
         input.dispatchEvent(new Event('input', { bubbles: true }));
     """, subject)
     app.expect("!!document.querySelector('#commit:enabled')", "Staging did not finish")
+    hook = atlas_one / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\necho 'Review the sample commit before retrying.' >&2\nexit 1\n")
+    hook.chmod(0o755)
+    app.js("document.querySelector('#commit').click()")
+    app.expect("!document.querySelector('#commitError').hidden "
+               "&& document.querySelector('#commitError').textContent.includes('Review the sample commit')",
+               "The failed commit did not display its error beside the composer")
+    hook.unlink()
+    app.js("""
+        window.failedCommitComposer = document.querySelector('#commitError');
+        document.querySelector('#refresh').click();
+    """)
+    app.expect("!!document.querySelector('#commit:enabled') "
+               "&& document.querySelector('#commitError') !== window.failedCommitComposer "
+               "&& !document.querySelector('#commitError')?.hidden "
+               "&& document.querySelector('#msg')?.value === arguments[0]",
+               "Refreshing cleared the commit error or draft", subject)
     app.js("document.querySelector('#commit').click()")
     app.expect("!!document.querySelector('#viewCommit:enabled')", "Commit did not finish")
     changed = subprocess.check_output(
@@ -451,7 +485,10 @@ def verify_destination_pickers(app, checkouts):
     for path in (clone_parent, worktree_parent):
         path.mkdir(parents=True)
 
-    app.js("document.querySelector('#worktreesNav').click()")
+    app.js("""
+        document.querySelector('#worktreesNav').closest('details').open = true;
+        document.querySelector('#worktreesNav').click();
+    """)
     app.expect("document.querySelector('[data-browse-parent]')?.disabled === false",
                "Worktree parent picker did not become ready")
     app.js("""
@@ -499,7 +536,31 @@ def verify_destination_pickers(app, checkouts):
     app.expect("document.querySelector('#repo')?.textContent.trim() === 'atlas-clone'",
                "The cloned checkout did not open")
     assert (clone_parent / "atlas-clone" / ".git").is_dir()
+    app.expect("!!document.querySelector('.current-branch-sync:not([hidden])')",
+               "The current branch sync disclosure is missing")
+    app.js("document.querySelector('.current-branch-sync summary').click()")
+    app.expect("[...document.querySelectorAll('.current-branch-sync[open] button')]"
+               ".some(button => button.textContent === 'Push…')",
+               "The sync disclosure did not expose the branch's actions")
+    app.js("document.querySelector('.current-branch-sync summary').focus()")
+    app.key("Escape")
+    app.expect("!document.querySelector('.current-branch-sync[open]')",
+               "Escape did not close the sync disclosure")
     print("Native parent pickers support a new linked worktree and clone destination.", flush=True)
+    new_file = clone_parent / "atlas-clone" / "untracked.txt"
+    new_file.write_text("An untracked change\n")
+    app.js("document.querySelector('#changesNav').click()")
+    app.expect("!!document.querySelector('#stashChanges:enabled:not([hidden])') "
+               "&& document.querySelector('#changesFiles')?.textContent.includes('untracked.txt')",
+               "Stashing was unavailable with only an untracked file")
+    app.js("document.querySelector('#stashChanges').click()")
+    app.expect("document.querySelector('dialog[open] [name=includeUntracked]')?.checked "
+               "&& !!document.querySelector('dialog[open] button[type=submit]:enabled')",
+               "The stash review omitted the only changed file")
+    app.js("document.querySelector('dialog[open] button[type=submit]').click()")
+    app.expect("document.querySelector('#stashSection summary')?.textContent === 'Stashes (1)'",
+               "The new file was not saved to a stash")
+    assert not new_file.exists()
 
 
 def run(binary):

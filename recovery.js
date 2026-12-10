@@ -13,7 +13,7 @@
       ic('file')+'<span class="name"><span>'+esc(path)+'</span><small>Resolve…</small></span></button>';
   }
 
-  function dialog(title, body, submitLabel, onSubmit, afterRefresh) {
+  function dialog(title, body, submitLabel, onSubmit, afterRefresh, canCancel) {
     const box=document.createElement('dialog');
     box.className='branch-form operation-form recovery-dialog';
     box.setAttribute('aria-label',title);
@@ -24,8 +24,9 @@
     const form=box.querySelector('form');
     const cancel=form.querySelector('[data-close]');
     const submit=form.querySelector('[type=submit]');
-    cancel.onclick=()=>box.close();
-    box.addEventListener('cancel', event=>{if(cancel.disabled) event.preventDefault();});
+    const mayCancel=()=>!cancel.disabled&&(canCancel?.()??true);
+    cancel.onclick=()=>{if(mayCancel()) box.close();};
+    box.addEventListener('cancel', event=>{if(!mayCancel()) event.preventDefault();});
     box.addEventListener('close',()=>box.remove(),{once:true});
     form.onsubmit=async event=>{
       event.preventDefault();
@@ -324,7 +325,7 @@
         const next=visible[Math.min(position,visible.length-1)];
         const fallback=s.conflicts?.length?$('changedFileSearch'):document.querySelector('[data-recovery-decision="continue"]');
         (next||fallback)?.focus();
-      });
+      },()=>editor?.edited()===undefined||window.confirm('Discard your edited conflict draft?'));
     const box=form.closest('dialog');
     box.classList.add('conflict-editor');
     box.addEventListener('close',()=>source?.focus(),{once:true});

@@ -19,6 +19,7 @@ pub(super) fn clone_repository(
         path.into_os_string()
     } else {
         let protocol = remote_protocol(source)?;
+        network::noninteractive_transport(&mut git);
         git.env(
             "GIT_ALLOW_PROTOCOL",
             if protocol == "http" {
@@ -36,10 +37,7 @@ pub(super) fn clone_repository(
         .arg(&target)
         .output()
         .map_err(|error| error.to_string())?;
-    if !output.status.success() {
-        let message = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("Could not clone repository:\n{}", message.trim()));
-    }
+    network::checked_transport(output).map_err(|message| format!("Could not clone repository:\n{message}"))?;
     Ok(target)
 }
 

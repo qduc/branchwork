@@ -95,6 +95,13 @@
     const save = op === 'save', drop = op === 'drop';
     const params = {op, id:entry?.id || '', slot:entry?.slot || ''};
     let review = await req('stashes',params);
+    if (save && !review.files.length) {
+      const newFiles = await req('stashes',{...params,includeUntracked:'1'});
+      if (newFiles.files.length) {
+        params.includeUntracked = '1';
+        review = newFiles;
+      }
+    }
     if (preview && !preview.open) return;
     const title = labels[op];
     let detail;
@@ -112,7 +119,7 @@
       '<details><summary>'+review.files.length+' changed files</summary><pre style="max-height:22vh;overflow:auto">'+
       esc(review.files.join('\n'))+'</pre></details>'+
       (save?'<label>Stash message (optional)<input name="message" autocomplete="off"></label>'+
-        '<label class="check"><input type="checkbox" name="includeUntracked"> Include untracked files</label>':'')+
+        '<label class="check"><input type="checkbox" name="includeUntracked"'+(params.includeUntracked?' checked':'')+'> Include untracked files</label>':'')+
       '<div role="alert" class="form-error"></div><nav><button type="button" class="action">Cancel</button>'+
       '<button type="submit" class="action primary">'+labels[op]+'</button></nav></form>');
     const form = dlg.querySelector('form'), cancel = form.querySelector('[type=button]'), submit = form.querySelector('[type=submit]');
@@ -138,7 +145,7 @@
       };
     }
     cancel.onclick = () => dlg.close();
-    dlg.oncancel = e => { if (submit.disabled) e.preventDefault(); };
+    dlg.oncancel = e => { if (cancel.disabled) e.preventDefault(); };
     form.onsubmit = async e => {
       e.preventDefault();
       if (submit.disabled || s.busy) return;

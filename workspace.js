@@ -37,7 +37,7 @@
     if(stash)return stash;
     if(element.closest('#repo')){
       const items=[['Show local changes',()=>switchView('changes')],['Show all history',()=>window.openHistoryContext()],['Refresh repository',refresh],['Copy repository path',()=>copy(s.status.root)]];
-      if(window.saveWorkStash)items.splice(1,0,['Stash tracked changes…',window.saveWorkStash]);
+      if(window.saveWorkStash)items.splice(1,0,['Stash changes…',window.saveWorkStash]);
       return {label:s.status.repo,items};
     }
     const node=element.closest('[data-author-name]');

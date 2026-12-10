@@ -34,6 +34,78 @@
   };
   const pending = new Map();
   let progressRequest = 0;
+  let syncRequest = 0;
+  let syncRef = '';
+  let syncSnapshot = '';
+  const sync = document.createElement('details');
+  sync.className = 'current-branch-sync';
+  const syncToggle = document.createElement('summary');
+  syncToggle.className = 'action';
+  syncToggle.textContent = 'Sync branch';
+  const syncActions = document.createElement('div');
+  syncActions.className = 'branch-sync-actions';
+  sync.append(syncToggle, syncActions);
+  sync.hidden = true;
+  $('current').after(sync);
+  document.addEventListener('pointerdown', event => {
+    if (sync.open && !sync.contains(event.target)) sync.open = false;
+  });
+  sync.addEventListener('keydown', event => {
+    if (sync.open && event.key === 'Escape') {
+      event.preventDefault();
+      sync.open = false;
+      syncToggle.focus();
+    }
+  });
+
+  function syncButton(label, action, operation = false) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'action';
+    button.textContent = label;
+    button.onclick = () => {
+      sync.open = false;
+      syncToggle.focus();
+      action();
+    };
+    if (operation) {
+      button.dataset.syncOperation = '';
+      button.disabled = pending.has(checkoutId) || indicator.dataset.state === 'active';
+    }
+    return button;
+  }
+
+  window.refreshCurrentBranchSync = async ref => {
+    const token = ++syncRequest;
+    const repo = checkoutId;
+    if (ref !== syncRef) {
+      syncRef = ref;
+      syncSnapshot = '';
+      sync.hidden = true;
+      sync.open = false;
+    }
+    if (!ref?.startsWith('refs/heads/')) return;
+    const label = ref.slice('refs/heads/'.length);
+    const network = await req('network',{ref}).catch(() => null);
+    if (token !== syncRequest || repo !== checkoutId) return;
+    if (!network?.head || network.head.slice(0, network.head.lastIndexOf('@')) !== ref) {
+      sync.hidden = true;
+      return;
+    }
+    const snapshot = network.ticket || network.head;
+    sync.hidden = false;
+    if (snapshot === syncSnapshot) return;
+    syncSnapshot = snapshot;
+    syncActions.replaceChildren();
+    if (network.current) {
+      const target = {ref,label,network};
+      for (const [op, text] of [['fetch','Fetch…'],['update','Update…'],['pull-rebase','Pull with rebase…'],['push','Push…']]) {
+        if (network[op]) syncActions.append(syncButton(text, () => review(target, op), true));
+      }
+    } else {
+      syncActions.append(syncButton('Set upstream…', () => window.openNetworkSettings()));
+    }
+  };
 
   function showProgress(progress) {
     const state = progress?.state || '';
@@ -45,6 +117,9 @@
     indicator.dataset.state = state;
     indicator.title = message;
     if (indicator.textContent !== message) indicator.textContent = message;
+    sync.querySelectorAll('[data-sync-operation]').forEach(button => {
+      button.disabled = state === 'active';
+    });
   }
 
   async function pollProgress() {

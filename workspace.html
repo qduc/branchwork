@@ -57,8 +57,6 @@ a.label{text-decoration:underline;text-underline-offset:2px}
 button,.button{display:inline-flex;min-height:32px;align-items:center;justify-content:center;border:1px solid #41434c;background:#202228;color:var(--text);border-radius:5px;text-decoration:none;cursor:pointer;padding:4px 10px;white-space:nowrap}
 button:hover:not(:disabled),.button:hover{background:#2e3039}
 button:disabled,button[aria-disabled=true]{opacity:.5;cursor:default}
-.primary{background:#352b47;border-color:#594672;color:#e4d6ff}
-.primary:hover:not(:disabled){background:#46375e}
 .quiet{background:transparent;border-color:transparent;color:var(--muted);font-size:12px}
 .tools{display:grid;gap:16px;padding:16px}
 form{display:grid;gap:7px}
@@ -70,6 +68,15 @@ form button{justify-self:start}
 .candidate{padding:9px 0}
 .candidate h4{margin:0;overflow-wrap:anywhere;font-size:13px}
 .empty{color:var(--muted);padding:15px 16px;border-top:1px solid var(--line)}
+.welcome{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:clamp(24px,5vw,52px)}
+.welcome h2{font-size:23px;letter-spacing:-.4px}
+.welcome p{color:var(--muted);margin-top:6px}
+.welcome-actions,.sample-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.welcome-actions button{min-height:36px}
+.sample-dialog{width:min(440px,calc(100% - 32px));border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);padding:22px}
+.sample-dialog::backdrop{background:#0d0e12b8}
+.sample-dialog p{margin:6px 0;color:var(--muted)}
+.sample-dialog .sample-actions{margin-top:8px}
 #workspace-error,.notice{margin-bottom:12px}
 .message:empty,.repo-progress:empty{display:none}
 .repo-progress{font-size:12px;color:var(--purple);margin-top:5px}
@@ -82,7 +89,7 @@ form button{justify-self:start}
 <body>
 <header>
   <div class="top">
-    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#c1a2ff" d="M3 5h8v10l7-7h10L17 19l-6 7H3z"/><path fill="#8766c5" d="M16 23l6-7h7L18 28h-7z"/></svg>Branchwork</div>
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="var(--accent)" d="M3 5h8v10l7-7h10L17 19l-6 7H3z"/><path fill="var(--accent)" opacity=".64" d="M16 23l6-7h7L18 28h-7z"/></svg>Branchwork</div>
     <a class="button" id="open-default" hidden>Open default repository</a>
   </div>
 </header>
@@ -97,7 +104,16 @@ form button{justify-self:start}
   <div class="layout">
     <div>
       <div class="totals" id="totals" aria-label="Workspace status" hidden></div>
-      <section class="repo-list" aria-labelledby="saved-heading">
+      <section class="welcome" id="welcome" aria-labelledby="welcome-heading" hidden>
+        <h2 id="welcome-heading">No saved repositories</h2>
+        <p>Open an existing checkout, clone a repository, or explore a local sample.</p>
+        <div class="welcome-actions">
+          <button id="welcome-open" type="button" class="primary">Open repository…</button>
+          <button id="welcome-clone" type="button">Clone repository…</button>
+          <button id="welcome-sample" type="button">Try a sample…</button>
+        </div>
+      </section>
+      <section class="repo-list" id="saved-repositories" aria-labelledby="saved-heading">
         <div class="list-head"><div><h2 id="saved-heading" tabindex="-1">Saved repositories</h2>
           <span id="saved-count" class="muted"></span></div>
           <div class="list-controls" id="list-controls" hidden>
@@ -140,7 +156,7 @@ form button{justify-self:start}
         <button type="submit">Find repositories</button>
         <p class="message" role="status"></p>
       </form>
-      <details class="clone-panel">
+      <details class="clone-panel" id="clone-panel">
         <summary>Clone a repository</summary>
         <form id="clone">
           <label for="clone-source">Git URL or source path</label>
@@ -161,6 +177,22 @@ form button{justify-self:start}
     </aside>
   </div>
 </main>
+<dialog id="sample-dialog" class="sample-dialog" aria-labelledby="sample-heading">
+  <form id="sample">
+    <h2 id="sample-heading">Try a sample repository</h2>
+    <p>Explore two commits, a branch, and a working-tree change in a new folder you choose. The sample uses its own Git identity for practice commits.</p>
+    <label for="sample-destination">New sample folder</label>
+    <div class="folder-picker-row">
+      <input id="sample-destination" name="destination" type="text" placeholder="/path/to/branchwork-sample" required spellcheck="false">
+      <button id="browse-sample-parent" type="button" aria-label="Choose parent folder for the sample" hidden>Choose parent…</button>
+    </div>
+    <p class="message" role="status"></p>
+    <div class="sample-actions">
+      <button type="submit" class="primary">Create sample</button>
+      <button id="cancel-sample" type="button">Cancel</button>
+    </div>
+  </form>
+</dialog>
 <script>
 const find = id => document.getElementById(id);
 const refresh = find('refresh');
@@ -176,6 +208,7 @@ let currentWorkspace;
 let pendingSummaries = [];
 let activeSummaries = 0;
 let progressPending = false;
+let openingCheckout = false;
 const rows = new Map();
 const summaryConcurrency = 4;
 const reservedSlotThreshold = 12;
@@ -331,7 +364,10 @@ function renderWorkspace(entries) {
     updateRepoRow(repo,defaultId,canAdd);
   }
   find('manage').hidden = !canAdd;
+  find('welcome').hidden = !canAdd || repos.size > 0;
+  find('saved-repositories').hidden = !find('welcome').hidden;
   find('list-controls').hidden = !repos.size;
+  if (desktop.native) find('open-folder').hidden = !find('welcome').hidden;
   if (desktop.native) desktop.cacheRepositories([...repos.values()]);
   renderOverview();
   filterRepositories();
@@ -543,6 +579,13 @@ find('add').addEventListener('submit', async event => {
   button.disabled = true;
   message.textContent = '';
   try {
+    if (openingCheckout) {
+      const {id} = await request('add', form.elements.path.value);
+      openingCheckout = false;
+      button.textContent = 'Add repository';
+      location.assign(desktop.repoUrl(id));
+      return;
+    }
     const refreshed = await add(form.elements.path.value);
     form.reset();
     message.textContent = 'Repository saved.'+(refreshed ? '' : ' Select Refresh to update the list.');
@@ -604,6 +647,63 @@ refresh.addEventListener('click', load);
 window.addEventListener('pageshow', event => {
   if (event.persisted) load();
 });
+async function openRepository() {
+  if (!desktop.native) {
+    openingCheckout = true;
+    find('add').querySelector('button[type="submit"]').textContent = 'Open repository';
+    find('repo-path').focus();
+    return;
+  }
+  const buttons = [find('open-folder'),find('welcome-open')];
+  if (buttons.some(button => button.disabled)) return;
+  for (const button of buttons) button.disabled = true;
+  try {
+    const id = await desktop.openRepository();
+    if (id) location.assign(desktop.repoUrl(id));
+  } catch (error) {
+    notice.textContent = String(error);
+  } finally {
+    for (const button of buttons) button.disabled = false;
+  }
+}
+find('open-folder').addEventListener('click', openRepository);
+find('welcome-open').addEventListener('click', openRepository);
+find('welcome-clone').addEventListener('click', () => {
+  find('clone-panel').open = true;
+  find('clone-source').focus();
+});
+const sampleDialog = find('sample-dialog');
+const sampleForm = find('sample');
+const createSample = sampleForm.querySelector('button[type="submit"]');
+const cancelSample = find('cancel-sample');
+find('welcome-sample').addEventListener('click', () => {
+  const destination = find('sample-destination');
+  if (desktop.native && !destination.value) destination.value = 'branchwork-sample';
+  sampleDialog.showModal();
+  (desktop.native ? find('browse-sample-parent') : destination).focus();
+});
+cancelSample.addEventListener('click', () => sampleDialog.close());
+sampleDialog.addEventListener('cancel', event => {
+  if (createSample.disabled) event.preventDefault();
+});
+sampleForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (createSample.disabled) return;
+  const status = sampleForm.querySelector('[role="status"]');
+  createSample.disabled = cancelSample.disabled = true;
+  status.textContent = 'Creating sample repository…';
+  try {
+    const {id} = await request('sample', sampleForm.elements.destination.value);
+    sampleDialog.close();
+    sampleForm.reset();
+    status.textContent = '';
+    location.assign(desktop.repoUrl(id));
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    createSample.disabled = cancelSample.disabled = false;
+  }
+});
 find('clone').addEventListener('submit', async event => {
   event.preventDefault();
   const form=event.currentTarget;
@@ -647,7 +747,8 @@ async function startWorkspace() {
     for (const [purpose, inputId, buttonId] of [
       ['checkout', 'repo-path', 'browse-checkout'],
       ['discover', 'folder-path', 'browse-discover'],
-      ['clone-parent', 'clone-destination', 'browse-clone-parent']
+      ['clone-parent', 'clone-destination', 'browse-clone-parent'],
+      ['sample-parent', 'sample-destination', 'browse-sample-parent']
     ]) {
       const input = find(inputId);
       const status = input.form.querySelector('[role="status"]');
@@ -668,17 +769,6 @@ async function startWorkspace() {
     trigger.hidden = false;
     open.hidden = false;
     desktop.openSwitcher({trigger,onError: error => {notice.textContent=String(error);}});
-    open.addEventListener('click', async () => {
-      open.disabled = true;
-      try {
-        const id = await desktop.openRepository();
-        if (id) location.assign(desktop.repoUrl(id));
-      } catch (error) {
-        notice.textContent = String(error);
-      } finally {
-        open.disabled = false;
-      }
-    });
     const last = desktop.lastCheckout();
     if (last && !new URLSearchParams(location.search).has('overview')) {
       try {

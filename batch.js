@@ -328,14 +328,15 @@
     }
     const recovering=Boolean(conflicts?.size);
     const view=recovering?recoveryFiles:regularFiles;
-    return (conflicts?'':'<div class="file-batch"><button id="toggleFileSelection" class="action">'+
+    return '<div class="file-tools'+(choosingFiles&&!conflicts?' selecting':'')+'">'+
+      '<input id="changedFileSearch" type="search" class="changed-file-search" aria-label="Find changed files" aria-keyshortcuts="/" placeholder="Find files…" value="'+esc(view.query)+'">'+
+      (conflicts?'':'<div class="file-batch"><button id="toggleFileSelection" class="action">'+
       (choosingFiles?'Done selecting':'Select files')+'</button>'+
       (choosingFiles?'<button id="batchStage" class="action">Stage selected</button>'+
         '<button id="batchUnstage" class="action">Unstage selected</button>'+
         '<button id="batchFilePatch" class="action">Export selected patch…</button>':'')+'</div>')+
-      '<input id="changedFileSearch" type="search" class="changed-file-search" aria-label="Find changed files" aria-keyshortcuts="/" placeholder="Find changed files…" value="'+esc(view.query)+'">'+
       '<select id="changedFileArea" class="changed-file-search" aria-label="'+(recovering?'Change type':'Staging area')+'" hidden>'+
-      '<option value="">'+(recovering?'All changes':'Staged and unstaged')+'</option></select><div data-file-groups></div>';
+      '<option value="">All changes</option></select></div><div data-file-groups></div>';
   }
 
   function focusConflictFiles(openSingle=false) {

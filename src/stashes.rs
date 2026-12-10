@@ -212,6 +212,7 @@ mod tests {
         let fixture = Fixture(path);
         let repo = fixture.0.as_path();
         run(repo, &["init", "-b", "main"]).unwrap();
+        run(repo, &["config", "core.autocrlf", "false"]).unwrap();
         run(repo, &["-c", "user.name=Test", "-c", "user.email=test@example.test",
             "-c", "commit.gpgSign=false", "commit", "--allow-empty", "-m", "Base"]).unwrap();
         let file = repo.join("new draft [1].txt");
