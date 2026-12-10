@@ -451,7 +451,7 @@ fn desktop_exports_reviewed_file_patches_without_mutating_the_checkout() {
     assert_eq!(git(&repo, &["status", "--porcelain=v1", "-z"]), before);
 
     let destination = scratch.0.join("patch target");
-    git(&scratch.0, &["clone", "--quiet", repo.to_str().unwrap(), destination.to_str().unwrap()]);
+    git(&scratch.0, &["clone", "--quiet", "-c", "core.autocrlf=false", repo.to_str().unwrap(), destination.to_str().unwrap()]);
     let staged_path = scratch.0.join("staged.patch");
     let unstaged_path = scratch.0.join("unstaged.patch");
     fs::write(&staged_path, stage_patch.body).unwrap();
@@ -470,7 +470,7 @@ fn desktop_exports_reviewed_file_patches_without_mutating_the_checkout() {
     let combined_patch = download("working", object_id(&review_combined, "token"), combined);
     assert_eq!(combined_patch.status, 200, "{:?}", String::from_utf8_lossy(&combined_patch.body));
     let clean = scratch.0.join("combined target");
-    git(&scratch.0, &["clone", "--quiet", repo.to_str().unwrap(), clean.to_str().unwrap()]);
+    git(&scratch.0, &["clone", "--quiet", "-c", "core.autocrlf=false", repo.to_str().unwrap(), clean.to_str().unwrap()]);
     let combined_path = scratch.0.join("working.patch");
     fs::write(&combined_path, combined_patch.body).unwrap();
     git(&clean, &["apply", "--index", combined_path.to_str().unwrap()]);
