@@ -1,32 +1,161 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Branchwork</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>Branchwork</title>
+<link rel="stylesheet" href="/ui.css">
 <style>
-:root{color-scheme:dark;--bg:#17191d;--side:#15171a;--panel:#1b1d22;--line:#2b2e35;--text:#e4e5e9;--muted:#a1a4ae;--dim:#838894;--purple:#bca3ff;--selection:#302a40;--green:#8bc9ac;font:13px/1.45 "Inter","Segoe UI",system-ui,sans-serif}*{box-sizing:border-box}body{margin:0;color:var(--text);background:var(--bg)}button,input,textarea{font:inherit}button{background:none;border:0;color:inherit;cursor:pointer}button:disabled{opacity:.42;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--purple);outline-offset:-2px}button:hover:not(:disabled){background:#ffffff0b}svg{width:16px;height:16px;flex:none;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.app{height:100dvh;display:flex;flex-direction:column}.top{height:60px;flex:none;background:#17181c;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 22px;gap:18px}.logo{width:29px;height:30px}.brand{display:flex;align-items:center;gap:9px;font-size:18px;letter-spacing:-.8px;font-weight:650}.divider{height:22px;border-left:1px solid #393b43}.reponame,.current,.inline{display:flex;align-items:center;gap:8px}.reponame{font-weight:550}.reponame svg{color:var(--dim)}.current,.chip{border:1px solid var(--line);background:var(--side);color:var(--muted);border-radius:5px;padding:2px 8px;font-size:11px;max-width:100%;overflow:hidden}.current{margin-left:auto}.layout{flex:1;min-height:0;display:flex}.side{width:204px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:22px 10px;overflow:auto}.eyebrow,.colhead{font-size:10px;letter-spacing:1.3px;font-weight:650;color:var(--dim);text-transform:uppercase}.eyebrow{padding:0 11px;margin-bottom:9px}.nav,.branch{display:flex;width:100%;align-items:center;gap:10px;text-align:left;border-radius:5px;min-height:34px;padding:5px 11px;color:var(--muted)}.nav.sel,.branch.sel{background:var(--selection);color:var(--accent)}.nav.sel svg,.branch.sel svg{color:var(--purple)}.count{margin-left:auto;border:1px solid var(--line);border-radius:4px;font-size:10px;padding:0 5px}.rule{border:0;border-top:1px solid var(--line);width:calc(100% - 18px);margin:22px auto}.branch{font-size:12px}.branch.child{padding-left:30px}.branch svg{width:14px}.truncate{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.main{flex:1;min-width:0;display:flex;flex-direction:column}.mainhead{background:var(--panel);padding:22px 23px 17px;display:flex;gap:16px;align-items:center;border-bottom:1px solid var(--line);min-height:81px}.title{font-size:24px;font-weight:600;letter-spacing:-1px;margin:0}.sub{color:var(--dim);font-size:12px;margin-top:3px}.search{margin-left:auto;display:flex;align-items:center;gap:8px;border:1px solid #3b3e47;background:#16171c;border-radius:6px;padding:6px 9px;color:var(--dim);width:210px}.search input{width:100%;min-width:0;color:var(--text);background:none;border:0;outline:0;font-size:12px}.key,kbd{font:10px ui-monospace,monospace;color:var(--muted);padding:1px 4px;border:1px solid #41434c;border-radius:3px}.iconbtn{border:1px solid var(--line);border-radius:5px;padding:5px 7px;color:var(--muted)}.columns{flex:1;min-height:0;display:flex}.log{flex:1;min-width:0;overflow:auto}.inspect{width:280px;flex:none;border-left:1px solid var(--line);background:var(--panel);overflow:auto}.inspecthead{height:38px;display:flex;align-items:center;padding:0 17px;border-bottom:1px solid var(--line);color:var(--muted);gap:8px;font-size:12px;font-weight:550}.details{padding:16px}.hash{color:#baa2ed;font:11px ui-monospace,monospace;display:flex;align-items:center;gap:6px}.details h2{font-size:17px;line-height:1.45;font-weight:575;letter-spacing:-.35px;margin:9px 0 15px;overflow-wrap:anywhere}.meta{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:11px}.avatar{background:#343142;border:1px solid #484151;color:#cebbec;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:650}.fileshead{padding:12px 16px;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600}.file{display:flex;width:100%;align-items:center;text-align:left;gap:8px;padding:8px 16px;font-size:12px;min-width:0}.file svg{color:var(--muted)}.file small{display:block;color:var(--dim);font-size:10px}.file .name{min-width:0;flex:1}.file .name span,.file small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.file .arrow{width:13px;color:var(--dim)}.table{min-width:345px}.row,.thead{display:grid;align-items:center;grid-template-columns:var(--graph,58px) minmax(130px,1fr) minmax(64px,16%) 79px 70px;width:100%;padding:0 12px 0 10px;gap:5px}.thead{position:sticky;top:0;z-index:1;background:#1b1d22;height:36px;border-bottom:1px solid var(--line);font-size:10px;color:var(--dim);font-weight:550}.row{height:37px;text-align:left;border-radius:0;border-bottom:1px solid #ffffff05;font-size:12px}.row.sel,.file.sel{background:var(--selection)}.row.sel{box-shadow:inset 2px 0 var(--accent)}.gr{height:37px;max-width:100%;overflow:hidden}.subject{display:flex;gap:6px;align-items:center;overflow:hidden;min-width:0}.chip{padding:1px 5px;white-space:nowrap;flex-shrink:0;max-width:100px;text-overflow:ellipsis}.person,.date,.oid{color:var(--muted);font-size:11px}.oid,.mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}.oid{color:var(--dim)}.grow{flex:1}.dot{width:6px;height:6px;border-radius:50%;background:var(--green)}.empty{padding:25px 16px;color:var(--muted);font-size:12px}.editor{flex:1;min-width:0;display:flex;flex-direction:column}.changes{width:250px;flex:none;overflow:auto;border-right:1px solid var(--line)}.patcharea{overflow:auto;flex:1;min-height:0}.patchhead,.diffnav{display:flex;align-items:center;gap:9px;min-height:43px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel)}.patchhead{font-size:12px}.action{border:1px solid #49444f;border-radius:5px;font-size:12px;padding:5px 11px;white-space:nowrap}.primary{border:0;font-weight:650}.commitbox{padding:14px;border-top:1px solid var(--line);display:flex;align-items:flex-end;gap:10px}.commitbox textarea{flex:1;min-width:0;border:1px solid #3b3d46;border-radius:5px;background:#141519;color:var(--text);padding:8px;resize:vertical;min-height:51px}.overlay{position:fixed;inset:0;z-index:5;background:var(--bg);display:flex;flex-direction:column}.difflabels,.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.difflabels{background:var(--panel);color:var(--muted);font-size:11px}.difflabels span{padding:7px 15px}.diffbody{flex:1;min-height:0;overflow:auto}.pair{font:12px/22px ui-monospace,Consolas,monospace}.code{display:flex;min-width:0;white-space:pre-wrap;word-break:break-all;padding-right:4px}.code:first-child,.difflabels span:first-child{border-right:1px solid var(--line)}.line{display:inline-block;flex:none;min-width:40px;text-align:right;padding-right:8px;color:var(--dim);user-select:none}.add{background:#20382f;color:#b7e1c5}.del{background:#40292e;color:#e7b9c0}.void{background:#1c1d21}.hunk{color:#bfb1dc;background:#2a2633;padding:6px 12px;font:11px ui-monospace,monospace;display:flex;align-items:center;gap:12px;min-height:31px}.hunk .action{margin-left:auto;color:var(--text);font:11px system-ui}.toast{position:fixed;bottom:42px;left:50%;transform:translateX(-50%);border:1px solid #625569;background:#332c3a;color:#efe8fa;z-index:8;border-radius:6px;padding:8px 15px;max-width:90vw}.hide,[hidden]{display:none!important}@media(max-width:1180px){.side{width:172px}.inspect{width:238px}.row,.thead{grid-template-columns:var(--graph,48px) minmax(115px,1fr) minmax(60px,17%) 59px}.date{display:none}}@media(max-width:850px){.side{width:145px}.inspect{width:195px}.row,.thead{grid-template-columns:var(--graph,42px) 1fr 60px}.person{display:none}.table{min-width:230px}.mainhead{padding:15px}.changes{width:190px}}@media(max-width:650px){.layout{flex-direction:column}.side{width:100%;max-height:145px;display:block;padding:6px 10px}.side .eyebrow,.side .rule{display:none}.nav{width:auto;display:inline-flex}.side #branches{display:flex;overflow:auto}.branch,.branch.child{width:auto;flex:none;padding:3px 7px}.main{min-height:0}.inspect{width:35%}.mainhead{gap:5px;min-height:65px}.title{font-size:19px}.search{width:120px}.changes{width:32%}.top{height:44px}.table{min-width:195px}.row,.thead{grid-template-columns:var(--graph,40px) 1fr}.oid{display:none}.commitbox{flex-wrap:wrap}}
+/* ---- App shell ------------------------------------------------------- */
+.app{height:100dvh;display:flex;flex-direction:column}
+.top{height:48px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+.logo{width:22px;height:22px}
+.brand{display:flex;align-items:center;gap:8px;font-size:var(--fs-head);font-weight:650;letter-spacing:-.2px}
+.divider{height:16px;border-left:1px solid var(--line-strong)}
+.reponame,.inline{display:flex;align-items:center;gap:8px}
+.reponame{font-weight:600}
+.reponame svg{color:var(--dim)}
+.current{display:inline-flex;align-items:center;gap:6px;min-height:24px;max-width:min(32vw,280px);padding:0 4px;color:var(--muted);font-size:var(--fs-meta);overflow:hidden}
+.current svg{width:14px;height:14px;color:var(--dim)}
+.top .current-branch-sync{margin-left:auto}
 
-.history-filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;background:var(--panel);border-bottom:1px solid var(--line);padding:8px 20px}
-.history-filters[hidden]{display:none}
-.history-filters label{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)}
-.history-filters input,.history-filters select{font-family:inherit;font-size:12px;background:var(--bg);border:1px solid #40434c;border-radius:4px;padding:4px 5px;color:var(--text);height:26px}
-.history-filters input{width:110px}.history-filters input[type=date]{width:118px}.history-filters button{font-size:12px;padding:3px 8px;border-radius:4px;color:var(--purple)}.history-filters button[type=submit]{border:1px solid #554668}.history-filters input:focus-visible,.history-filters select:focus-visible{outline:1px solid var(--purple)}
+.layout{flex:1;min-height:0;display:flex}
+
+/* Navigation recedes: darker surface, muted text, content leads. */
+.side{width:220px;flex:none;display:flex;flex-direction:column;gap:2px;padding:12px 8px;overflow:auto;background:var(--side);border-right:1px solid var(--line)}
+.nav,.branch{display:flex;width:100%;align-items:center;gap:10px;min-height:30px;padding:0 10px;border-radius:var(--radius);color:var(--muted);text-align:left;font-size:var(--fs-body)}
+.nav.sel,.branch.sel{background:var(--selection);color:var(--text)}
+.nav.sel svg,.branch.sel svg{color:var(--accent)}
+.branch.child{padding-left:28px}
+.branch svg{width:14px;height:14px}
+.branch strong{font-weight:500}
+.rule{border:0;border-top:1px solid var(--line);margin:10px 4px}
+.eyebrow,.colhead{font-size:var(--fs-meta);font-weight:500;color:var(--muted)}
+.side .branch[aria-controls=tagList]{min-height:var(--control-h);padding:0 10px;font-size:var(--fs-meta);font-weight:500}
+.side .branch[aria-controls=tagList] svg{width:16px;height:16px;padding:2px;transition:transform .12s ease}
+.side .branch[aria-controls=tagList][aria-expanded=true] svg{transform:rotate(90deg)}
+.side .branch[aria-controls=tagList] .count{margin-left:auto}
+#stashSection{margin-top:0}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.mainhead{display:flex;align-items:center;gap:12px;flex:none;height:var(--head-h);padding:0 20px;background:var(--bg);border-bottom:1px solid var(--line)}
+.title{font-size:var(--fs-title);font-weight:600;letter-spacing:-.3px}
+.history-context{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px}
+.sub{margin-top:0}
+.search{margin-left:auto;display:flex;align-items:center;gap:8px;width:240px;min-height:var(--control-h-lg);padding:0 8px 0 10px;border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--bg);color:var(--dim)}
+.search:focus-within{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
+.search input{flex:1;min-width:0;min-height:0;height:100%;padding:0;border:0;background:none;outline:0;font-size:var(--fs-body)}
+.mainhead .iconbtn{width:var(--control-h-lg);min-height:var(--control-h-lg)}
+
+.columns{flex:1;min-height:0;display:flex}
+.log{flex:1;min-width:0;overflow:auto}
+.inspect{width:300px;flex:none;overflow:auto;border-left:1px solid var(--line);background:var(--panel)}
+.inspecthead{display:flex;align-items:center;gap:8px;height:var(--bar-h);padding:0 16px;border-bottom:1px solid var(--line);color:var(--muted);font-size:var(--fs-meta);font-weight:600}
+.details{padding:16px}
+.details h2{margin:8px 0 12px;font-size:var(--fs-head);line-height:1.4;font-weight:600;overflow-wrap:anywhere}
+.hash{display:flex;align-items:center;gap:6px;color:var(--accent);font:12px var(--mono)}
+.meta{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:var(--fs-meta)}
+.avatar{width:26px;height:26px;display:grid;place-items:center;border-radius:50%;background:var(--selection);color:var(--accent);font-size:var(--fs-meta);font-weight:650}
+.fileshead{display:flex;align-items:center;gap:8px;padding:12px 16px 6px;color:var(--muted);font-size:var(--fs-meta);font-weight:600}
+
+/* ---- File lists ------------------------------------------------------ */
+.file{display:flex;width:100%;min-width:0;align-items:center;gap:10px;padding:6px 16px;text-align:left;font-size:var(--fs-body)}
+.file svg{color:var(--dim)}
+.file .name{min-width:0;flex:1}
+.file .name span,.file small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file small{color:var(--dim);font-size:var(--fs-meta)}
+.file .arrow{width:13px;color:var(--dim)}
+.file.sel{background:var(--selection)}
+
+.history-filters{display:none;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line)}
+.history-filters.open{display:flex}
+.history-filters label{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-meta);color:var(--muted)}
+.history-filters input,.history-filters select{width:150px}
+.history-filters input[type=date]{width:140px}
+.history-filters input[type=checkbox]{width:15px;min-height:0}
+.history-filters label:has(input[type=checkbox]){flex-direction:row;align-items:center;gap:8px;min-height:var(--control-h);color:var(--text);font-size:var(--fs-body)}
+.history-filters button{min-height:var(--control-h);padding:0 12px;border-radius:var(--radius);font-size:var(--fs-meta);font-weight:600}
+.history-filters button[type=submit]{background:var(--primary-bg);color:var(--primary-ink)}
+.history-filters button[type=submit]:hover{background:var(--primary-hover)}
+.history-filters button[type=button]{color:var(--muted);font-weight:500}
+#filterToggle[aria-expanded=true]{background:var(--selection);color:var(--accent)}
+#filterToggle .count{margin-left:2px;background:var(--accent);color:var(--accent-ink)}
+.history-pages{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 16px;border-top:1px solid var(--line);background:var(--bg)}
+.history-pages form,.history-pages label{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-meta);color:var(--muted)}
+.history-pages input[type=number]{width:72px}
+.history-pages #historyPageStatus{margin-right:auto}
+/* ---- Commit table ---------------------------------------------------- */
+.table{min-width:345px}
+.row,.thead{display:grid;align-items:center;grid-template-columns:var(--graph,58px) minmax(130px,1fr) minmax(64px,16%) 79px 70px;gap:6px;width:100%;padding:0 14px 0 10px}
+.thead{position:sticky;top:0;z-index:1;height:var(--bar-h);background:var(--bg);border-bottom:1px solid var(--line);color:var(--dim);font-size:var(--fs-meta);font-weight:500}
+.thead .oid{font-family:var(--font);font-weight:500}
+.row{height:36px;text-align:left;border-radius:0;font-size:var(--fs-body)}
+.row.sel{background:var(--selection);box-shadow:inset 2px 0 var(--accent)}
+.gr{height:36px;max-width:100%;overflow:hidden}
+.subject{display:flex;gap:8px;align-items:center;min-width:0;overflow:hidden}
+.subject .chip{display:inline-block;padding:0 8px;flex-shrink:0;max-width:130px;overflow:hidden;text-overflow:ellipsis}
+.person,.date,.oid{color:var(--muted);font-size:var(--fs-meta)}
+.oid{font-family:var(--mono);color:var(--dim)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--green)}
+.gr circle{fill:var(--bg)}.row.sel .gr circle{fill:var(--selection)}
+
+/* ---- Local changes + diff ------------------------------------------- */
+.changes-stack{display:flex;flex-direction:column;flex:none;width:300px;min-height:0;border-right:1px solid var(--line);background:var(--bg)}
+.changes{flex:1;min-height:0;overflow:auto}
+.editor{flex:1;min-width:0;display:flex;flex-direction:column}
+.patchhead,.diffnav{display:flex;align-items:center;gap:8px;min-height:var(--bar-h);padding:4px 16px;border-bottom:1px solid var(--line);background:var(--bg);font-size:var(--fs-body)}
+.patcharea,.diffbody,.patch-review-patch{overflow:auto;flex:1;min-height:0;container-type:inline-size;container-name:patch}
+.commitbox{display:flex;flex-direction:column;gap:8px;padding:12px;border-top:1px solid var(--line);background:var(--panel)}
+.commitbox textarea{flex:1;min-width:0;resize:vertical;min-height:72px}
+.overlay{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;background:var(--bg)}
+.difflabels,.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.difflabels{color:var(--dim);font-size:var(--fs-meta);border-bottom:1px solid var(--line)}
+.difflabels span{padding:6px 16px}
+.pair{font:12.5px/20px var(--mono)}
+.code{display:flex;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;padding-right:8px}
+.code:first-child,.difflabels span:first-child{border-right:1px solid var(--line)}
+.line{order:-1;display:inline-block;flex:none;min-width:44px;padding-right:10px;text-align:right;color:var(--dim);user-select:none}
+.add{background:var(--add-bg);color:var(--add-ink)}
+.del{background:var(--del-bg);color:var(--del-ink)}
+.void{background:color-mix(in srgb,var(--line) 28%,var(--bg))}
+/* Changes are never colour-only. */
+.code::before{content:"";width:16px;flex:none;text-align:center;font-weight:700}
+.code.add::before{content:"+";color:var(--green)}
+.code.del::before{content:"\2212";color:var(--red)}
+.hunk{display:flex;align-items:center;gap:12px;min-height:32px;padding:4px 16px;background:var(--hunk-bg);color:var(--muted);font:12px var(--mono)}
+.hunk .action{margin-left:auto;background:none;color:var(--muted);font:500 var(--fs-meta) var(--font);white-space:nowrap}
+.hunk .action:hover:not(:disabled){background:var(--hover);color:var(--text)}
+section[data-hunk-index]:hover .hunk .action,section[data-hunk-index]:focus-within .hunk .action{color:var(--text)}
+
+/* Narrow diff panes read better as one column. */
+@container patch (max-width: 879px){
+  .pair{grid-template-columns:minmax(0,1fr)}
+  .pair>.code:first-child:not(.del){display:none}
+  .pair>.code.void{display:none}
+  .pair>.code:first-child{border-right:0}
+  .difflabels{display:none}
+}
+
+@media(max-width:1180px){.side{width:188px}.inspect{width:260px}.row,.thead{grid-template-columns:var(--graph,48px) minmax(115px,1fr) minmax(60px,17%) 59px}.date{display:none}.changes-stack{width:260px}}
+@media(max-width:850px){.side{width:160px}.inspect{width:220px}.row,.thead{grid-template-columns:var(--graph,42px) 1fr 60px}.person{display:none}.table{min-width:230px}.mainhead{padding:12px}.changes-stack{width:210px}}
+@media(max-width:650px){.layout{flex-direction:column}.side{width:100%;max-height:145px;display:block;padding:6px 10px}.side .rule{display:none}.nav{width:auto;display:inline-flex}.side #branches{display:flex;overflow:auto}.branch,.branch.child{width:auto;flex:none;padding:3px 8px}.main{min-height:0}.inspect{width:35%}.mainhead{gap:6px;min-height:56px}.title{font-size:var(--fs-head)}.search{width:130px}.changes-stack{width:34%}.top{height:44px}.table{min-width:195px}.row,.thead{grid-template-columns:var(--graph,40px) 1fr}.oid{display:none}}
+
 .patchhead,.compare-toolbar,.overlay .diffnav{flex-wrap:wrap}
-.commit-parent{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:11px}
+.commit-parent{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:var(--fs-meta)}
 .commit-parent select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:4px}
-.commit-parent select:focus-visible{outline:2px solid var(--purple);outline-offset:1px}
+.commit-parent select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .commit-parent-tools{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}
 .patch-pagination{display:flex;align-items:center;justify-content:center;gap:10px;position:sticky;top:0;z-index:2;background:var(--panel);border-bottom:1px solid var(--line);padding:6px;color:var(--muted)}
 .patch-raw{padding:0 14px;white-space:pre-wrap;overflow-wrap:anywhere}
-.hunk-actions{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.hunk-actions{display:flex;flex:none;gap:6px;margin-left:auto}
 .hunk .hunk-actions .action{margin-left:0}
 .line-review-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
 .line-review-tools [role=status]{flex:1;min-width:138px;color:var(--muted);font-size:12px}
 .review-line{padding:0 8px 0 2px;font:inherit;line-height:inherit}
 .review-line:hover:not(:disabled),.review-line[aria-pressed=true]{background:var(--selection);color:var(--text)}
-.code:has(.review-line[aria-pressed=true]){box-shadow:inset 2px 0 var(--purple)}
+.code:has(.review-line[aria-pressed=true]){box-shadow:inset 2px 0 var(--accent)}
 .commit-author{padding:0;text-align:left;color:inherit;text-decoration:underline;text-underline-offset:2px}
 .compare-toolbar{display:flex;align-items:center;gap:8px}
 .file-list-pages{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:7px 10px}
 .compare-toolbar .chip{max-width:min(28vw,300px)}
 .history-context{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.history-context .action,.inspecthead .action{padding:4px 7px;font-size:11px}
+.history-context .action{min-height:22px;padding:0 8px;font-size:var(--fs-meta)}
+.inspecthead .action{padding:0 8px;font-size:var(--fs-meta)}
 #current{gap:5px}
 .commitbox{align-items:stretch;flex-direction:column;gap:6px}
 .commit-input,.commit-result{display:flex;gap:10px;align-items:flex-end}
@@ -34,39 +163,14 @@
 .commit-help{color:var(--muted);font-size:12px;margin:0}
 .commit-error{font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap;margin:0}
 .operation-banner ul{margin:8px 0;padding-left:22px;overflow-wrap:anywhere}
-.stash-error{padding:9px 14px;color:#edafbd}
+.stash-error{padding:9px 14px;color:var(--red)}
 .switch-error{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}
 .hunk .action{margin-left:auto;white-space:nowrap}
 @media(max-width:650px){.commit-input{flex-wrap:wrap}.commit-input textarea{flex-basis:100%}}
-.repo-switcher{position:relative;flex:none}
-.repo-switcher summary{cursor:pointer;white-space:nowrap;list-style:none}
-.repo-switcher summary::-webkit-details-marker{display:none}
-.repo-switcher summary::after{content:" ▾";color:var(--muted)}
-.repo-switcher summary:focus-visible{outline:2px solid var(--purple)}
-.repo-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:10;width:min(340px,85vw);max-height:min(400px,65vh);overflow:auto;padding:6px;background:var(--panel);border:1px solid #42434b;border-radius:7px;box-shadow:0 9px 30px #0006}
-.repo-menu a{display:block;padding:7px 9px;text-decoration:none;color:var(--text);border-radius:4px;overflow-wrap:anywhere}
-.repo-menu a:hover,.repo-menu a[aria-current="page"]{background:var(--selection);color:var(--purple)}
-.repo-menu small{display:block;color:var(--muted)}
 #repo{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 #repo svg{vertical-align:middle;margin-right:6px}
-@media(max-width:650px){
-  .top{position:relative;z-index:10;gap:8px;padding-inline:10px}
-  .top .divider{display:none}
-  .brand{font-size:14px}
-  .repo-switcher{position:static}
-  .repo-menu{top:calc(100% - 2px);left:10px;right:10px;width:auto}
-}
-.history-pages{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:5px 14px;border-bottom:1px solid var(--line)}
-.history-pages .sub{padding:0 4px}
-.history-pages form,.history-pages label{display:inline-flex;align-items:center;gap:4px}
-.history-pages input[type=number]{width:6em}
-.tag-page-status{padding:0 8px}.tag-exact{margin:2px 6px;max-width:calc(100% - 12px);overflow-wrap:anywhere}
 @media (max-height:560px){.log .thead{position:static}}
-.branch-search{width:100%;margin:4px 0 6px;padding:6px 8px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--text);font:inherit}
-.branch-pages{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:5px 0}
-.branch-pages .sub{width:100%;padding:2px 4px}
-.branch-pages button{padding:3px 6px}
-</style><link rel="stylesheet" href="/desktop.css"><script src="/desktop.js"></script><script src="/recovery.js"></script><script src="/worktrees.js"></script><script src="/batch.js"></script></head><body><div class="app"><header class="top"><div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path fill="var(--accent)" stroke="none" d="M3 5h8v10l7-7h10L17 19l-6 7H3z"/><path fill="var(--accent)" opacity=".64" stroke="none" d="M16 23l6-7h7L18 28h-7z"/></svg>Branchwork</div><i class="divider"></i><span class="reponame" id="repo" tabindex="0"></span><details class="repo-switcher" id="repoSwitcher"><summary class="action">Repositories</summary><div class="repo-menu"><a href="/">Workspace overview</a><div id="savedRepos"></div></div></details><button id="repo-switch-button" type="button" class="action" aria-keyshortcuts="Control+K Meta+K" hidden>Switch repository</button><span id="current" tabindex="0" class="current"></span></header><div class="layout"><aside class="side" id="navigation"><button class="nav" id="historyNav"></button><button class="nav" id="changesNav"></button><details class="side-disclosure"><summary>Repository tools</summary><button class="nav" id="networkSettings">Remotes</button><button class="nav" id="worktreesNav">Worktrees</button></details><details id="desktop-repos" class="side-disclosure" hidden><summary id="desktop-repos-heading">Saved repositories</summary><div id="desktop-repo-list"></div></details><hr class="rule"><details id="branch-navigation" class="side-disclosure" open><summary>Branches</summary><input type="search" class="branch-search" id="branchSearch" aria-label="Find branches" placeholder="Find branches…" autocomplete="off"><details class="side-disclosure branch-options"><summary>Branch options</summary><select id="branchScope" class="branch-search" aria-label="Branch type"><option value="">All branch types</option><option value="local">Local branches</option><option value="remote">Remote branches</option><option value="pinned">Pinned branches</option><option value="recent">Recent branches</option></select><button type="button" class="action branch-cleanup" id="branchCleanup">Clean up merged branches…</button></details><div id="branches"></div><nav class="branch-pages" id="branchPages" aria-label="Branch pages" hidden><button type="button" class="action" id="branchBack" aria-label="Previous branches">Previous</button><button type="button" class="action" id="branchForward" aria-label="Next branches">Next</button><span class="sub" id="branchRange" role="status"></span></nav></details></aside><main class="main"><div class="mainhead"><div><h1 class="title" id="title">Commit history</h1><div class="history-context"><div class="sub" id="subtitle"></div><button type="button" class="action" id="branchActions" data-revision-actions="branch" aria-haspopup="menu" aria-expanded="false" hidden>Branch actions</button><button type="button" class="action" id="switchBranch" hidden>Switch to branch</button><button type="button" class="action" id="stashChanges" hidden>Stash changes…</button></div></div><label class="search" id="searchLabel"><span id="searchIcon"></span><input id="query" aria-label="Search commits" placeholder="Search commits…" aria-describedby="historyPageStatus"><kbd>/</kbd></label><button id="refresh" class="iconbtn" aria-label="Refresh repository" title="Refresh repository"></button></div>
+</style><link rel="stylesheet" href="/desktop.css"><script src="/desktop.js"></script><script src="/recovery.js"></script><script src="/worktrees.js"></script><script src="/batch.js"></script></head><body><div class="app"><header class="top"><div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path fill="var(--accent)" stroke="none" d="M3 5h8v10l7-7h10L17 19l-6 7H3z"/><path fill="var(--accent)" opacity=".64" stroke="none" d="M16 23l6-7h7L18 28h-7z"/></svg>Branchwork</div><i class="divider"></i><span class="reponame" id="repo" tabindex="0"></span><details class="repo-switcher" id="repoSwitcher"><summary class="action">Repositories</summary><div class="repo-menu"><a href="/">Workspace overview</a><div id="savedRepos"></div></div></details><button id="repo-switch-button" type="button" class="action" aria-keyshortcuts="Control+K Meta+K" hidden>Switch repository</button><span id="current" tabindex="0" class="current"></span></header><div class="layout"><aside class="side" id="navigation"><button class="nav" id="historyNav"></button><button class="nav" id="changesNav"></button><details class="side-disclosure"><summary>Repository tools</summary><button class="nav" id="networkSettings">Remotes</button><button class="nav" id="worktreesNav">Worktrees</button></details><details id="desktop-repos" class="side-disclosure" hidden><summary id="desktop-repos-heading">Saved repositories</summary><div id="desktop-repo-list"></div></details><hr class="rule"><details id="branch-navigation" class="side-disclosure" open><summary>Branches</summary><input type="search" class="branch-search" id="branchSearch" aria-label="Find branches" placeholder="Find branches…" autocomplete="off"><details class="side-disclosure branch-options"><summary>Branch options</summary><select id="branchScope" class="branch-search" aria-label="Branch type"><option value="">All branch types</option><option value="local">Local branches</option><option value="remote">Remote branches</option><option value="pinned">Pinned branches</option><option value="recent">Recent branches</option></select><button type="button" class="action branch-cleanup" id="branchCleanup">Clean up merged branches…</button></details><div id="branches"></div><nav class="branch-pages" id="branchPages" aria-label="Branch pages" hidden><button type="button" class="action" id="branchBack" aria-label="Previous branches">Previous</button><button type="button" class="action" id="branchForward" aria-label="Next branches">Next</button><span class="sub" id="branchRange" role="status"></span></nav></details></aside><main class="main"><div class="mainhead"><div><h1 class="title" id="title">Commit history</h1><div class="history-context"><div class="sub" id="subtitle"></div><button type="button" class="action" id="branchActions" data-revision-actions="branch" aria-haspopup="menu" aria-expanded="false" hidden>Branch actions</button><button type="button" class="action" id="switchBranch" hidden>Switch to branch</button><button type="button" class="action" id="stashChanges" hidden>Stash changes…</button></div></div><label class="search" id="searchLabel"><span id="searchIcon"></span><input id="query" aria-label="Search commits" placeholder="Search commits…" aria-describedby="historyPageStatus"><kbd>/</kbd></label><button type="button" class="action" id="filterToggle" aria-expanded="false" aria-controls="historyFilters" hidden>Filters<span class="count" id="filterCount" hidden></span></button><button id="refresh" class="iconbtn" aria-label="Refresh repository" title="Refresh repository"></button></div>
 <form id="historyFilters" class="history-filters" aria-label="History filters">
  <label>Author <input name="author" list="authorNames" placeholder="Name or email" autocomplete="off"></label><datalist id="authorNames"></datalist>
  <label>Path <input name="path" placeholder="File or directory" autocomplete="off"></label>
@@ -74,7 +178,7 @@
  <label>To <input name="until" type="date" aria-label="Through date (UTC)"></label>
  <label>Type <select name="merges"><option value="">All commits</option><option value="only">Merges only</option><option value="exclude">Hide merges</option></select></label>
  <label><input type="checkbox" name="firstParent" value="1"> First-parent history</label><button type="submit">Apply</button><button type="button" id="clearFilters" title="Clear filters, text search and branch selection">Clear all</button>
-</form><nav class="history-pages" id="historyPages" aria-label="History pages" hidden>
+</form><div class="columns" id="content"></div><nav class="history-pages" id="historyPages" aria-label="History pages" hidden>
   <button type="button" class="action" id="historyNewer">Newer</button>
   <button type="button" class="action" id="historyOlder">Older</button>
   <span class="sub" id="historyPageStatus" role="status"></span>
@@ -88,7 +192,7 @@
   <button type="button" class="action" id="batchRevert" hidden>Revert selected</button>
   <button type="button" class="action" id="batchExport" hidden>Export patch series</button>
   <button type="button" class="action" id="batchPlanHistory" hidden>Plan history edits</button>
-</nav><div class="columns" id="content"></div></main></div></div><div id="overlay"></div><div id="toast" class="toast hide" role="status"></div>
+</nav></main></div></div><div id="overlay"></div><div id="toast" class="toast hide" role="status"></div>
 <script>
 const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={branch:'M6 4v12m0-4c0-4 9-2 9-7 M8 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M8 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M17 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',repo:'M4 3h12v14H5a2 2 0 0 1 0-4h11M4 3v12m3-9h5',log:'M3 9a7 7 0 1 1 1 5M3 4v5h5m2-4v5l3 2',changes:'M4 4h8l4 4v9H4z M12 4v4h4M7 12h6m-3-3v6',search:'M13 13l4 4M15 9A6 6 0 1 1 3 9a6 6 0 1 1 12 0',refresh:'M16 8a6 6 0 0 0-11-3L3 8m0-4v4h4m-3 4a6 6 0 0 0 11 3l2-3m0 4v-4h-4',file:'M5 2h7l4 4v12H5z M12 2v5h4',right:'M7 4l6 6-6 6',left:'M13 4l-6 6 6 6',graph:'M2 10h5m6 0h5m-5 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',layers:'M2 7l8-4 8 4-8 4zM2 11l8 4 8-4m-16 4 8 4 8-4',close:'M5 5l10 10m0-10L5 15',all:'M3 5h14m-14 5h14m-14 5h14',folder:'M2 5h6l2 2h8v9H2z',check:'M3 10l4 4L17 4'};
@@ -296,8 +400,8 @@ function shell() {
   if(s.view!=='history') $('subtitle').textContent=count+' changed file'+(count===1?'':'s');
 }
 
-const palette=['#b198f1','#67bda7','#dfad77','#71b5e4','#d48fa6','#b9bc7c'];
-function makeGraph(rows){const shown=new Set(rows.map(r=>r.id));let lanes=[],counter=0,max=1;let results=rows.map(r=>{let ix=lanes.findIndex(l=>l.id===r.id);if(ix<0){ix=lanes.length;lanes.push({id:r.id,color:palette[counter++%palette.length]})}let here=lanes[ix],old=lanes.slice(),next=lanes.filter((_,i)=>i!==ix),edge=[];for(let [i,id] of (r.parents||[]).filter(id=>shown.has(id)).entries()){let dest=next.find(l=>l.id===id);if(!dest){dest={id,color:i===0?here.color:palette[counter++%palette.length]};next.splice(Math.min(ix+i,next.length),0,dest)}edge.push(dest)}const x=i=>8+i*11;let lines='';function line(a,b,c,y1=0,y2=37){let m=(y1+y2)/2;lines+='<path d="M'+x(a)+' '+y1+' C'+x(a)+' '+m+' '+x(b)+' '+m+' '+x(b)+' '+y2+'" stroke="'+c+'" fill="none" stroke-width="1.6"/>'}for(let [i,l] of old.entries())if(i!==ix)line(i,next.indexOf(l),l.color);if(rows[0]!==r&&r._incoming)line(ix,ix,here.color,0,18);for(let l of edge)line(ix,next.indexOf(l),l.color,18,37);max=Math.max(max,next.length,old.length);lanes=next;return '<div class="gr"><svg style="width:'+Math.max(32,x(Math.max(old.length,next.length))+5)+'px;height:37px">'+lines+'<circle cx="'+x(ix)+'" cy="18" r="3.8" stroke="'+here.color+'" stroke-width="1.5" fill="#1b1d22"/></svg></div>'});return [results,Math.min(105,Math.max(38,14+max*11))]}
+const palette=['var(--lane-1)','var(--lane-2)','var(--lane-3)','var(--lane-4)','var(--lane-5)','var(--lane-6)'];
+function makeGraph(rows){const shown=new Set(rows.map(r=>r.id));let lanes=[],counter=0,max=1;let results=rows.map(r=>{let ix=lanes.findIndex(l=>l.id===r.id);if(ix<0){ix=lanes.length;lanes.push({id:r.id,color:palette[counter++%palette.length]})}let here=lanes[ix],old=lanes.slice(),next=lanes.filter((_,i)=>i!==ix),edge=[];for(let [i,id] of (r.parents||[]).filter(id=>shown.has(id)).entries()){let dest=next.find(l=>l.id===id);if(!dest){dest={id,color:i===0?here.color:palette[counter++%palette.length]};next.splice(Math.min(ix+i,next.length),0,dest)}edge.push(dest)}const x=i=>8+i*11;let lines='';function line(a,b,c,y1=0,y2=37){let m=(y1+y2)/2;lines+='<path d="M'+x(a)+' '+y1+' C'+x(a)+' '+m+' '+x(b)+' '+m+' '+x(b)+' '+y2+'" style="stroke:'+c+'" fill="none" stroke-width="1.6"/>'}for(let [i,l] of old.entries())if(i!==ix)line(i,next.indexOf(l),l.color);if(rows[0]!==r&&r._incoming)line(ix,ix,here.color,0,18);for(let l of edge)line(ix,next.indexOf(l),l.color,18,37);max=Math.max(max,next.length,old.length);lanes=next;return '<div class="gr"><svg style="width:'+Math.max(32,x(Math.max(old.length,next.length))+5)+'px;height:37px">'+lines+'<circle cx="'+x(ix)+'" cy="18" r="3.8" style="stroke:'+here.color+'" stroke-width="1.5"/></svg></div>'});return [results,Math.min(105,Math.max(38,14+max*11))]}
 function historyBranchBadge(row) {
   const refs=(row.refs||'').split(', ').map(ref=>ref.replace(/^HEAD -> /,'')).filter(ref=>ref&&ref!=='HEAD');
   const selected=branchesByName.get(s.branch);
@@ -1227,10 +1331,10 @@ function changes() {
     '<div class="commit-input"><textarea id="msg" aria-label="Commit message" aria-describedby="commitHelp" placeholder="Commit message">'+
     esc(s.message)+'</textarea><button id="commit" class="action primary" aria-describedby="commitHelp">Commit staged'+
     (staged.length?' ('+staged.length+')':'')+'</button></div></div>';
-  $('content').innerHTML='<aside class="changes" id="changesFiles"></aside><section class="editor">'+
-    worktreePatch()+composer+'</section>';
+  $('content').innerHTML='<div class="changes-stack" id="changesStack"><aside class="changes" id="changesFiles"></aside>'+
+    composer+'</div><section class="editor">'+worktreePatch()+'</section>';
   renderChangedFiles(conflicts);
-  if (desktop.native) desktop.splitter($('changesFiles'),'files','local changes files','after');
+  if (desktop.native) desktop.splitter($('changesStack'),'files','local changes files','after');
   restorePane('changesFiles');
   saveCheckoutView();
   commitState();
@@ -1309,6 +1413,18 @@ async function editIndex(index) {
 
 let filters = savedView.filters || {};
 const historyFilters = $('historyFilters');
+$('filterToggle').addEventListener('click',()=>{
+  const open=historyFilters.classList.toggle('open');
+  $('filterToggle').setAttribute('aria-expanded',String(open));
+  if (open) historyFilters.elements.author.focus();
+});
+historyFilters.addEventListener('keydown',event=>{
+  if (event.key!=='Escape'||!historyFilters.classList.contains('open')) return;
+  event.stopPropagation();
+  historyFilters.classList.remove('open');
+  $('filterToggle').setAttribute('aria-expanded','false');
+  $('filterToggle').focus();
+});
 for (const field of historyFilters.elements) {
   if (field.type==='checkbox') field.checked=Object.hasOwn(filters,field.name);
   else if (Object.hasOwn(filters, field.name)) field.value=filters[field.name];
@@ -1553,6 +1669,11 @@ async function refresh({locate=''}={}) {
     s.groupsLoaded=true;
   }
   historyFilters.hidden=s.view!=='history';
+  $('filterToggle').hidden=s.view!=='history';
+  const activeFilters=Object.keys(filters).length;
+  $('filterCount').hidden=!activeFilters;
+  $('filterCount').textContent=activeFilters;
+  $('filterToggle').setAttribute('aria-label',activeFilters?'Filters, '+activeFilters+' active':'Filters');
   $('stashChanges').hidden=true;
   const missingBranch=s.view==='history'&&rememberedBranch&&
     !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(s.branch)&&
@@ -1929,26 +2050,26 @@ async function loadCheckout() {
 }
 loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail(e)});
 </script><style>
-.operation-banner{display:flex;align-items:center;gap:8px;padding:8px 16px;background:#332c24;border-bottom:1px solid #55473b;color:#e2c5a2}
- .operation-banner{flex-wrap:wrap}.operation-banner>span{font-size:11px;color:var(--muted);flex:1;min-width:min(300px,70%)}.operation-form select{display:block;background:var(--bg);color:var(--text);padding:6px}
-.operation-banner strong{margin-right:auto;font-size:12px}.operation-form{width:min(430px,95vw)}.operation-form textarea{width:100%;padding:8px;border:1px solid #49464e;border-radius:4px;color:var(--text);background:var(--bg);font:inherit}
-.operation-target{padding:9px 11px;border:1px solid var(--line);display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:11px}.operation-target span{color:var(--muted)}.operation-target code{overflow-wrap:anywhere}
+.operation-banner{display:flex;align-items:center;gap:8px;padding:8px 16px;background:color-mix(in srgb,var(--amber) 14%,var(--bg));border-bottom:1px solid color-mix(in srgb,var(--amber) 35%,var(--bg));color:var(--amber)}
+ .operation-banner{flex-wrap:wrap}.operation-banner>span{font-size:var(--fs-meta);color:var(--muted);flex:1;min-width:min(300px,70%)}.operation-form select{display:block;background:var(--bg);color:var(--text);padding:6px}
+.operation-banner strong{margin-right:auto;font-size:12px}.operation-form{width:min(430px,95vw)}.operation-form textarea{width:100%;padding:8px;border:1px solid var(--line-strong);border-radius:4px;color:var(--text);background:var(--bg);font:inherit}
+.operation-target{padding:9px 11px;border:1px solid var(--line);display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:var(--fs-meta)}.operation-target span{color:var(--muted)}.operation-target code{overflow-wrap:anywhere}
 .context-menu{max-height:min(80dvh,680px);overscroll-behavior:contain;scrollbar-width:thin}
-.context-menu .menu-heading{color:var(--dim);border-top:1px solid var(--line);border-radius:0;padding:8px 8px 3px;margin-top:4px;font-size:10px;text-transform:uppercase;letter-spacing:.7px;font-weight:600}
+.context-menu .menu-heading{color:var(--dim);border-top:1px solid var(--line);border-radius:0;padding:8px 8px 3px;margin-top:4px;font-size:var(--fs-meta);text-transform:uppercase;letter-spacing:.7px;font-weight:600}
 .context-menu button.menu-heading{display:flex;align-items:center;justify-content:space-between;padding-bottom:7px;color:var(--text);text-transform:none;letter-spacing:normal}
 .context-menu button.menu-heading::after{content:'▸';color:var(--dim)}.context-menu button.menu-heading[aria-expanded=true]::after{content:'▾'}
-.context-menu{position:fixed;z-index:11;background:#24262c;border:1px solid #42434b;border-radius:7px;box-shadow:0 9px 30px #0006;padding:5px;min-width:218px;max-width:95vw;max-height:95dvh;overflow:auto}
-.context-menu .caption{color:var(--dim);font:11px ui-monospace,monospace;padding:5px 8px 7px;overflow-wrap:anywhere}
+.context-menu{position:fixed;z-index:11;background:var(--raised);border:1px solid var(--line-strong);border-radius:7px;box-shadow:var(--shadow);padding:5px;min-width:218px;max-width:95vw;max-height:95dvh;overflow:auto}
+.context-menu .caption{color:var(--dim);font:12px ui-monospace,monospace;padding:5px 8px 7px;overflow-wrap:anywhere}
 .context-menu button{display:block;text-align:left;width:100%;border-radius:4px;padding:6px 8px;font-size:12px}
-.context-menu button[aria-disabled=true]{color:var(--muted)}.context-menu button small{display:block;color:var(--dim);font-size:10px}
-.context-menu button:focus{background:var(--selection);color:var(--purple);outline:none}
-.row[aria-pressed=true]{background:var(--selection)}.selectable-file{display:flex;align-items:center;padding-left:7px}.selectable-file .file{min-width:0}.changed-file-search{margin:0 6px 6px;width:calc(100% - 12px);border:1px solid var(--line);border-radius:4px;padding:5px;background:var(--bg);color:var(--text)}.file-batch{padding:6px;display:flex;gap:4px;flex-wrap:wrap}.worktree-list section{padding:7px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.worktree-list small{display:block;color:var(--muted)}.worktree-list button{margin:4px 5px 0 0}.worktree-dialog select{max-width:100%;background:var(--bg);color:var(--text);padding:6px}.recovery-dialog select{width:100%;background:var(--bg);color:var(--text);padding:6px}.operation-receipt{display:flex;align-items:center;gap:8px;padding:6px 14px}.conflict-list li{margin-bottom:6px}.recovery-dialog details{margin-bottom:6px}.recovery-dialog textarea{max-height:46vh}.recovery-dialog{width:min(680px,95vw)}
-.context-target,[data-hunk-index]:focus-visible{outline:1px solid #9882b4;outline-offset:-1px}
-.branch-form{width:min(360px,95vw);border-radius:8px;background:var(--panel);border:1px solid #46434d;color:var(--text);padding:20px}
+.context-menu button[aria-disabled=true]{color:var(--muted)}.context-menu button small{display:block;color:var(--dim);font-size:var(--fs-meta)}
+.context-menu button:focus{background:var(--selection);color:var(--accent);outline:none}
+.row[aria-pressed=true]{background:var(--selection)}.selectable-file{display:flex;align-items:center;padding-left:7px}.selectable-file .file{min-width:0}.changed-file-search{margin:0 16px 8px;width:calc(100% - 32px)}.file-batch{padding:6px;display:flex;gap:4px;flex-wrap:wrap}.worktree-list section{padding:7px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.worktree-list small{display:block;color:var(--muted)}.worktree-list button{margin:4px 5px 0 0}.worktree-dialog select{max-width:100%;background:var(--bg);color:var(--text);padding:6px}.recovery-dialog select{width:100%;background:var(--bg);color:var(--text);padding:6px}.operation-receipt{display:flex;align-items:center;gap:8px;padding:6px 14px}.conflict-list li{margin-bottom:6px}.recovery-dialog details{margin-bottom:6px}.recovery-dialog textarea{max-height:46vh}.recovery-dialog{width:min(680px,95vw)}
+.context-target,[data-hunk-index]:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
+.branch-form{width:min(360px,95vw);border-radius:8px;background:var(--panel);border:1px solid var(--line-strong);color:var(--text);padding:20px}
 .operation-form.batch-series{width:min(650px,95vw)}.batch-series ol{max-height:50vh;overflow:auto;padding:0 12px 0 2em}.batch-series li{padding:6px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.batch-series li div{margin-top:4px}.batch-series li button{margin-right:5px}
-.branch-form::backdrop{background:#08090c99}.branch-form h2{margin:0 0 8px;font-size:18px}.branch-form label{display:block;margin:13px 0 5px;color:var(--muted)}
-.branch-form input{width:100%;background:var(--bg);color:var(--text);border:1px solid #49464e;border-radius:4px;padding:7px}
-.branch-form nav{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.form-error{color:#edafbd;margin-top:8px}
+.branch-form::backdrop{background:var(--backdrop)}.branch-form h2{margin:0 0 8px;font-size:18px}.branch-form label{display:block;margin:13px 0 5px;color:var(--muted)}
+.branch-form input{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line-strong);border-radius:4px;padding:7px}
+.branch-form nav{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.form-error{color:var(--red);margin-top:8px}
 .overlay .diffnav{flex-wrap:wrap}
 .branch-form [data-marker-consent] input{width:auto}
 .operation-banner [data-recovery-pause]{flex-basis:100%;color:var(--text);margin:0}
@@ -2011,7 +2132,7 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
 .branch-picker-result{display:block;width:100%;padding:8px;text-align:left;overflow-wrap:anywhere}
 .branch-picker-result small{display:block;color:var(--muted)}
 .branch-picker-count{min-height:1.5em}
-.tip-count{white-space:nowrap;font-size:10px}
+.tip-count{white-space:nowrap;font-size:var(--fs-meta)}
 .patch-pagination label{display:inline-flex;align-items:center;gap:6px}
 .patch-pagination [data-patch-jump]{width:6ch;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:3px}
 .remote-settings nav,.cleanup-dialog nav{flex-wrap:wrap}
@@ -2034,7 +2155,7 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
 .patch-review-search select{color:var(--text);background:var(--bg);border:1px solid var(--line);padding:4px}
 .patch-review-list,.patch-review-patch{min-height:0;overflow:auto;flex:1}
 .patch-review-list .file[aria-pressed=true]{background:var(--selection)}
-.patch-review-list .file small{font-size:11px}
+.patch-review-list .file small{font-size:var(--fs-meta)}
 @media(max-width:650px){.patch-review{grid-template-columns:1fr;grid-template-rows:minmax(0,34%) minmax(0,1fr)}.patch-review-files{border-right:0;border-bottom:1px solid var(--line)}}
 .compare-panel .compare-file{position:relative}
 .compare-panel .compare-file summary{min-height:36px;padding:9px 48px 8px 12px}

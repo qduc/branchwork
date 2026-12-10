@@ -768,6 +768,7 @@ fn route(workspace: &workspace::Workspace, mut request: Request) -> Result<Respo
             "/inspect.js" => Some(include_str!("../inspect.js")),
             "/desktop.js" => Some(include_str!("../desktop.js")),
             "/desktop.css" => return Ok(answer("text/css; charset=utf-8", include_str!("../desktop.css").to_owned())),
+            "/ui.css" => return Ok(answer("text/css; charset=utf-8", include_str!("../ui.css").to_owned())),
             _ => None,
         };
         if let Some(asset) = asset { return Ok(answer(JS, asset.to_owned())); }

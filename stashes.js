@@ -12,7 +12,8 @@
     if (section) return section;
     section = document.createElement('details');
     section.id = 'stashSection';
-    section.innerHTML = '<summary class="eyebrow" style="cursor:pointer;margin-top:16px">Stashes</summary><div></div>';
+    section.className = 'side-disclosure';
+    section.innerHTML = '<summary>Stashes</summary><div></div>';
     section.open = desktop.read(sectionKey, false);
     section.addEventListener('toggle', () => desktop.write(sectionKey, section.open));
     document.querySelector('.side').append(section);
