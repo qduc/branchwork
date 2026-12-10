@@ -99,6 +99,122 @@ fn network_review(path: &str, state: &str) -> String {
         object_id(state, "oid"), object_id(state, "ticket"))
 }
 
+fn reviewed_commit(workspace: &DesktopWorkspace, checkout: &str) -> String {
+    let status = json(workspace.request("GET", &format!("/r/{checkout}/api/status"), vec![]));
+    commit_request(checkout, &status)
+}
+
+fn commit_request(checkout: &str, status: &str) -> String {
+    let field = |name| status.split_once(&format!("\"{name}\":\"")).unwrap().1.split('"').next().unwrap();
+    format!("/r/{checkout}/api/commit?tree={}&currentRef={}&head={}",
+        object_id(status, "tree"), field("currentRef"), field("head"))
+}
+
+#[test]
+fn desktop_commit_rejects_a_changed_branch_head_and_tree() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "commit-review", &["guide.txt"]);
+    git(&repo, &["branch", "same-tip"]);
+    git(&repo, &["add", "guide.txt"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let reviewed = reviewed_commit(&workspace, &checkout);
+    let initial = git(&repo, &["rev-parse", "HEAD"]);
+    let staged = git(&repo, &["write-tree"]);
+    let commit = |path| workspace.request("POST", path, b"Reviewed change".to_vec());
+
+    git(&repo, &["switch", "same-tip"]);
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), initial);
+    assert_eq!(git(&repo, &["write-tree"]), staged);
+    let wrong_branch = commit(&reviewed);
+    assert_ne!(wrong_branch.status, 200);
+    assert!(String::from_utf8_lossy(&wrong_branch.body).contains("branch or HEAD changed"));
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), initial);
+
+    git(&repo, &["switch", "main"]);
+    let initial_tree = git(&repo, &["rev-parse", "HEAD^{tree}"]);
+    let new_head = git(&repo, &["commit-tree", initial_tree.trim(), "-p", initial.trim(), "-m", "External update"]);
+    git(&repo, &["update-ref", "refs/heads/main", new_head.trim()]);
+    assert_eq!(git(&repo, &["write-tree"]), staged);
+    let wrong_head = commit(&reviewed);
+    assert_ne!(wrong_head.status, 200);
+    assert!(String::from_utf8_lossy(&wrong_head.body).contains("branch or HEAD changed"));
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), new_head);
+
+    let reviewed = reviewed_commit(&workspace, &checkout);
+    fs::write(repo.join("guide.txt"), "new staging\n").unwrap();
+    git(&repo, &["add", "guide.txt"]);
+    let wrong_tree = commit(&reviewed);
+    assert_ne!(wrong_tree.status, 200);
+    assert!(String::from_utf8_lossy(&wrong_tree.body).contains("staged changes have changed"));
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), new_head);
+
+    let success = json(commit(&reviewed_commit(&workspace, &checkout)));
+    assert!(success.contains("\"currentRef\":\"refs/heads/main\""), "{success}");
+    assert_eq!(object_id(&success, "id"), git(&repo, &["rev-parse", "HEAD"]).trim());
+    assert_eq!(git(&repo, &["rev-parse", "HEAD^"]), new_head);
+}
+
+#[test]
+fn desktop_commit_supports_unborn_and_detached_head() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "commit-checkouts", &["guide.txt"]);
+    git(&repo, &["update-ref", "-d", "refs/heads/main"]);
+    git(&repo, &["add", "guide.txt"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let commit = || json(workspace.request("POST", &reviewed_commit(&workspace, &checkout), b"Reviewed change".to_vec()));
+
+    let root = commit();
+    assert!(root.contains("\"currentRef\":\"refs/heads/main\""), "{root}");
+    assert_eq!(object_id(&root, "id"), git(&repo, &["rev-parse", "HEAD"]).trim());
+    assert_eq!(git(&repo, &["rev-list", "--count", "HEAD"]).trim(), "1");
+
+    git(&repo, &["switch", "--detach"]);
+    fs::write(repo.join("guide.txt"), "detached staging\n").unwrap();
+    git(&repo, &["add", "guide.txt"]);
+    let detached = commit();
+    assert!(detached.contains("\"currentRef\":\"\""), "{detached}");
+    assert_eq!(object_id(&detached, "id"), git(&repo, &["rev-parse", "HEAD"]).trim());
+    assert_eq!(object_id(&root, "id"), git(&repo, &["rev-parse", "refs/heads/main"]).trim());
+}
+
+#[cfg(unix)]
+#[test]
+fn desktop_commit_preserves_hooks_and_reports_the_written_commit() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "commit-hooks", &["guide.txt"]);
+    git(&repo, &["branch", "same-tip"]);
+    git(&repo, &["add", "guide.txt"]);
+    git(&repo, &["config", "core.abbrev", "4"]);
+    fs::create_dir_all(repo.join(".git/hooks")).unwrap();
+    let hook = |name, body| {
+        let path = repo.join(".git/hooks").join(name);
+        fs::write(&path, body).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    hook("pre-commit", "#!/bin/sh\necho 'staged by hook' > hook.txt\ngit add hook.txt\n");
+    hook("post-commit", "#!/bin/sh\ngit switch same-tip\n");
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let success = json(workspace.request("POST", &reviewed_commit(&workspace, &checkout), b"Run the hooks".to_vec()));
+    assert_eq!(git(&repo, &["symbolic-ref", "HEAD"]).trim(), "refs/heads/same-tip");
+    assert_eq!(git(&repo, &["show", "refs/heads/main:hook.txt"]), "staged by hook\n");
+    assert!(success.contains("\"currentRef\":\"refs/heads/main\""), "{success}");
+    assert_eq!(object_id(&success, "id"), git(&repo, &["rev-parse", "refs/heads/main"]).trim());
+
+    fs::remove_file(repo.join(".git/hooks/post-commit")).unwrap();
+    hook("pre-commit", "#!/bin/sh\ngit switch another-same-tip\n");
+    git(&repo, &["branch", "another-same-tip"]);
+    fs::write(repo.join("guide.txt"), "new reviewed staging\n").unwrap();
+    git(&repo, &["add", "guide.txt"]);
+    let uncertain = json(workspace.request("POST", &reviewed_commit(&workspace, &checkout), b"Switch during hook".to_vec()));
+    assert_eq!(git(&repo, &["symbolic-ref", "HEAD"]).trim(), "refs/heads/another-same-tip");
+    assert!(uncertain.contains("\"id\":\"\"") && uncertain.contains("\"currentRef\":null"), "{uncertain}");
+}
+
 #[test]
 fn desktop_workspace_reuses_observed_status_until_the_next_live_check() {
     let scratch = Scratch::new();
@@ -578,10 +694,7 @@ fn desktop_workspace_routes_requests_to_the_selected_checkout() {
 
     let committed = json(workspace.request(
         "POST",
-        &format!(
-            "{first_api}/commit?tree={}",
-            object_id(&staged_status, "tree")
-        ),
+        &commit_request(&first_id, &staged_status),
         b"Commit the reviewed subset".to_vec(),
     ));
     let first_head = git(&first, &["rev-parse", "HEAD"]);

@@ -32,6 +32,7 @@
 .commit-input,.commit-result{display:flex;gap:10px;align-items:flex-end}
 .commit-result{align-items:center;justify-content:space-between;font-size:12px}
 .commit-help{color:var(--muted);font-size:12px;margin:0}
+.commit-error{font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap;margin:0}
 .operation-banner ul{margin:8px 0;padding-left:22px;overflow-wrap:anywhere}
 .stash-error{padding:9px 14px;color:#edafbd}
 .switch-error{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}
@@ -150,6 +151,7 @@ const savedView=desktop.read(viewKey,{},!desktop.native);
 window.branchworkBatch.restoreFileView(savedView.changedFiles);
 const entryView=new URLSearchParams(location.search).get('view');
 const startsInChanges=entryView==='changes'||entryView==='recovery'||(!entryView&&savedView.view==='changes');
+let commitError='';
 const s={view:startsInChanges?'changes':'history',branch:savedView.branch||'',branches:[],rows:[],list:[],id:savedView.id||'',status:{branch:'',changedCount:0,stagedCount:0,staged:[],unstaged:[]},active:savedView.active||null,patchToken:null,message:readCommitDraft(),lastCommit:null,diff:-1,loading:0,preview:0,fileToken:0,openGroups:new Set(),groupsLoaded:false,busy:false,cacheScroll:savedView.logScroll||0};let timer, openCommitDiff=null, checkoutReady=false;
 const paneScroll=savedView.paneScroll||{};
 let workPatchView=savedView.workPatchView;
@@ -275,7 +277,9 @@ function shell() {
   const status=s.status;
   const count=status.changedCount;
   $('repo').innerHTML=ic('repo')+esc(status.repo||status.name||'Repository');
-  $('current').innerHTML=ic('branch')+'Current: '+esc(status.branch||'Detached HEAD');
+  const checkoutBranch=status.branch||'Detached HEAD';
+  $('current').innerHTML=ic('branch')+'Checked out: '+esc(checkoutBranch);
+  $('current').title='Checked out: '+checkoutBranch;
   $('footBranch').innerHTML=ic('branch')+esc(status.branch||'Detached HEAD');
   $('footStatus').textContent=count?count+' changed file'+(count===1?'':'s'):'Working tree clean';
   $('historyNav').innerHTML=ic('log')+'Commit history';
@@ -1210,11 +1214,13 @@ function changes() {
     s.active=file?{area,file}:null;
   }
   const result=s.lastCommit?'<div class="commit-result"><span role="status">'+
-    (s.lastCommit.branch==='Detached HEAD'?'Commit created on detached HEAD.':'Committed to '+esc(s.lastCommit.branch)+'.')+
+    (s.lastCommit.currentRef===null?'Commit created.':s.lastCommit.currentRef===''?
+      'Commit created on detached HEAD.':'Committed to '+esc(s.lastCommit.branch)+'.')+
     '</span>'+(s.lastCommit.id?'<button id="viewCommit" class="action">View commit</button>':'')+
     (s.lastCommit.tracking&&s.lastCommit.branch===s.status.branch
       ? '<button id="reviewOutgoing" class="action">Review outgoing commits</button>':'')+'</div>':'';
   const composer=conflicts?'':'<div class="commitbox">'+result+'<p class="commit-help" id="commitHelp"></p>'+
+    '<p class="commit-error form-error" id="commitError" role="alert" tabindex="-1"'+(commitError?'':' hidden')+'>'+esc(commitError)+'</p>'+
     '<div class="commit-input"><textarea id="msg" aria-label="Commit message" aria-describedby="commitHelp" placeholder="Commit message">'+
     esc(s.message)+'</textarea><button id="commit" class="action primary" aria-describedby="commitHelp">Commit staged'+
     (staged.length?' ('+staged.length+')':'')+'</button></div></div>';
@@ -1231,7 +1237,7 @@ function commitState() {
   const button=$('commit');
   if (!button) return;
   const count=s.status.stagedCount;
-  button.disabled=s.busy||!s.message.trim()||!count;
+  button.disabled=s.busy||!s.message.trim()||!count||!s.status.tree;
   for (const id of ['viewCommit','reviewOutgoing']) {
     const review=$(id);
     if (review) review.disabled=s.busy;
@@ -1243,6 +1249,17 @@ function commitState() {
       (s.message.trim()?'':' Enter a commit message.')
     : 'Stage a file or an individual change (hunk) to include it in your commit.'+
       (context?' Working on '+destination+context+'.':'');
+}
+function showCommitError(error) {
+  const details=error?.message||'';
+  commitError=/author identity unknown|unable to auto-detect email address/i.test(details)
+    ? 'Git needs your name and email before you can commit. In a terminal for this repository, run git config user.name "Your Name" and git config user.email "you@example.com".'
+    : details;
+  const message=$('commitError');
+  if (!message) return;
+  message.textContent=commitError;
+  message.hidden=!commitError;
+  if (commitError) message.focus();
 }
 async function loadPatch() {
   const token=++s.preview;
@@ -1523,6 +1540,7 @@ async function refresh({locate=''}={}) {
     }
   }
   s.status=status;
+  window.refreshCurrentBranchSync?.(snapshot.currentRef);
   $('switchBranch').hidden=true;
   const actionState=window.syncActionState?.(snapshot).catch(fail);
   window.refreshTags?.().catch(fail);
@@ -1554,8 +1572,9 @@ async function refresh({locate=''}={}) {
     await actionState;
     if(token!==s.loading) return;
     $('stashChanges').hidden=!!s.operation;
-    $('stashChanges').disabled=!status.trackedChanges;
-    $('stashChanges').title=status.trackedChanges?'':'No tracked changes to stash';
+    $('stashChanges').disabled=!status.changedCount||!snapshot.head;
+    $('stashChanges').title=!snapshot.head?'Create a commit before stashing changes':
+      status.changedCount?'':'No changes to stash';
     await changes();
   }
 }
@@ -1571,15 +1590,17 @@ function viewBranchHistory(branch) {
   return refresh();
 }
 async function commit() {
-  if(s.busy||!s.status.stagedCount||!s.message.trim()) return;
-  const branch=s.status.branch;
+  if(s.busy||!s.status.stagedCount||!s.status.tree||!s.message.trim()) return;
+  const {tree,currentRef,head}=s.status;
   s.busy=true;
   commitState();
   try {
-    const result=await req('commit',{tree:s.status.tree},s.message);
-    const tracking=branch==='Detached HEAD'?null:
-      await req('network',{ref:'refs/heads/'+branch}).catch(()=>null);
-    s.lastCommit={branch,id:result.id,tracking:!!tracking?.remote};
+    const result=await req('commit',{tree,currentRef,head},s.message);
+    const committedRef=result.currentRef;
+    const branch=committedRef?.replace(/^refs\/heads\//,'')||'';
+    const tracking=committedRef?.startsWith('refs/heads/')?
+      await req('network',{ref:committedRef}).catch(()=>null):null;
+    s.lastCommit={branch,currentRef:committedRef,id:result.id,tracking:!!tracking?.remote};
     s.message='';
     saveCommitDraft('');
     clearNotification();
@@ -1640,7 +1661,9 @@ async function click(event) {
       document.querySelector('.row.sel')?.focus({preventScroll:true});
       break;
     }
-    case 'commit': return commit();
+    case 'commit':
+      showCommitError();
+      return commit().catch(showCommitError);
   }
 }
 function fail(e){notify(e.message||String(e))}
@@ -2383,6 +2406,16 @@ loadCheckout().catch(e=>{$('footStatus').textContent='Repository unavailable';fa
   let repositoryState = null, recoveryPause;
   let stateSequence = 0;
   const switchButton = $('switchBranch');
+  let blockedSwitch;
+  const retrySwitch=document.createElement('button');
+  retrySwitch.type='button';
+  retrySwitch.className='action';
+  retrySwitch.hidden=true;
+  $('stashChanges').after(retrySwitch);
+  retrySwitch.onclick=()=>{
+    opener=retrySwitch;
+    if(blockedSwitch) switchBranch(blockedSwitch.target).catch(fail);
+  };
   switchButton.onclick = ()=>{
     opener=switchButton;
     const target=getTarget($('branchActions'));
@@ -2407,6 +2440,10 @@ loadCheckout().catch(e=>{$('footStatus').textContent='Repository unavailable';fa
     s.conflicts=next.conflicts;
     switchButton.hidden=s.view!=='history'||s.branch===s.status.branch||
       !!next.operation||branchKinds.get(s.branch)!=='local';
+    if(!switchButton.hidden) switchButton.textContent='Switch to '+s.branch;
+    if(blockedSwitch&&blockedSwitch.from!==next.currentRef) blockedSwitch=undefined;
+    retrySwitch.hidden=s.view!=='changes'||!!next.operation||!blockedSwitch;
+    if(!retrySwitch.hidden) retrySwitch.textContent='Retry switch to '+blockedSwitch.target.label;
     recovery.hidden = !next.operation;
     recovery.replaceChildren();
     if (next.operation) {
@@ -2486,8 +2523,12 @@ loadCheckout().catch(e=>{$('footStatus').textContent='Repository unavailable';fa
       if (target.ref===state.currentRef) return;
       const carried=s.status.changedCount>0;
       const switched=await req('action',{op:'switch',ref:target.ref,oid:revision.oid,
-        head:state.head,currentRef:state.currentRef},'').catch(error=>{showSwitchError(target.label,error)});
+        head:state.head,currentRef:state.currentRef},'').catch(error=>{
+          if(s.status.changedCount) blockedSwitch={target,from:state.currentRef};
+          showSwitchError(target.label,error);
+        });
       if (!switched) return;
+      blockedSwitch=undefined;
       await refresh();
       rememberBranch(target.name);
       renderBranches();

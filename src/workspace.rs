@@ -175,6 +175,13 @@ impl Workspace {
                     let id = self.add(&path).map_err(|error| format!("Cloned to {}. Add the checkout again to save it. {error}", path.display()))?;
                     format!("{{\"id\":{}}}",json(&id))
                 }
+                "sample" => {
+                    let destination = std::str::from_utf8(&request.body).map_err(|_| "Enter a UTF-8 folder path.")?;
+                    let path = worktrees::destination_path(destination, self.allowed_root.as_deref())?;
+                    create_sample(&path)?;
+                    let id = self.add(&path).map_err(|error| format!("Created a sample at {}. Add the checkout again to save it. {error}", path.display()))?;
+                    format!("{{\"id\":{}}}", json(&id))
+                }
                 _ => return Err("Unknown workspace operation.".into()),
             },
             _ => return Err("Unsupported workspace request.".into()),
@@ -337,6 +344,64 @@ impl Workspace {
         }
         Ok(())
     }
+}
+
+fn create_sample(path: &Path) -> Result<()> {
+    const NAME: &str = "Branchwork Sample";
+    const EMAIL: &str = "sample@example.invalid";
+    let mut folder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        folder.mode(0o700);
+    }
+    folder.create(path).map_err(|error| format!("Could not create the sample folder: {error}"))?;
+
+    let git = |args: &[&str]| {
+        let mut command = cmd(path);
+        command.env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "")
+            .env_remove("GIT_CONFIG")
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .env_remove("GIT_TEMPLATE_DIR")
+            .env_remove("GIT_AUTHOR_DATE")
+            .env_remove("GIT_COMMITTER_DATE")
+            .env("GIT_CONFIG_COUNT", "0")
+            .env("GIT_AUTHOR_NAME", NAME)
+            .env("GIT_AUTHOR_EMAIL", EMAIL)
+            .env("GIT_COMMITTER_NAME", NAME)
+            .env("GIT_COMMITTER_EMAIL", EMAIL)
+            .args(args);
+        checked(command.output().map_err(|error| error.to_string())?)
+    };
+    let create_file = |name, content: &[u8]| -> Result<fs::File> {
+        let mut file = fs::OpenOptions::new().create_new(true).write(true).open(path.join(name))
+            .map_err(|error| error.to_string())?;
+        file.write_all(content).map_err(|error| error.to_string())?;
+        Ok(file)
+    };
+    let initialize = || -> Result<()> {
+        git(&["init", "--initial-branch=main", "--template="])?;
+        git(&["config", "--local", "user.name", NAME])?;
+        git(&["config", "--local", "user.email", EMAIL])?;
+        let mut readme = create_file("README.md", b"# Branchwork sample\n\nA small repository for exploring Git history and changes.\n")?;
+        git(&["add", "--", "README.md"])?;
+        git(&["commit", "-m", "Introduce the sample repository"])?;
+        create_file("notes.md", b"# Things to try\n\n- Browse this commit.\n- Compare it with the previous commit.\n")?;
+        git(&["add", "--", "notes.md"])?;
+        git(&["commit", "-m", "Add Git exercises"])?;
+        git(&["branch", "practice"])?;
+        readme.write_all(b"\nThis working-tree change is ready to review or stage.\n")
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    };
+    initialize().map_err(|error| {
+        if fs::remove_dir(path).is_ok() {
+            return format!("Could not create the sample. {error}");
+        }
+        // Keep a partially initialized checkout at the selected path.
+        format!("Could not finish creating the sample at {}. Choose a different new folder to retry. {error}", path.display())
+    })
 }
 
 fn directory(path: &Path) -> Result<PathBuf> {

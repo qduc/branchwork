@@ -367,6 +367,24 @@ fn tree(repo: &Path) -> Result<String> {
     Ok(run(repo, &["write-tree"])?.trim().to_owned())
 }
 
+#[derive(PartialEq, Eq)]
+struct CommitCheckout {
+    reference: String,
+    head: String,
+}
+
+fn commit_checkout(repo: &Path) -> Result<CommitCheckout> {
+    let head = actions::head(repo)?;
+    let output = cmd(repo).args(["symbolic-ref", "--quiet", "HEAD"]).output()
+        .map_err(|error| error.to_string())?;
+    let reference = if output.status.code() == Some(1) {
+        String::new()
+    } else {
+        checked(output)?.trim_end_matches('\n').to_owned()
+    };
+    Ok(CommitCheckout { reference, head })
+}
+
 fn patch_token(patch: &str) -> String {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -628,13 +646,25 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
         }
         ("GET", "/api/status") => {
             let summary = r.query.get("summary").is_some_and(|mode| mode == "1");
+            let checkout = if summary { None } else { Some(commit_checkout(repo)?) };
             let s = if summary { scan_status(cmd(repo), None, false, false)? } else { status(repo)? };
-            let branch = run(repo,&["symbolic-ref","--short","-q","HEAD"]).unwrap_or_else(|_| "Detached HEAD".into());
             let name = repo.file_name().unwrap_or_default().to_string_lossy();
-            let details = if summary { String::new() } else {
+            let (branch, details) = if let Some(checkout) = checkout {
                 // Unmerged index entries have no writable tree. The UI may still inspect them.
-                format!(",\"tree\":{},\"staged\":{},\"unstaged\":{}", json(&tree(repo).unwrap_or_default()),
-                    strings(&s.staged), strings(&s.unstaged))
+                let staged_tree = tree(repo).unwrap_or_default();
+                if checkout != commit_checkout(repo)? {
+                    return Err("The checkout changed while loading staged changes. Refresh to review them.".into());
+                }
+                let branch = if checkout.reference.is_empty() { "Detached HEAD" } else {
+                    checkout.reference.strip_prefix("refs/heads/").unwrap_or(&checkout.reference)
+                };
+                let details = format!(",\"tree\":{},\"currentRef\":{},\"head\":{},\"staged\":{},\"unstaged\":{}",
+                    json(&staged_tree), json(&checkout.reference), json(&checkout.head),
+                    strings(&s.staged), strings(&s.unstaged));
+                (branch.to_owned(), details)
+            } else {
+                let branch = run(repo,&["symbolic-ref","--short","-q","HEAD"]).unwrap_or_else(|_| "Detached HEAD".into());
+                (branch, String::new())
             };
             Ok(answer(JSON, format!(
                 "{{\"root\":{},\"repo\":{},\"branch\":{},\"changedCount\":{},\"stagedCount\":{},\"trackedChanges\":{}{details}}}",
@@ -667,10 +697,39 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
         ("POST", "/api/commit") => {
             let message = std::str::from_utf8(&r.body).map_err(|_| "Invalid commit message.")?;
             if message.trim().is_empty() || message.contains('\0') { return Err("Enter a commit message.".into()); }
-            if tree(repo)? != r.get("tree")? { return Err("The staged changes have changed. Review them before committing.".into()); }
-            with_input(repo,&["commit","--file=-"],&r.body)?;
-            let id = revision(repo, "HEAD").unwrap_or_default();
-            Ok(answer(JSON, format!("{{\"ok\":true,\"id\":{}}}", json(&id))))
+            let reviewed = CommitCheckout {
+                reference: r.get("currentRef")?.to_owned(),
+                head: r.get("head")?.to_owned(),
+            };
+            if tree(repo)? != r.get("tree")? {
+                return Err("The staged changes have changed. Review them before committing.".into());
+            }
+            if commit_checkout(repo)? != reviewed {
+                return Err("The branch or HEAD changed. Refresh and review the staged changes before committing.".into());
+            }
+            let output = with_input(repo, &["commit", "--file=-"], &r.body)?;
+            // A hook or another process can move HEAD after Git creates the commit.
+            // Only report a destination when its tip is consistent with this commit.
+            let reference = if reviewed.reference.is_empty() { "HEAD" } else { &reviewed.reference };
+            let id = run(repo, &["rev-parse", "--verify", reference]).unwrap_or_default();
+            let id = id.trim();
+            let expected_parent = (!reviewed.head.is_empty()).then_some(reviewed.head.as_str());
+            let destination_matches = if reviewed.reference.is_empty() {
+                commit_checkout(repo).is_ok_and(|checkout| checkout.reference.is_empty() && checkout.head == id)
+            } else { true };
+            let summary_contains_id = full_oid(id) && output.lines()
+                .filter(|line| line.starts_with('['))
+                .flat_map(|line| line.match_indices("] ").map(move |(end, _)| &line[..end]))
+                .filter_map(|header| header.split_whitespace().last())
+                .any(|abbr| abbr.len() >= 4 && id.starts_with(abbr));
+            let (id, current_ref) = if destination_matches && summary_contains_id
+                && commit_parents(repo, id).is_ok_and(|parents| parents.iter().map(String::as_str).eq(expected_parent))
+            {
+                (json(id), json(&reviewed.reference))
+            } else {
+                (json(""), "null".into())
+            };
+            Ok(answer(JSON, format!("{{\"ok\":true,\"id\":{id},\"currentRef\":{current_ref}}}")))
         }
         _ => Ok(not_found()),
     }

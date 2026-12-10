@@ -1,10 +1,26 @@
 # Branchwork
 
-A lightweight Git workspace and commit tool. The desktop app runs in a native Tauri window and uses your installed Git. A browser build is also available.
+Branchwork is a desktop Git client for reviewing changes, staging the pieces you want, and working across repositories and branches.
 
 ## Desktop app
 
-Install Git, stable Rust, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. From the checkout, build the desktop app:
+Get the installer for your computer from [GitHub Releases](https://github.com/qduc/branchwork/releases). Install [Git 2.38 or later](https://git-scm.com/downloads) if it isn't already available.
+
+| Platform | Installer |
+| --- | --- |
+| Windows x64 | `.exe` |
+| macOS on Apple silicon or Intel | `.dmg` |
+| Ubuntu 24.04 x64 | `.deb` |
+
+Open Branchwork and choose **Open repository** for a folder you already have, **Clone a repository** if you have a Git URL, or **Try a sample** to practice in a disposable checkout. Open **Local changes** to stage files or individual changes and make a commit. Use the current branch's sync controls when you're ready to update or push.
+
+Branchwork uses your existing Git credentials. For a private HTTPS repository, set up your Git credential helper and complete any required sign-in. For SSH, use a key that your SSH agent can access and verify the host with your Git provider. Git identity and hooks from the repository also apply to commits made in Branchwork.
+
+Use **⌘O** on macOS or **Ctrl+O** on Windows and Linux to open repositories. Use **⌘K** or **Ctrl+K** to search your saved checkouts. Branchwork remembers the window size, pane widths, and last view for each checkout.
+
+### Build from source
+
+Install stable Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. From the checkout, build the desktop app:
 
     cargo build --manifest-path src-tauri/Cargo.toml --features custom-protocol
 
@@ -12,10 +28,6 @@ Run `src-tauri/target/debug/branchwork` (`branchwork.exe` on Windows). For an in
 
     cargo install tauri-cli --version "^2" --locked
     cargo tauri build
-
-Use **Open Repository** with **⌘O** on macOS or **Ctrl+O** on Windows and Linux. Use **⌘K** or **Ctrl+K** to search your saved checkouts. Branchwork remembers the window size, pane widths, and the last view for each checkout. To try a disposable repo, run `python3 demo.py atlas` and pick the resulting `atlas` folder.
-
-Use **Browse** to fill the checkout or discovery folder on the Workspace. For a clone or linked worktree, choose the parent folder and enter the new folder’s name. The app creates the checkout when you submit the form.
 
 ### Desktop validation
 
@@ -31,6 +43,8 @@ On macOS and Windows, use two disposable checkouts created with `demo.py` for th
 3. Open the new commit's diff and use **⌘K** or **Ctrl+K** to switch to the other checkout and back. Verify the same diff reopens. Open the switcher again and press **Esc** to verify focus returns to the diff.
 4. Check right-click and **Shift+F10** menus, arrow-key navigation, and the system copy shortcut. Switch the OS between light and dark mode and verify the app and its focus indicators in each mode.
 5. Resize the window and its panes, quit, and relaunch. Verify Branchwork restores the checkout, window size, pane widths, and diff.
+
+The [Desktop installers workflow](.github/workflows/installers.yml) builds versioned candidates as GitHub Actions artifacts. Before publishing, validate the exact packages on clean machines for the platforms listed in the release. Confirm they install and launch without requiring users to bypass OS trust prompts. Verify the sample, repository opening, staging, committing, and syncing. Check a private clone and push if the release advertises private repository support. Publish the validated artifacts and release notes together.
 
 ## Browser sample
 

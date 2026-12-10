@@ -34,6 +34,61 @@
   };
   const pending = new Map();
   let progressRequest = 0;
+  let syncRequest = 0;
+  let syncRef = '';
+  let syncSnapshot = '';
+  const sync = document.createElement('section');
+  sync.className = 'current-branch-sync';
+  sync.setAttribute('aria-label', 'Current branch sync');
+  sync.hidden = true;
+  $('networkSettings').before(sync);
+
+  function syncButton(label, action, operation = false) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'action';
+    button.textContent = label;
+    button.onclick = action;
+    if (operation) {
+      button.dataset.syncOperation = '';
+      button.disabled = pending.has(checkoutId) || indicator.dataset.state === 'active';
+    }
+    return button;
+  }
+
+  window.refreshCurrentBranchSync = async ref => {
+    const token = ++syncRequest;
+    const repo = checkoutId;
+    if (ref !== syncRef) {
+      syncRef = ref;
+      syncSnapshot = '';
+      sync.hidden = true;
+    }
+    if (!ref?.startsWith('refs/heads/')) return;
+    const label = ref.slice('refs/heads/'.length);
+    const network = await req('network',{ref}).catch(() => null);
+    if (token !== syncRequest || repo !== checkoutId) return;
+    if (!network?.head || network.head.slice(0, network.head.lastIndexOf('@')) !== ref) {
+      sync.hidden = true;
+      return;
+    }
+    const snapshot = network.ticket || network.head;
+    sync.hidden = false;
+    if (snapshot === syncSnapshot) return;
+    syncSnapshot = snapshot;
+    const heading = document.createElement('div');
+    heading.className = 'eyebrow';
+    heading.textContent = 'Current branch sync';
+    sync.replaceChildren(heading);
+    if (network.current) {
+      const target = {ref,label,network};
+      for (const [op, text] of [['fetch','Fetch…'],['update','Update…'],['pull-rebase','Pull with rebase…'],['push','Push…']]) {
+        if (network[op]) sync.append(syncButton(text, () => review(target, op), true));
+      }
+    } else {
+      sync.append(syncButton('Set upstream…', () => window.openNetworkSettings()));
+    }
+  };
 
   function showProgress(progress) {
     const state = progress?.state || '';
@@ -45,6 +100,9 @@
     indicator.dataset.state = state;
     indicator.title = message;
     if (indicator.textContent !== message) indicator.textContent = message;
+    sync.querySelectorAll('[data-sync-operation]').forEach(button => {
+      button.disabled = state === 'active';
+    });
   }
 
   async function pollProgress() {

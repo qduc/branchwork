@@ -2,7 +2,7 @@ use super::{actions, checked, cmd, json, revision, rewrite, run, strings, with_i
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
@@ -81,10 +81,9 @@ impl<'a> ActiveOperation<'a> {
 
     fn run(self, success: &str, failure: &str, work: impl FnOnce(&Self) -> Result<()>) -> Result<()> {
         let result = work(&self);
-        if result.is_ok() {
-            self.finish(Completion::Succeeded, success);
-        } else {
-            self.finish(Completion::Failed, failure);
+        match &result {
+            Ok(()) => self.finish(Completion::Succeeded, success),
+            Err(error) => self.finish(Completion::Failed, transfer_failure(error, failure)),
         }
         result
     }
@@ -232,12 +231,50 @@ fn report_transfer(operation: &ActiveOperation<'_>, line: &[u8]) {
     }
 }
 
-fn transport_command(repo: &Path) -> Command {
-    let mut command = cmd(repo);
+pub(super) fn noninteractive_transport(command: &mut Command) {
     command.env("GIT_TERMINAL_PROMPT","0").env("GCM_INTERACTIVE","never")
         .env("GIT_ASKPASS","false").env("SSH_ASKPASS","false")
-        .env("GIT_SSH_COMMAND","ssh -o BatchMode=yes").stdin(Stdio::null());
+        .env("SSH_ASKPASS_REQUIRE","force").stdin(Stdio::null());
+}
+
+fn transport_command(repo: &Path) -> Command {
+    let mut command = cmd(repo);
+    noninteractive_transport(&mut command);
+    command.env("GIT_SSH_COMMAND","ssh -o BatchMode=yes");
     command
+}
+
+const HTTPS_CREDENTIALS: &str = "Git could not authenticate over HTTPS. Sign in through your Git credential helper in a terminal, then retry in Branchwork.";
+const SSH_CREDENTIALS: &str = "Git could not authenticate over SSH. Load the correct key into your SSH agent or configure it for this host, verify access from a terminal, then retry in Branchwork.";
+const SSH_HOST_KEY: &str = "Git could not verify the SSH host key. Verify the host fingerprint and update your known hosts in a terminal, then retry in Branchwork.";
+const PUSH_BEHIND: &str = "The upstream has commits that are missing locally. Fetch and update the branch, or review Pull with rebase if the branches diverged, then retry Push.";
+
+fn transfer_failure<'a>(error: &str, fallback: &'a str) -> &'a str {
+    [HTTPS_CREDENTIALS, SSH_CREDENTIALS, SSH_HOST_KEY, PUSH_BEHIND].into_iter()
+        .find(|message| *message == error).unwrap_or(fallback)
+}
+
+pub(super) fn checked_transport(output: Output) -> Result<String> {
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+        if stderr.contains("permission denied (publickey") || stderr.contains("permission denied (keyboard-interactive") {
+            return Err(SSH_CREDENTIALS.into());
+        }
+        if stderr.contains("host key verification failed") {
+            return Err(SSH_HOST_KEY.into());
+        }
+        if stderr.contains("could not read username for 'http") || stderr.contains("could not read password for 'http") ||
+            stderr.contains("authentication failed for 'http") || stderr.contains("requested url returned error: 401") {
+            return Err(HTTPS_CREDENTIALS.into());
+        }
+        if String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+            line.starts_with("!\t") && (line.ends_with("\t[rejected] (fetch first)") ||
+                line.ends_with("\t[rejected] (non-fast-forward)"))
+        }) {
+            return Err(PUSH_BEHIND.into());
+        }
+    }
+    checked(output)
 }
 
 fn transport(operation: &ActiveOperation<'_>, args: &[&str]) -> Result<String> {
@@ -271,7 +308,7 @@ fn transport(operation: &ActiveOperation<'_>, args: &[&str]) -> Result<String> {
         let stderr = reader.join().map_err(|_| "Git progress reader stopped.")?;
         let mut output = output.map_err(|e| e.to_string())?;
         output.stderr = stderr.map_err(|e| e.to_string())?;
-        checked(output)
+        checked_transport(output)
     })
 }
 
@@ -495,7 +532,7 @@ fn advertised_heads(repo: &Path, remote: &str) -> Result<HashSet<String>> {
         "sha256" => 64,
         _ => return Err("Unsupported Git object format.".into()),
     };
-    let output = checked(transport_command(repo).args(["ls-remote", "--heads", "--", remote])
+    let output = checked_transport(transport_command(repo).args(["ls-remote", "--heads", "--", remote])
         .output().map_err(|e| e.to_string())?).map_err(|error| {
             if error.is_empty() { "Git could not list the remote branches.".into() } else { error }
         })?;
@@ -671,7 +708,7 @@ fn deletion_target(repo: &Path, s: &Selection) -> Result<DeletionTarget> {
     if destination.strip_suffix('\n') != Some(s.push_url.as_str()) {
         return Err("The push destination is rewritten more than once. Review the remote configuration.".into());
     }
-    let output = checked(transport_command(repo).args(["-c", &url, "ls-remote", "--symref",
+    let output = checked_transport(transport_command(repo).args(["-c", &url, "ls-remote", "--symref",
         "--", &alias, "HEAD", &s.source]).output().map_err(|error| error.to_string())?)?;
     let mut tip = None;
     for line in output.lines() {
@@ -840,7 +877,7 @@ fn update_from_upstream(repo: &Path, s: &Selection, action: UpstreamAction) -> R
         }
         Ok(UpdateOutcome::Diverged) => {
             let message = if s.current {
-                "The branches have diverged. Use Pull with rebase in Remote actions to replay local commits."
+                "The branches have diverged. Use Pull with rebase to review replaying local commits onto the upstream."
             } else {
                 "The branches have diverged. Use Switch and pull with rebase in Remote actions to replay local commits."
             };
@@ -857,7 +894,7 @@ fn update_from_upstream(repo: &Path, s: &Selection, action: UpstreamAction) -> R
             (false, false, reason)
         }
         Err(error) => {
-            active.finish(Completion::Failed, failure);
+            active.finish(Completion::Failed, transfer_failure(&error, failure));
             return Err(error);
         }
     };

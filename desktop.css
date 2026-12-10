@@ -153,6 +153,15 @@
   .desktop .toast { background: var(--panel); color: var(--text); border-color: var(--purple); }
 }
 
+.current-branch-sync {
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0;
+}
+.current-branch-sync:not([hidden]) { display: flex; }
+.current-branch-sync .eyebrow { flex-basis: 100%; }
+.current-branch-sync .action { padding: 3px 6px; font-size: 11px; }
+
 .desktop .network-progress {
   max-width: 32%;
   font-size: 11px;

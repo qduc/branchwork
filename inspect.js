@@ -40,13 +40,20 @@
       reads.cancel();
       box.removeEventListener('close',reads.cancel);
       box.removeEventListener('cancel',returnToComparison);
+      box.removeEventListener('keydown',handleDetailsEscape);
       details.remove();
       results.hidden=false;
       body.scrollTop=scroll;
       opener.focus({preventScroll:true});
     }
+    function handleDetailsEscape(event) {
+      if (event.key==='Escape'&&!event.defaultPrevented&&!event.isComposing) {
+        returnToComparison(event);
+      }
+    }
     back.onclick=returnToComparison;
     box.addEventListener('cancel',returnToComparison);
+    box.addEventListener('keydown',handleDetailsEscape);
     details.querySelector('[data-log]').onclick=()=>{
       box.close();
       window.openHistoryContext({id:row.id}).catch(fail);

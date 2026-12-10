@@ -1,0 +1,85 @@
+name: Desktop installers
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            bundle: deb
+            file: deb/*.deb
+          - platform: macos-universal
+            runner: macos-15
+            target: universal-apple-darwin
+            bundle: dmg
+            file: dmg/*.dmg
+          - platform: windows-x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            bundle: nsis
+            file: nsis/*.exe
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Select stable Rust
+        run: rustup default stable
+
+      - name: Install Rust targets for universal macOS
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev webkit2gtk-driver xvfb xdotool dbus-x11
+
+      - name: Read Branchwork version
+        id: app
+        shell: bash
+        run: node -p "'version=' + require('./src-tauri/tauri.conf.json').version" >> "$GITHUB_OUTPUT"
+
+      - name: Build installer
+        env:
+          # Ad hoc signing supports running the universal app without a Developer ID certificate.
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
+        run: npm exec --yes --package @tauri-apps/cli@2.13.0 -- tauri build --ci --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} -- --locked
+
+      - name: Exercise the packaged Linux app
+        if: runner.os == 'Linux'
+        run: |
+          package_root=$(mktemp -d)
+          dpkg-deb --extract src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.file }} "$package_root"
+          dbus-run-session -- python3 tests/native_linux_smoke.py --binary "$package_root/usr/bin/branchwork"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Branchwork-${{ steps.app.outputs.version }}-${{ matrix.platform }}
+          path: src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.file }}
+          if-no-files-found: error

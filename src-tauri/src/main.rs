@@ -203,6 +203,7 @@ async fn choose_directory(
         "checkout" => "Choose Repository Folder",
         "discover" => "Choose Folder to Search",
         "clone-parent" => "Choose Parent Folder for Clone",
+        "sample-parent" => "Choose Parent Folder for Sample",
         "worktree-parent" => "Choose Parent Folder for Worktree",
         _ => return Err(format!("Unknown folder picker purpose: {purpose}")),
     };
