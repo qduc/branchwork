@@ -12,6 +12,24 @@ Open a repository, clone one, or choose **Try a sample** to make your first comm
 
 ![Branchwork’s Local Changes view showing a staged file, the remaining diff, and the commit box](docs/branchwork-local-changes.png)
 
+## A quick tour
+
+**Commit history.** Browse every branch on one graph, with tags and branch labels next to the commits they point at. Select a commit to see its details and changed files.
+
+![Branchwork’s commit history in dark mode, showing the branch graph, the commit list, and the details of the selected commit](docs/screens/history.png)
+
+**Diffs.** Commit diffs and local changes open side by side on a wide window and as one column on a narrow one. Select line numbers to blame a range or follow its history.
+
+![A split diff of src/filters.js with removed lines on the left and added lines on the right](docs/screens/commit-diff.png)
+
+**Conflicts.** When a merge, rebase, or cherry-pick stops, compare the common base, Ours, and Theirs, then keep one side or both for each conflict block.
+
+![The conflict editor showing the common base, Ours, and Theirs above the resolved text](docs/screens/conflict.png)
+
+**Workspace.** Keep all your checkouts in one list and see at a glance which have changed files, unpushed commits, or an interrupted merge.
+
+![The workspace listing two repositories, one with changed files and one with a merge in progress](docs/screens/workspace.png)
+
 ## Using Branchwork
 
 Open **Local changes** to stage a file, hunk, or individual line. Use the current branch's sync controls to fetch, update, or push.
