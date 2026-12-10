@@ -46,7 +46,7 @@ On macOS and Windows, use two disposable checkouts created with `demo.py` for th
 4. Check right-click and **Shift+F10** menus, arrow-key navigation, and the system copy shortcut. Switch the OS between light and dark mode and verify the app and its focus indicators in each mode.
 5. Resize the window and its panes, quit, and relaunch. Verify Branchwork restores the checkout, window size, pane widths, and diff.
 
-The [Desktop installers workflow](.github/workflows/installers.yml) builds installers as GitHub Actions artifacts. To publish a version, update the app version in `src-tauri/tauri.conf.json` and push a matching tag such as `v0.1.1` from that commit. The workflow runs the backend checks on all three platforms and smoke-tests the Linux package. After every job passes, it publishes the installers, release notes, and SHA-256 checksums together.
+The [Desktop installers workflow](.github/workflows/installers.yml) builds installers as GitHub Actions artifacts. To publish a version, push a tag such as `v0.1.1` from the commit you want to release. The workflow takes the app version from the tag, runs the backend checks on all three platforms, and smoke-tests the Linux package. After every job passes, it publishes the installers, release notes, and SHA-256 checksums together.
 
 ## Browser sample
 

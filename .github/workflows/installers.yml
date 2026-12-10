@@ -61,14 +61,24 @@ jobs:
             libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
             librsvg2-dev libxdo-dev webkit2gtk-driver xvfb xdotool dbus-x11
 
-      - name: Read Branchwork version
+      - name: Set Branchwork version
         id: app
         shell: bash
         run: |
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          if [[ "$GITHUB_REF_TYPE" == tag && ( ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ) ]]; then
-            echo "Release tag must match the Branchwork version v$version." >&2
-            exit 1
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Expected a release tag like v0.1.0." >&2
+              exit 1
+            fi
+            version="${GITHUB_REF_NAME#v}"
+            node -e '
+              const fs = require("node:fs");
+              const path = "./src-tauri/tauri.conf.json";
+              const config = JSON.parse(fs.readFileSync(path, "utf8"));
+              config.version = process.argv[1];
+              fs.writeFileSync(path, JSON.stringify(config, null, 2) + "\n");
+            ' "$version"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
