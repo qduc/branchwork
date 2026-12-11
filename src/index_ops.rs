@@ -1,5 +1,279 @@
 use super::*;
 
+pub(super) fn discard_unstaged(repo: &Path, request: &Request) -> Result<Response> {
+    actions::require_idle(repo)?;
+    let single = request.query.get("file").map(String::as_str);
+    let mode = request.query.get("mode").map(String::as_str);
+    let review_only = if single.is_some() {
+        let is_get = request.method == "GET";
+        if !is_get && !request.body.is_empty() {
+            return Err("The file or checkout changed. Refresh and review the changes again.".into());
+        }
+        is_get
+    } else {
+        if request.method != "POST" {
+            return Err("Missing file parameter.".into());
+        }
+        match mode {
+            Some("review") => true,
+            Some("apply") => false,
+            _ => return Err("Unknown discard mode.".into()),
+        }
+    };
+    let checkout = commit_checkout(repo)?;
+    let index = tree(repo)?;
+    if request.get("tree")? != index || request.get("head")? != checkout.head || request.get("currentRef")? != checkout.reference {
+        return Err("The index or checkout changed. Refresh and review the changes again.".into());
+    }
+    let state = match single {
+        Some(file) => status_for(repo, Some(safe_file(file)?))?,
+        None => status(repo)?,
+    };
+    let files = match single {
+        Some(file) => vec![safe_file(file)?],
+        None => selected_files(&request.body, &state.unstaged)?,
+    };
+    let untracked: std::collections::HashSet<_> = state.new.iter().map(String::as_str).collect();
+    let staged_set: std::collections::HashSet<_> = state.staged.iter().map(String::as_str).collect();
+    let unstaged_codes: std::collections::HashMap<_, _> = state.unstaged.iter().map(String::as_str)
+        .zip(state.unstaged_codes.chars()).collect();
+
+    let mut pathspecs = Vec::with_capacity(files.len() * 2);
+    for &file in &files {
+        if !unstaged_codes.contains_key(file) || untracked.contains(file) {
+            return Err(if single.is_some() {
+                "Select a tracked file with unstaged changes."
+            } else {
+                "Select tracked files with unstaged changes."
+            }.into());
+        }
+        // Restore must never remove an untracked file, directory, or symlink
+        // obstructing an ancestor of a reviewed path.
+        let path = Path::new(file);
+        for ancestor in path.ancestors().skip(1).take_while(|path| !path.as_os_str().is_empty()) {
+            match fs::symlink_metadata(repo.join(ancestor)) {
+                Ok(meta) if meta.is_dir() => (),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                _ => return Err("Move the item blocking this file’s parent folder before restoring it.".into()),
+            }
+        }
+        match fs::symlink_metadata(repo.join(file)) {
+            Ok(meta) if meta.is_file() || meta.is_symlink() => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            _ => return Err("Move the item blocking this file before restoring it.".into()),
+        }
+        pathspecs.extend(exact_file_pathspecs(file));
+    }
+
+    let mut entries = vec!["ls-files", "--stage", "-z", "--"];
+    use_file_pathspecs(&mut entries, &pathspecs);
+    let stage_output = run(repo, &entries)?;
+    let mut tracked_entries = 0usize;
+    for entry in stage_output.split_terminator('\0') {
+        if !entry.starts_with("100644 ") && !entry.starts_with("100755 ") && !entry.starts_with("120000 ") {
+            return Err("Discard supports tracked files and symbolic links.".into());
+        }
+        tracked_entries += 1;
+    }
+    if tracked_entries != files.len() {
+        return Err("Discard supports tracked files and symbolic links.".into());
+    }
+
+    let mut diff = diff_args();
+    if let Some(snapshot) = request.query.get("snapshot") {
+        if single.is_some() {
+            let mut displayed = diff.clone();
+            displayed.push("--");
+            use_file_pathspecs(&mut displayed, &pathspecs);
+            if snapshot != &patch_pages::diff_token(repo, &displayed)? {
+                return Err("The displayed patch changed. Refresh and review the changes again.".into());
+            }
+        }
+    }
+    diff.extend(["--full-index", "--"]);
+    use_file_pathspecs(&mut diff, &pathspecs);
+    let patch = patch_pages::diff_token(repo, &diff)?;
+    if patch.ends_with(":0") || index != tree(repo)? || checkout != commit_checkout(repo)? {
+        return Err("The file or checkout changed. Refresh and review the changes again.".into());
+    }
+    let mut token_parts: Vec<&str> = files.clone();
+    token_parts.extend([checkout.reference.as_str(), checkout.head.as_str(), index.as_str(), patch.as_str()]);
+    let token = patch_pages::token(token_parts.join("\0").as_bytes());
+    if review_only {
+        let any_staged = files.iter().any(|file| staged_set.contains(file));
+        let head_short: String = checkout.head.chars().take(8).collect();
+        let reviewed = files.iter().map(|&file| {
+            let restore_from = if staged_set.contains(file) { "staged" } else { "head" };
+            let status_code = unstaged_codes.get(file).copied().unwrap_or('M').to_string();
+            format!(
+                "{{\"path\":{},\"restoreFrom\":{},\"status\":{}}}",
+                json(file), json(restore_from), json(&status_code)
+            )
+        }).collect::<Vec<_>>().join(",");
+        return Ok(answer(JSON, format!(
+            "{{\"token\":{},\"staged\":{any_staged},\"head\":{},\"files\":[{reviewed}]}}",
+            json(&token), json(&head_short)
+        )));
+    }
+    if request.get("token")? != token {
+        return Err("The file or checkout changed. Refresh and review the changes again.".into());
+    }
+    if single.is_some() {
+        let mut restore = vec!["restore", "--worktree", "--"];
+        use_file_pathspecs(&mut restore, &pathspecs);
+        run(repo, &restore)?;
+    } else {
+        with_input(
+            repo,
+            &["restore", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"],
+            files.join("\0").as_bytes(),
+        )?;
+    }
+    Ok(answer(JSON, "{\"ok\":true}".into()))
+}
+
+pub(super) fn discard_hunk(repo: &Path, request: &Request) -> Result<Response> {
+    actions::require_idle(repo)?;
+    let review_only = request.method == "GET";
+    if !review_only && !request.body.is_empty() {
+        return Err("The file or checkout changed. Refresh and review the changes again.".into());
+    }
+    let file = safe_file(request.get("file")?)?;
+    let hunk: usize = request.get("hunk")?.parse().map_err(|_| "Invalid hunk number.")?;
+    let checkout = commit_checkout(repo)?;
+    let index = tree(repo)?;
+    if request.get("tree")? != index || request.get("head")? != checkout.head || request.get("currentRef")? != checkout.reference {
+        return Err("The index or checkout changed. Refresh and review the changes again.".into());
+    }
+    let state = status_for(repo, Some(file))?;
+    if !state.unstaged.iter().any(|path| path == file) || state.new.iter().any(|path| path == file) {
+        return Err("Select a tracked file with unstaged changes.".into());
+    }
+    let (full, patch_index) = reviewed_patch(repo, request, file, "unstaged", Some(hunk))?;
+    if full.lines().filter(|line| line.starts_with("diff --git ")).count() != 1 {
+        return Err("This action requires a single file patch.".into());
+    }
+    let header = full.split_once("\n@@ ").map(|(h, _)| h).unwrap_or(&full);
+    if header.lines().any(|line| {
+        line.starts_with("Binary files ")
+            || line.starts_with("old mode ")
+            || line.starts_with("new mode ")
+            || line.starts_with("--- /dev/null")
+            || line.starts_with("+++ /dev/null")
+    }) {
+        return Err("Discard hunk supports modified tracked text files. Discard the whole file instead.".into());
+    }
+    let patch = one_hunk(&full, patch_index)?;
+    let hunk_header = patch.lines().find(|line| line.starts_with("@@ ")).unwrap_or("");
+    if index != tree(repo)? || checkout != commit_checkout(repo)? {
+        return Err("The file or checkout changed. Refresh and review the changes again.".into());
+    }
+    let hunk_str = hunk.to_string();
+    let token = patch_pages::token([
+        file, &hunk_str, &checkout.reference, &checkout.head, &index, &patch,
+    ].join("\0").as_bytes());
+    if review_only {
+        let staged = state.staged.iter().any(|path| path == file);
+        let head_short: String = checkout.head.chars().take(8).collect();
+        return Ok(answer(JSON, format!(
+            "{{\"token\":{},\"staged\":{staged},\"head\":{},\"header\":{}}}",
+            json(&token), json(&head_short), json(hunk_header)
+        )));
+    }
+    if request.get("token")? != token {
+        return Err("The file or checkout changed. Refresh and review the changes again.".into());
+    }
+    with_input(repo, &["apply", "--reverse", "--whitespace=nowarn", "-"], patch.as_bytes())?;
+    Ok(answer(JSON, "{\"ok\":true}".into()))
+}
+
+pub(super) fn delete_untracked(repo: &Path, request: &Request) -> Result<Response> {
+    actions::require_idle(repo)?;
+    let single = request.query.get("file").map(String::as_str);
+    let mode = request.query.get("mode").map(String::as_str);
+    let review_only = if single.is_some() {
+        let is_get = request.method == "GET";
+        if !is_get && !request.body.is_empty() {
+            return Err("The file or checkout changed. Refresh and review the changes again.".into());
+        }
+        is_get
+    } else {
+        if request.method != "POST" {
+            return Err("Missing file parameter.".into());
+        }
+        match mode {
+            Some("review") => true,
+            Some("apply") => false,
+            _ => return Err("Unknown delete mode.".into()),
+        }
+    };
+    let checkout = commit_checkout(repo)?;
+    let index = tree(repo)?;
+    if request.get("tree")? != index || request.get("head")? != checkout.head || request.get("currentRef")? != checkout.reference {
+        return Err("The index or checkout changed. Refresh and review the changes again.".into());
+    }
+    let state = match single {
+        Some(file) => status_for(repo, Some(safe_file(file)?))?,
+        None => status(repo)?,
+    };
+    let files = match single {
+        Some(file) => vec![safe_file(file)?],
+        None => selected_files(&request.body, &state.new)?,
+    };
+    let untracked: std::collections::HashSet<_> = state.new.iter().map(String::as_str).collect();
+    let repo_root = repo.canonicalize().map_err(|e| e.to_string())?;
+    let mut fingerprints = Vec::with_capacity(files.len());
+    let mut details = Vec::with_capacity(files.len());
+    for &file in &files {
+        if !untracked.contains(file) {
+            return Err(if single.is_some() {
+                "Select an untracked file to delete."
+            } else {
+                "Select untracked files to delete."
+            }.into());
+        }
+        let target = repo.join(file);
+        let meta = fs::symlink_metadata(&target)
+            .map_err(|_| "The untracked file no longer exists. Refresh and review again.")?;
+        let is_symlink = meta.file_type().is_symlink();
+        if !meta.is_file() && !is_symlink {
+            return Err("Delete supports untracked files and symbolic links.".into());
+        }
+        let parent = target.parent().ok_or("Invalid file path.")?.canonicalize().map_err(|e| e.to_string())?;
+        if !parent.starts_with(&repo_root) {
+            return Err("File is outside the repository.".into());
+        }
+        let content_token = if is_symlink {
+            let link = fs::read_link(&target).map_err(|e| e.to_string())?;
+            patch_pages::token(link.to_string_lossy().as_bytes())
+        } else {
+            let bytes = fs::read(&target).map_err(|e| e.to_string())?;
+            patch_pages::token(&bytes)
+        };
+        fingerprints.push(format!("{file}\t{is_symlink}\t{content_token}"));
+        details.push((file, meta.len(), is_symlink));
+    }
+    if index != tree(repo)? || checkout != commit_checkout(repo)? {
+        return Err("The file or checkout changed. Refresh and review the changes again.".into());
+    }
+    let mut token_parts: Vec<&str> = fingerprints.iter().map(String::as_str).collect();
+    token_parts.extend([checkout.reference.as_str(), checkout.head.as_str(), index.as_str()]);
+    let token = patch_pages::token(token_parts.join("\0").as_bytes());
+    if review_only {
+        let items = details.iter().map(|(file, bytes, symlink)| {
+            format!("{{\"path\":{},\"bytes\":{bytes},\"symlink\":{symlink}}}", json(file))
+        }).collect::<Vec<_>>().join(",");
+        return Ok(answer(JSON, format!("{{\"token\":{},\"files\":[{items}]}}", json(&token))));
+    }
+    if request.get("token")? != token {
+        return Err("The untracked file changed after review. Refresh and review again.".into());
+    }
+    for &file in &files {
+        fs::remove_file(repo.join(file)).map_err(|e| format!("Could not delete {file}: {e}"))?;
+    }
+    Ok(answer(JSON, "{\"ok\":true}".into()))
+}
+
 // For binary changes the text preview contains a blob ID instead of patch data.
 // Git reads the file through its normal conversion filters when writing the blob.
 fn stage_binary(repo: &Path, file: &str, preview: &str) -> Result<()> {
@@ -96,11 +370,16 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
 }
 
 pub(super) fn selected_files<'a>(body: &'a [u8], available: &[String]) -> Result<Vec<&'a str>> {
-    let selection = std::str::from_utf8(body).map_err(|_| "Choose UTF-8 file paths.")?;
-    let files = selection.split('\0').map(safe_file).collect::<Result<Vec<_>>>()?;
-    if files.is_empty() || files.len() > 200 {
+    let files = matching_files(body, available)?;
+    if files.len() > 200 {
         return Err("Choose between 1 and 200 files.".into());
     }
+    Ok(files)
+}
+
+fn matching_files<'a>(body: &'a [u8], available: &[String]) -> Result<Vec<&'a str>> {
+    let selection = std::str::from_utf8(body).map_err(|_| "Choose UTF-8 file paths.")?;
+    let files = selection.split('\0').map(safe_file).collect::<Result<Vec<_>>>()?;
     let available: std::collections::HashSet<_> = available.iter().map(String::as_str).collect();
     let mut unique = std::collections::HashSet::new();
     for file in &files {
@@ -114,25 +393,37 @@ pub(super) fn selected_files<'a>(body: &'a [u8], available: &[String]) -> Result
 fn batch(repo: &Path, request: &Request, stage: bool) -> Result<Response> {
     let changed = status(repo)?;
     let available = if stage { changed.unstaged } else { changed.staged };
-    let files = selected_files(&request.body, &available)?;
+    let files = matching_files(&request.body, &available)?;
+    let checkout = commit_checkout(repo)?;
+    if let Some(head) = request.query.get("head") {
+        if head != &checkout.head || request.get("currentRef")? != checkout.reference {
+            return Err("The branch or HEAD changed. Refresh and review the files again.".into());
+        }
+    }
     if stage {
         if files.iter().any(|file| fs::symlink_metadata(repo.join(file)).is_ok_and(|metadata| metadata.is_dir())) {
             return Err("Stage directories or submodules individually.".into());
         }
-        let mut args = vec!["add", "-A", "--"];
-        args.extend_from_slice(&files);
-        run(repo, &args)?;
+        with_input(repo, &["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], &request.body)?;
     } else {
-        let head = cmd(repo).args(["rev-parse", "--quiet", "--verify", "HEAD"])
-            .output().map_err(|error| error.to_string())?;
-        let source = if head.status.code() == Some(1) {
+        // A directory-to-file replacement has to be unstaged as a unit. A
+        // literal restore pathspec for its parent can also match its children.
+        let staged: std::collections::HashSet<_> = available.iter().map(String::as_str).collect();
+        let selected: std::collections::HashSet<_> = files.into_iter().collect();
+        for path in &available {
+            for (separator, _) in path.match_indices('/') {
+                let ancestor = &path[..separator];
+                if staged.contains(ancestor) && selected.contains(ancestor) != selected.contains(path.as_str()) {
+                    return Err("Unstage the file and directory replacement together.".into());
+                }
+            }
+        }
+        let source = if checkout.head.is_empty() {
             with_input(repo, &["mktree"], b"")?.trim().to_owned()
         } else {
-            checked(head)?.trim().to_owned()
+            checkout.head
         };
-        let mut args = vec!["restore", "--staged", "--source", source.as_str(), "--"];
-        args.extend_from_slice(&files);
-        run(repo, &args)?;
+        with_input(repo, &["restore", "--staged", "--source", &source, "--pathspec-from-file=-", "--pathspec-file-nul"], &request.body)?;
     }
     Ok(answer(JSON, "{\"ok\":true}".into()))
 }

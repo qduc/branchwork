@@ -1,0 +1,3206 @@
+{
+  "schemaVersion": 1,
+  "gitVersion": "2.56.0",
+  "kind": "root",
+  "name": "git",
+  "source": "https://git-scm.com/docs/git/2.56.0",
+  "children": [
+    {
+      "kind": "group",
+      "name": "Top-level options",
+      "children": [
+        {"kind": "action", "name": "Show the path to core Git programs", "syntax": "git --exec-path"},
+        {"kind": "action", "name": "Show the HTML documentation path", "syntax": "git --html-path"},
+        {"kind": "action", "name": "Show the manual page path", "syntax": "git --man-path"},
+        {"kind": "action", "name": "Show the Info documentation path", "syntax": "git --info-path"},
+        {"kind": "action", "name": "List a command group", "syntax": "git --list-cmds=<group>"},
+        {"kind": "alias", "name": "--help", "aliasFor": "git help"},
+        {"kind": "alias", "name": "--version", "aliasFor": "git version"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "add",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-add",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Update the index",
+          "children": [
+            {"kind": "action", "name": "Stage selected paths", "syntax": "git add -- <pathspec>..."},
+            {"kind": "action", "name": "Stage additions, modifications, and removals", "syntax": "git add --all"},
+            {"kind": "action", "name": "Stage changes to tracked paths", "syntax": "git add --update"},
+            {"kind": "action", "name": "Stage present files while ignoring removals", "syntax": "git add --ignore-removal -- <pathspec>..."},
+            {"kind": "action", "name": "Record intent to add", "syntax": "git add --intent-to-add -- <pathspec>..."},
+            {"kind": "action", "name": "Reapply clean filters to tracked files", "syntax": "git add --renormalize ."},
+            {"kind": "action", "name": "Stage a conflict resolution", "syntax": "git add --resolved -- <pathspec>..."},
+            {"kind": "action", "name": "Set the staged executable bit", "syntax": "git add --chmod=+x -- <pathspec>..."},
+            {"kind": "action", "name": "Clear the staged executable bit", "syntax": "git add --chmod=-x -- <pathspec>..."}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Select changes interactively",
+          "children": [
+            {"kind": "action", "name": "Open the interactive staging menu", "syntax": "git add --interactive"},
+            {"kind": "action", "name": "Stage selected hunks", "syntax": "git add --patch -- <pathspec>..."},
+            {"kind": "action", "name": "Edit a patch and stage its result", "syntax": "git add --edit -- <pathspec>..."},
+            {
+              "kind": "group",
+              "name": "Interactive staging menu",
+              "children": [
+                {"kind": "action", "name": "Show staged and unstaged changes", "input": {"channel": "interactive prompt", "text": "status"}, "syntax": "git add --interactive"},
+                {"kind": "action", "name": "Stage selected paths", "input": {"channel": "interactive prompt", "text": "update"}, "syntax": "git add --interactive"},
+                {"kind": "action", "name": "Unstage selected paths", "input": {"channel": "interactive prompt", "text": "revert"}, "syntax": "git add --interactive"},
+                {"kind": "action", "name": "Stage selected untracked paths", "input": {"channel": "interactive prompt", "text": "add untracked"}, "syntax": "git add --interactive"},
+                {"kind": "action", "name": "Stage selected hunks", "input": {"channel": "interactive prompt", "text": "patch"}, "syntax": "git add --interactive"},
+                {"kind": "action", "name": "Review staged differences", "input": {"channel": "interactive prompt", "text": "diff"}, "syntax": "git add --interactive"},
+                {"kind": "action", "name": "Exit the interactive menu", "input": {"channel": "interactive prompt", "text": "quit"}, "syntax": "git add --interactive"},
+                {"kind": "action", "name": "Show menu help", "input": {"channel": "interactive prompt", "text": "help"}, "syntax": "git add --interactive"}
+              ]
+            }
+          ]
+        },
+        {"kind": "action", "name": "Refresh index stat information", "syntax": "git add --refresh -- <pathspec>..."}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "am",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-am",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Start applying a mailbox",
+          "children": [
+            {"kind": "action", "name": "Apply patches", "syntax": "git am <mailbox>"},
+            {"kind": "action", "name": "Review each patch before applying", "syntax": "git am --interactive <mailbox>"},
+            {"kind": "action", "name": "Fall back to three-way application", "syntax": "git am --3way <mailbox>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "In-progress application",
+          "children": [
+            {"kind": "action", "name": "Continue after resolving", "syntax": "git am --continue"},
+            {"kind": "action", "name": "Skip current patch", "syntax": "git am --skip"},
+            {"kind": "action", "name": "Abort and restore the original branch", "syntax": "git am --abort"},
+            {"kind": "action", "name": "End the session and retain current state", "syntax": "git am --quit"},
+            {"kind": "action", "name": "Retry current patch", "syntax": "git am --retry"},
+            {"kind": "action", "name": "Commit the current message with no changes", "syntax": "git am --allow-empty"},
+            {"kind": "action", "name": "Show the raw current message", "syntax": "git am --show-current-patch=raw"},
+            {"kind": "action", "name": "Show the current diff", "syntax": "git am --show-current-patch=diff"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "annotate",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-annotate",
+      "children": [
+        {"kind": "action", "name": "Attribute lines to introducing commits", "syntax": "git annotate -- <path>"},
+        {"kind": "action", "name": "Attribute lines using supplied contents", "syntax": "git annotate --contents <file> -- <path>"},
+        {"kind": "action", "name": "Attribute lines to the last revision where they survived", "syntax": "git annotate --reverse <start>..<end> -- <path>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "apply",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-apply",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Apply patches",
+          "children": [
+            {"kind": "action", "name": "Update the working tree", "syntax": "git apply <patch>"},
+            {"kind": "action", "name": "Update the index and working tree", "syntax": "git apply --index <patch>"},
+            {"kind": "action", "name": "Update the index only", "syntax": "git apply --cached <patch>"},
+            {"kind": "action", "name": "Apply the patch in reverse", "syntax": "git apply --reverse <patch>"},
+            {"kind": "action", "name": "Fall back to a three-way merge", "syntax": "git apply --3way <patch>"},
+            {"kind": "action", "name": "Apply to the working tree and mark new files for later staging", "syntax": "git apply --intent-to-add <patch>"},
+            {"kind": "action", "name": "Apply matching hunks and save rejected hunks separately", "syntax": "git apply --reject <patch>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Inspect patches",
+          "children": [
+            {"kind": "action", "name": "Check whether the patch applies", "syntax": "git apply --check <patch>"},
+            {"kind": "action", "name": "Summarize changed lines", "syntax": "git apply --stat <patch>"},
+            {"kind": "action", "name": "Summarize creates, renames, and mode changes", "syntax": "git apply --summary <patch>"},
+            {"kind": "action", "name": "Build an index of the patch's original files", "syntax": "git apply --build-fake-ancestor=<index> <patch>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "archimport",
+      "category": "other SCM and email",
+      "source": "https://git-scm.com/docs/git-archimport",
+      "children": [
+        {"kind": "action", "name": "Import GNU Arch history through full tree reconstruction", "syntax": "git archimport <archive>/<branch>"},
+        {"kind": "action", "name": "Import GNU Arch history by applying patch sets", "syntax": "git archimport -f <archive>/<branch>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "archive",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-archive",
+      "children": [
+        {"kind": "action", "name": "Create an archive locally", "syntax": "git archive <tree-ish>"},
+        {"kind": "action", "name": "Archive selected paths", "syntax": "git archive <tree-ish> <path>..."},
+        {"kind": "action", "name": "Request an archive from a remote", "syntax": "git archive --remote=<repository> <tree-ish>"},
+        {"kind": "action", "name": "List archive formats", "syntax": "git archive --list"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "backfill",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-backfill",
+      "children": [
+        {"kind": "action", "name": "Download missing objects", "syntax": "git backfill"},
+        {"kind": "action", "name": "Download missing objects in a revision range", "syntax": "git backfill <revision-range>"},
+        {"kind": "action", "name": "Download objects within sparse-checkout scope", "syntax": "git backfill --sparse"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "bisect",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-bisect",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Start a search",
+          "children": [
+            {"kind": "action", "name": "Start and check out candidates", "syntax": "git bisect start <bad> <good>"},
+            {"kind": "action", "name": "Start without checking out candidates", "syntax": "git bisect start --no-checkout <bad> <good>"},
+            {"kind": "action", "name": "Search only the first-parent chain", "syntax": "git bisect start --first-parent <bad> <good>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Classify revisions",
+          "children": [
+            {"kind": "action", "name": "Mark a bad or new revision", "syntax": "git bisect bad <revision>"},
+            {"kind": "action", "name": "Mark a good or old revision", "syntax": "git bisect good <revision>"},
+            {"kind": "action", "name": "Skip an untestable revision or range", "syntax": "git bisect skip <revision-or-range>"}
+          ]
+        },
+        {"kind": "action", "name": "Advance to the next candidate", "syntax": "git bisect next"},
+        {"kind": "action", "name": "End the session and restore a checkout", "syntax": "git bisect reset"},
+        {
+          "kind": "group",
+          "name": "Inspect",
+          "children": [
+            {"kind": "action", "name": "Show classification terms", "syntax": "git bisect terms"},
+            {"kind": "action", "name": "View remaining candidates", "syntax": "git bisect visualize"},
+            {"kind": "action", "name": "Show the session log", "syntax": "git bisect log"},
+            {"kind": "action", "name": "Show bisect help", "syntax": "git bisect help"}
+          ]
+        },
+        {"kind": "action", "name": "Replay a saved session", "syntax": "git bisect replay <logfile>"},
+        {"kind": "action", "name": "Classify automatically using a test command", "syntax": "git bisect run <command>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "blame",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-blame",
+      "children": [
+        {"kind": "action", "name": "Attribute lines to introducing commits", "syntax": "git blame -- <path>"},
+        {"kind": "action", "name": "Attribute lines using supplied contents", "syntax": "git blame --contents <file> -- <path>"},
+        {"kind": "action", "name": "Attribute lines to the last revision where they survived", "syntax": "git blame --reverse <start>..<end> -- <path>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "branch",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-branch",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Inspect",
+          "children": [
+            {"kind": "action", "name": "List local branches", "syntax": "git branch --list"},
+            {"kind": "action", "name": "List remote-tracking branches", "syntax": "git branch --remotes"},
+            {"kind": "action", "name": "List local and remote-tracking branches", "syntax": "git branch --all"},
+            {"kind": "action", "name": "Show the current branch name", "syntax": "git branch --show-current"},
+            {"kind": "action", "name": "Find branches containing a commit", "syntax": "git branch --contains <commit>"},
+            {"kind": "action", "name": "Find branches that exclude a commit", "syntax": "git branch --no-contains <commit>"},
+            {"kind": "action", "name": "Find branches already merged into a commit", "syntax": "git branch --merged <commit>"},
+            {"kind": "action", "name": "Find branches with changes still to merge", "syntax": "git branch --no-merged <commit>"},
+            {"kind": "action", "name": "Find branches pointing to an object", "syntax": "git branch --points-at <object>"},
+            {"kind": "action", "name": "Find branches that forked from a branch", "syntax": "git branch --forked <branch>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Create",
+          "children": [
+            {"kind": "action", "name": "Create a branch at a starting point", "syntax": "git branch <branch> <start-point>"},
+            {"kind": "action", "name": "Track the starting branch directly", "syntax": "git branch --track=direct <branch> <start-point>"},
+            {"kind": "action", "name": "Inherit the starting branch's upstream", "syntax": "git branch --track=inherit <branch> <start-point>"},
+            {"kind": "action", "name": "Create branches in the superproject and its submodules", "syntax": "git branch --recurse-submodules <branch> <start-point>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Change",
+          "children": [
+            {"kind": "action", "name": "Move an existing local branch to a different start point", "syntax": "git branch --force <branch> <start-point>"},
+            {"kind": "action", "name": "Rename a branch", "syntax": "git branch --move <old> <new>"},
+            {"kind": "action", "name": "Copy a branch", "syntax": "git branch --copy <old> <new>"},
+            {"kind": "action", "name": "Set an upstream", "syntax": "git branch --set-upstream-to=<upstream> <branch>"},
+            {"kind": "action", "name": "Remove an upstream", "syntax": "git branch --unset-upstream <branch>"},
+            {"kind": "action", "name": "Edit a branch description", "syntax": "git branch --edit-description <branch>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Delete",
+          "children": [
+            {"kind": "action", "name": "Delete a merged local branch", "syntax": "git branch --delete <branch>"},
+            {"kind": "action", "name": "Delete a local branch without checking whether it was merged", "syntax": "git branch -D <branch>"},
+            {"kind": "action", "name": "Delete a local remote-tracking branch", "syntax": "git branch --delete --remotes <remote>/<branch>"},
+            {"kind": "action", "name": "Delete local branches merged into matching branches", "syntax": "git branch --delete-merged <pattern>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "bugreport",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-bugreport",
+      "children": [
+        {"kind": "action", "name": "Generate a bug report", "syntax": "git bugreport"},
+        {"kind": "action", "name": "Generate a bug report with a statistics archive", "syntax": "git bugreport --diagnose=stats"},
+        {"kind": "action", "name": "Generate a bug report with a full diagnostic archive", "syntax": "git bugreport --diagnose=all"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "bundle",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-bundle",
+      "children": [
+        {"kind": "action", "name": "Create a bundle", "syntax": "git bundle create <file> <revision-range>"},
+        {"kind": "action", "name": "Verify a bundle", "syntax": "git bundle verify <file>"},
+        {"kind": "action", "name": "List bundled refs", "syntax": "git bundle list-heads <file>"},
+        {"kind": "action", "name": "Unpack a bundle", "syntax": "git bundle unbundle <file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "cat-file",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-cat-file",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Inspect one object",
+          "children": [
+            {"kind": "action", "name": "Read raw object contents for a specified type", "syntax": "git cat-file <type> <object>"},
+            {"kind": "action", "name": "Pretty-print an object according to its type", "syntax": "git cat-file -p <object>"},
+            {"kind": "action", "name": "Test whether an object exists", "syntax": "git cat-file -e <object>"},
+            {"kind": "action", "name": "Show an object's type", "syntax": "git cat-file -t <object>"},
+            {"kind": "action", "name": "Show an object's uncompressed size", "syntax": "git cat-file -s <object>"},
+            {"kind": "action", "name": "Read an object through a text conversion driver", "syntax": "git cat-file --textconv <rev>:<path>"},
+            {"kind": "action", "name": "Read an object through checkout filters", "syntax": "git cat-file --filters <rev>:<path>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Batch object inspection",
+          "children": [
+            {"kind": "action", "name": "Read metadata and contents for listed objects", "syntax": "git cat-file --batch < <object-list>"},
+            {"kind": "action", "name": "Read metadata only for listed objects", "syntax": "git cat-file --batch-check < <object-list>"},
+            {"kind": "action", "name": "Inspect every object in available object stores", "syntax": "git cat-file --batch-all-objects --batch-check"},
+            {"kind": "action", "name": "Follow repository symlinks when inspecting paths", "syntax": "git cat-file --batch --follow-symlinks < <revision-path-list>"},
+            {
+              "kind": "group",
+              "name": "Batch command protocol",
+              "children": [
+                {"kind": "action", "name": "contents", "input": {"channel": "stdin", "text": "contents <object>"}, "syntax": "git cat-file --batch-command"},
+                {"kind": "action", "name": "info", "input": {"channel": "stdin", "text": "info <object>"}, "syntax": "git cat-file --batch-command"},
+                {"kind": "action", "name": "flush", "input": {"channel": "stdin", "text": "info <object>\nflush"}, "syntax": "git cat-file --batch-command --buffer"}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "check-attr",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-check-attr",
+      "children": [
+        {"kind": "action", "name": "Query named attributes for paths", "syntax": "git check-attr <attribute> -- <path>"},
+        {"kind": "action", "name": "List all set attributes for paths", "syntax": "git check-attr --all -- <path>"},
+        {"kind": "action", "name": "Query attributes as defined in an alternate tree", "syntax": "git check-attr --source=<tree-ish> <attribute> -- <path>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "check-ignore",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-check-ignore",
+      "children": [
+        {"kind": "action", "name": "Find ignored untracked paths", "syntax": "git check-ignore <path>"},
+        {"kind": "action", "name": "Explain which ignore pattern applies", "syntax": "git check-ignore --verbose <path>"},
+        {"kind": "action", "name": "Check ignore rules even for tracked paths", "syntax": "git check-ignore --no-index <path>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "check-mailmap",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-check-mailmap",
+      "children": [
+        {"kind": "action", "name": "Look up canonical names and email addresses", "syntax": "git check-mailmap '<contact>'"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "check-ref-format",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-check-ref-format",
+      "children": [
+        {"kind": "action", "name": "Validate a ref name", "syntax": "git check-ref-format <refname>"},
+        {"kind": "action", "name": "Validate a one-level ref name", "syntax": "git check-ref-format --allow-onelevel <refname>"},
+        {"kind": "action", "name": "Validate a refspec wildcard pattern", "syntax": "git check-ref-format --refspec-pattern 'refs/heads/topic/*'"},
+        {"kind": "action", "name": "Normalize and validate a ref name", "syntax": "git check-ref-format --normalize <refname>"},
+        {"kind": "action", "name": "Validate a branch name or expand its checkout shorthand", "syntax": "git check-ref-format --branch <branch>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "checkout",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-checkout",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Change checkout",
+          "children": [
+            {"kind": "action", "name": "Switch to a branch", "syntax": "git checkout <branch>"},
+            {"kind": "action", "name": "Detach HEAD", "syntax": "git checkout --detach <commit>"},
+            {"kind": "action", "name": "Create and switch to a branch", "syntax": "git checkout -b <branch> <start-point>"},
+            {"kind": "action", "name": "Create or reset a branch and switch to it", "syntax": "git checkout -B <branch> <start-point>"},
+            {"kind": "action", "name": "Create an unborn branch", "syntax": "git checkout --orphan <branch>"},
+            {"kind": "action", "name": "Create and switch to a tracking branch", "syntax": "git checkout --track <remote>/<branch>"},
+            {"kind": "action", "name": "Merge local changes into the destination checkout", "syntax": "git checkout --merge <branch>"},
+            {"kind": "action", "name": "Discard local changes when switching", "syntax": "git checkout --force <branch>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Restore paths",
+          "children": [
+            {"kind": "action", "name": "Restore worktree paths from the index", "syntax": "git checkout -- <pathspec>..."},
+            {"kind": "action", "name": "Restore index and worktree paths from a tree", "syntax": "git checkout <tree-ish> -- <pathspec>..."},
+            {"kind": "action", "name": "Restore selected hunks", "syntax": "git checkout --patch -- <pathspec>..."}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Restore conflicted paths",
+          "children": [
+            {"kind": "action", "name": "Take our stage", "syntax": "git checkout --ours -- <pathspec>..."},
+            {"kind": "action", "name": "Take their stage", "syntax": "git checkout --theirs -- <pathspec>..."},
+            {"kind": "action", "name": "Recreate the conflicted merge result", "syntax": "git checkout --merge -- <pathspec>..."}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "checkout-index",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-checkout-index",
+      "children": [
+        {"kind": "action", "name": "Copy selected index entries to the working tree", "syntax": "git checkout-index -- <path>"},
+        {"kind": "action", "name": "Copy all eligible index entries", "syntax": "git checkout-index --all"},
+        {"kind": "action", "name": "Export entries under a path prefix", "syntax": "git checkout-index --prefix=<directory>/ -- <path>"},
+        {"kind": "action", "name": "Copy an unmerged stage", "syntax": "git checkout-index --stage=2 -- <path>"},
+        {"kind": "action", "name": "Export all conflict stages to temporary files", "syntax": "git checkout-index --stage=all -- <path>"},
+        {"kind": "action", "name": "Export index entries to temporary files", "syntax": "git checkout-index --temp -- <path>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "cherry",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-cherry",
+      "children": [
+        {"kind": "action", "name": "Compare commit patches with an upstream", "syntax": "git cherry <upstream> <head>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "cherry-pick",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-cherry-pick",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Apply commits",
+          "children": [
+            {"kind": "action", "name": "Apply commits and record new commits", "syntax": "git cherry-pick <commit>..."},
+            {"kind": "action", "name": "Apply changes without committing", "syntax": "git cherry-pick --no-commit <commit>..."},
+            {"kind": "action", "name": "Pick a merge relative to one parent", "syntax": "git cherry-pick --mainline <parent-number> <merge-commit>"},
+            {"kind": "action", "name": "Fast-forward when the picked commit follows HEAD", "syntax": "git cherry-pick --ff <commit>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "In-progress selection",
+          "children": [
+            {"kind": "action", "name": "Continue after resolving", "syntax": "git cherry-pick --continue"},
+            {"kind": "action", "name": "Skip current commit", "syntax": "git cherry-pick --skip"},
+            {"kind": "action", "name": "Abort and restore the original state", "syntax": "git cherry-pick --abort"},
+            {"kind": "action", "name": "Clear the sequence and keep the current state", "syntax": "git cherry-pick --quit"}
+          ]
+        }
+      ]
+    },
+    {"kind": "command", "name": "citool", "category": "main porcelain", "source": "https://git-scm.com/docs/git-citool", "aliasFor": "git gui citool"},
+    {
+      "kind": "command",
+      "name": "clean",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-clean",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Select untracked paths",
+          "children": [
+            {"kind": "action", "name": "Remove untracked files", "syntax": "git clean -f"},
+            {"kind": "action", "name": "Also remove untracked directories", "syntax": "git clean -fd"},
+            {"kind": "action", "name": "Include ignored paths", "syntax": "git clean -fdx"},
+            {"kind": "action", "name": "Remove only ignored paths", "syntax": "git clean -fdX"}
+          ]
+        },
+        {"kind": "action", "name": "Choose paths interactively", "syntax": "git clean --interactive"},
+        {
+          "kind": "group",
+          "name": "Interactive cleaning menu",
+          "children": [
+            {"kind": "action", "name": "Clean the selected paths", "input": {"channel": "interactive prompt", "text": "clean"}, "syntax": "git clean --interactive"},
+            {"kind": "action", "name": "Exclude matching paths from the selection", "input": {"channel": "interactive prompt", "text": "filter by pattern"}, "syntax": "git clean --interactive"},
+            {"kind": "action", "name": "Select paths by number", "input": {"channel": "interactive prompt", "text": "select by numbers"}, "syntax": "git clean --interactive"},
+            {"kind": "action", "name": "Confirm each path individually", "input": {"channel": "interactive prompt", "text": "ask each"}, "syntax": "git clean --interactive"},
+            {"kind": "action", "name": "Leave without deleting", "input": {"channel": "interactive prompt", "text": "quit"}, "syntax": "git clean --interactive"},
+            {"kind": "action", "name": "Show menu help", "input": {"channel": "interactive prompt", "text": "help"}, "syntax": "git clean --interactive"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "clone",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-clone",
+      "children": [
+        {"kind": "action", "name": "Create a working clone", "syntax": "git clone <repository> <directory>"},
+        {"kind": "action", "name": "Clone without checking out files", "syntax": "git clone --no-checkout <repository> <directory>"},
+        {"kind": "action", "name": "Create a bare repository", "syntax": "git clone --bare <repository> <directory>"},
+        {"kind": "action", "name": "Mirror all refs and configure mirroring", "syntax": "git clone --mirror <repository> <directory>"},
+        {
+          "kind": "group",
+          "name": "Limit the clone",
+          "children": [
+            {"kind": "action", "name": "Limit history depth", "syntax": "git clone --depth <depth> <repository> <directory>"},
+            {"kind": "action", "name": "Fetch just one branch", "syntax": "git clone --single-branch --branch <branch> <repository> <directory>"},
+            {"kind": "action", "name": "Defer downloading objects", "syntax": "git clone --filter=<filter> <repository> <directory>"},
+            {"kind": "action", "name": "Start with a sparse checkout", "syntax": "git clone --sparse <repository> <directory>"},
+            {"kind": "action", "name": "Fetch one revision and detach HEAD without creating branches", "syntax": "git clone --revision=<revision> <repository> <directory>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Reuse local object storage",
+          "children": [
+            {"kind": "action", "name": "Clone with a local copy or hard links", "syntax": "git clone --local <local-repository> <directory>"},
+            {"kind": "action", "name": "Borrow objects from the source", "syntax": "git clone --shared <local-repository> <directory>"},
+            {"kind": "action", "name": "Borrow from a reference repository", "syntax": "git clone --reference <reference> <repository> <directory>"},
+            {"kind": "action", "name": "Use a reference during clone then copy the borrowed objects", "syntax": "git clone --reference <reference> --dissociate <repository> <directory>"}
+          ]
+        },
+        {"kind": "action", "name": "Clone and initialize submodules", "syntax": "git clone --recurse-submodules <repository> <directory>"},
+        {"kind": "action", "name": "Place Git metadata in a separate directory", "syntax": "git clone --separate-git-dir <git-dir> <repository> <directory>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "column",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-column",
+      "children": [
+        {"kind": "action", "name": "Arrange standard input as columns", "syntax": "git column < <lines-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "commit",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-commit",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Create a commit",
+          "children": [
+            {"kind": "action", "name": "Commit the staged snapshot", "syntax": "git commit -m <message>"},
+            {"kind": "action", "name": "Stage tracked edits and commit", "syntax": "git commit --all -m <message>"},
+            {"kind": "action", "name": "Commit selected paths directly", "syntax": "git commit --only -m <message> -- <pathspec>..."},
+            {"kind": "action", "name": "Stage named paths and include existing staged changes", "syntax": "git commit --include -m <message> -- <pathspec>..."},
+            {"kind": "action", "name": "Choose files interactively and commit", "syntax": "git commit --interactive"},
+            {"kind": "action", "name": "Choose hunks interactively and commit", "syntax": "git commit --patch"},
+            {"kind": "action", "name": "Allow a commit with an unchanged tree", "syntax": "git commit --allow-empty -m <message>"}
+          ]
+        },
+        {"kind": "action", "name": "Replace the tip commit", "syntax": "git commit --amend"},
+        {
+          "kind": "group",
+          "name": "Prepare autosquash commits",
+          "children": [
+            {"kind": "action", "name": "Fix up content", "syntax": "git commit --fixup=<commit>"},
+            {"kind": "action", "name": "Fix up content and replace the original message", "syntax": "git commit --fixup=amend:<commit>"},
+            {"kind": "action", "name": "Replace only the original message", "syntax": "git commit --fixup=reword:<commit>"},
+            {"kind": "action", "name": "Squash into an earlier commit", "syntax": "git commit --squash=<commit>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "commit-graph",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-commit-graph",
+      "children": [
+        {
+          "kind": "group",
+          "name": "write",
+          "children": [
+            {"kind": "action", "name": "Build from all packs", "syntax": "git commit-graph write"},
+            {"kind": "action", "name": "Build from selected packs", "syntax": "git commit-graph write --stdin-packs < <pack-index-list>"},
+            {"kind": "action", "name": "Build from selected commit tips", "syntax": "git commit-graph write --stdin-commits < <commit-list>"},
+            {"kind": "action", "name": "Build from all reachable refs", "syntax": "git commit-graph write --reachable"},
+            {"kind": "action", "name": "Add previously indexed commits to the new graph", "syntax": "git commit-graph write --append"},
+            {"kind": "action", "name": "Extend a split graph chain", "syntax": "git commit-graph write --split"},
+            {"kind": "action", "name": "Replace a split graph chain", "syntax": "git commit-graph write --split=replace"},
+            {"kind": "action", "name": "Record changed-path Bloom filters", "syntax": "git commit-graph write --changed-paths"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "verify",
+          "children": [
+            {"kind": "action", "name": "Verify the graph against the object database", "syntax": "git commit-graph verify"},
+            {"kind": "action", "name": "Verify only the tip of a split graph chain", "syntax": "git commit-graph verify --shallow"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "commit-tree",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-commit-tree",
+      "children": [
+        {"kind": "action", "name": "Create a root commit object", "syntax": "git commit-tree <tree> -m <message>"},
+        {"kind": "action", "name": "Create a commit object with a parent", "syntax": "git commit-tree <tree> -p <parent> -m <message>"},
+        {"kind": "action", "name": "Create a merge commit object", "syntax": "git commit-tree <tree> -p <first-parent> -p <other-parent> -m <message>"},
+        {"kind": "action", "name": "Sign the new commit object", "syntax": "git commit-tree -S <tree> -m <message>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "config",
+      "category": "ancillary manipulation",
+      "source": "https://git-scm.com/docs/git-config",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Read values",
+          "children": [
+            {"kind": "action", "name": "List configuration values", "syntax": "git config list"},
+            {"kind": "action", "name": "Get a setting", "syntax": "git config get <name>"},
+            {"kind": "action", "name": "Get all values of a multivalued setting", "syntax": "git config get --all <name>"},
+            {"kind": "action", "name": "Match setting names by regular expression", "syntax": "git config get --regexp <pattern>"},
+            {"kind": "action", "name": "Resolve a setting for a URL", "syntax": "git config get --url=<url> <name>"},
+            {"kind": "action", "name": "Resolve whether to use color", "syntax": "git config --get-colorbool <name>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Change values",
+          "children": [
+            {"kind": "action", "name": "Set a value", "syntax": "git config set <name> <value>"},
+            {"kind": "action", "name": "Replace multiple values", "syntax": "git config set --all <name> <value>"},
+            {"kind": "action", "name": "Append a value", "syntax": "git config set --append <name> <value>"},
+            {"kind": "action", "name": "Remove a value", "syntax": "git config unset <name>"},
+            {"kind": "action", "name": "Remove all values for a setting", "syntax": "git config unset --all <name>"},
+            {"kind": "action", "name": "Rename a section", "syntax": "git config rename-section <old-name> <new-name>"},
+            {"kind": "action", "name": "Remove a section", "syntax": "git config remove-section <name>"},
+            {"kind": "action", "name": "Open a configuration file in an editor", "syntax": "git config edit"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "count-objects",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-count-objects",
+      "children": [
+        {"kind": "action", "name": "Count loose objects and their disk usage", "syntax": "git count-objects"},
+        {"kind": "action", "name": "Report loose and packed object storage statistics", "syntax": "git count-objects -v"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "credential",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-credential",
+      "children": [
+        {"kind": "action", "name": "Obtain credentials", "syntax": "git credential fill < <credential-description>"},
+        {"kind": "action", "name": "Approve credentials for storage", "syntax": "git credential approve < <credential-description>"},
+        {"kind": "action", "name": "Reject credentials so helpers erase them", "syntax": "git credential reject < <credential-description>"},
+        {"kind": "action", "name": "Report supported credential protocol capabilities", "syntax": "git credential capability"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "credential-cache",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-credential-cache",
+      "children": [
+        {"kind": "action", "name": "Look up a cached credential", "syntax": "git credential-cache get < <credential-description>"},
+        {"kind": "action", "name": "Cache a credential in memory", "syntax": "git credential-cache store < <credential-description>"},
+        {"kind": "action", "name": "Erase a matching cached credential", "syntax": "git credential-cache erase < <credential-description>"},
+        {"kind": "action", "name": "Stop the cache daemon and forget cached credentials", "syntax": "git credential-cache exit"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "credential-cache--daemon",
+      "category": "additional documented command",
+      "source": "https://git-scm.com/docs/git-credential-cache--daemon",
+      "children": [
+        {"kind": "action", "name": "Run the credential-cache service on a socket", "syntax": "git credential-cache--daemon <socket-path>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "credential-store",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-credential-store",
+      "children": [
+        {"kind": "action", "name": "Look up a stored credential", "syntax": "git credential-store get < <credential-description>"},
+        {"kind": "action", "name": "Store a credential on disk", "syntax": "git credential-store store < <credential-description>"},
+        {"kind": "action", "name": "Erase a matching stored credential", "syntax": "git credential-store erase < <credential-description>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "cvsexportcommit",
+      "category": "other SCM and email",
+      "source": "https://git-scm.com/docs/git-cvsexportcommit",
+      "children": [
+        {"kind": "action", "name": "Apply a Git commit to a CVS checkout", "syntax": "git cvsexportcommit <commit>"},
+        {"kind": "action", "name": "Apply and automatically commit to CVS", "syntax": "git cvsexportcommit -c <commit>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "cvsimport",
+      "category": "other SCM and email",
+      "source": "https://git-scm.com/docs/git-cvsimport",
+      "children": [
+        {"kind": "action", "name": "Import CVS history and check it out", "syntax": "git cvsimport <CVS-module>"},
+        {"kind": "action", "name": "Import CVS history without touching the index or working tree", "syntax": "git cvsimport -i <CVS-module>"},
+        {"kind": "action", "name": "Import CVS branches as remote-tracking refs", "syntax": "git cvsimport -r <remote> <CVS-module>"},
+        {"kind": "action", "name": "Import using an existing cvsps output file", "syntax": "git cvsimport -P <cvsps-output-file> <CVS-module>"},
+        {"kind": "action", "name": "Write a CVS revision to Git commit mapping", "syntax": "git cvsimport -R <CVS-module>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "cvsserver",
+      "category": "other SCM and email",
+      "source": "https://git-scm.com/docs/git-cvsserver",
+      "children": [
+        {"kind": "action", "name": "Serve CVS in server mode, typically over SSH", "syntax": "git cvsserver server <directory>"},
+        {"kind": "action", "name": "Serve CVS in pserver mode", "syntax": "git cvsserver pserver <directory>"},
+        {"kind": "action", "name": "Print the CVS server version", "syntax": "git cvsserver --version"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "daemon",
+      "category": "repository transport",
+      "source": "https://git-scm.com/docs/git-daemon",
+      "children": [
+        {"kind": "action", "name": "Serve Git repositories with a standalone daemon", "syntax": "git daemon --strict-paths <directory>"},
+        {"kind": "action", "name": "Serve Git repositories on a connection handed off by inetd", "syntax": "git daemon --inetd <directory>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "describe",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-describe",
+      "children": [
+        {"kind": "action", "name": "Name a commit using a reachable tag", "syntax": "git describe <commit>"},
+        {"kind": "action", "name": "Include lightweight tags when naming a commit", "syntax": "git describe --tags <commit>"},
+        {"kind": "action", "name": "Use any ref when naming a commit", "syntax": "git describe --all <commit>"},
+        {"kind": "action", "name": "Find a tag containing the commit", "syntax": "git describe --contains <commit>"},
+        {"kind": "action", "name": "Describe HEAD and indicate local modifications", "syntax": "git describe --dirty"},
+        {"kind": "action", "name": "Identify where a blob occurs in history", "syntax": "git describe <blob>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "diagnose",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-diagnose",
+      "children": [
+        {"kind": "action", "name": "Archive repository storage statistics", "syntax": "git diagnose --mode=stats"},
+        {"kind": "action", "name": "Archive statistics and Git directories", "syntax": "git diagnose --mode=all"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "diff",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-diff",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Compare local changes",
+          "children": [
+            {"kind": "action", "name": "Worktree against index", "syntax": "git diff"},
+            {"kind": "action", "name": "Index against a commit", "syntax": "git diff --cached <commit>"},
+            {"kind": "action", "name": "Worktree against a commit", "syntax": "git diff <commit>"},
+            {"kind": "action", "name": "Index against the merge base", "syntax": "git diff --cached --merge-base <commit>"},
+            {"kind": "action", "name": "Worktree against the merge base", "syntax": "git diff --merge-base <commit>"},
+            {"kind": "action", "name": "Compare conflicted worktree files against the base", "syntax": "git diff --base -- <path>"},
+            {"kind": "action", "name": "Compare conflicted worktree files against our stage", "syntax": "git diff --ours -- <path>"},
+            {"kind": "action", "name": "Compare conflicted worktree files against their stage", "syntax": "git diff --theirs -- <path>"},
+            {"kind": "action", "name": "Compare conflict resolution with both parent stages", "syntax": "git diff --cc -- <path>"},
+            {"kind": "action", "name": "Recreate the merge and compare with the resolution", "syntax": "git diff AUTO_MERGE"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Compare Git objects",
+          "children": [
+            {"kind": "action", "name": "One commit or tree against another", "syntax": "git diff <tree-a> <tree-b>"},
+            {"kind": "action", "name": "Merge base against a commit", "syntax": "git diff <commit-a>...<commit-b>"},
+            {"kind": "action", "name": "Merge commit against multiple parents", "syntax": "git diff <merge-commit> <parent-1> <parent-2>"},
+            {"kind": "action", "name": "One blob against another", "syntax": "git diff <blob-a> <blob-b>"}
+          ]
+        },
+        {"kind": "action", "name": "Compare filesystem paths without the index", "syntax": "git diff --no-index -- <path-a> <path-b>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "diff-files",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-diff-files",
+      "children": [
+        {"kind": "action", "name": "Compare the index with the working tree", "syntax": "git diff-files -- <path>"},
+        {
+          "kind": "group",
+          "name": "Compare unmerged paths",
+          "children": [
+            {"kind": "action", "name": "Report unmerged paths without diffing them", "syntax": "git diff-files -0 -- <path>"},
+            {"kind": "action", "name": "Compare the merge base stage with the working tree", "syntax": "git diff-files --base -- <path>"},
+            {"kind": "action", "name": "Compare our stage with the working tree", "syntax": "git diff-files --ours -- <path>"},
+            {"kind": "action", "name": "Compare their stage with the working tree", "syntax": "git diff-files --theirs -- <path>"},
+            {"kind": "action", "name": "Compare all parents with a combined diff", "syntax": "git diff-files -c -- <path>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Diff results",
+          "children": [
+            {"kind": "action", "name": "Generate a patch", "syntax": "git diff-files --patch -- <path>"},
+            {"kind": "action", "name": "Summarize file changes", "syntax": "git diff-files --summary -- <path>"},
+            {"kind": "action", "name": "Measure line changes by file", "syntax": "git diff-files --stat -- <path>"},
+            {"kind": "action", "name": "Check for whitespace errors", "syntax": "git diff-files --check -- <path>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Detect and select changes",
+          "children": [
+            {"kind": "action", "name": "Detect renamed paths", "syntax": "git diff-files --find-renames -- <path>"},
+            {"kind": "action", "name": "Detect copied paths", "syntax": "git diff-files --find-copies -- <path>"},
+            {"kind": "action", "name": "Find changes in the number of occurrences of a string", "syntax": "git diff-files -S<string> -- <path>"},
+            {"kind": "action", "name": "Find changes whose added or deleted lines match a pattern", "syntax": "git diff-files -G<regex> -- <path>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "diff-index",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-diff-index",
+      "children": [
+        {"kind": "action", "name": "Compare a tree with the working tree", "syntax": "git diff-index <tree> -- <path>"},
+        {"kind": "action", "name": "Compare a tree with the index", "syntax": "git diff-index --cached <tree> -- <path>"},
+        {"kind": "action", "name": "Compare against the merge base with HEAD", "syntax": "git diff-index --merge-base <tree> -- <path>"},
+        {
+          "kind": "group",
+          "name": "Diff results",
+          "children": [
+            {"kind": "action", "name": "Generate a patch", "syntax": "git diff-index --patch <tree> -- <path>"},
+            {"kind": "action", "name": "Summarize file changes", "syntax": "git diff-index --summary <tree> -- <path>"},
+            {"kind": "action", "name": "Measure line changes by file", "syntax": "git diff-index --stat <tree> -- <path>"},
+            {"kind": "action", "name": "Check for whitespace errors", "syntax": "git diff-index --check <tree> -- <path>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Detect and select changes",
+          "children": [
+            {"kind": "action", "name": "Detect renamed paths", "syntax": "git diff-index --find-renames <tree> -- <path>"},
+            {"kind": "action", "name": "Detect copied paths", "syntax": "git diff-index --find-copies <tree> -- <path>"},
+            {"kind": "action", "name": "Find changes in the number of occurrences of a string", "syntax": "git diff-index -S<string> <tree> -- <path>"},
+            {"kind": "action", "name": "Find changes whose added or deleted lines match a pattern", "syntax": "git diff-index -G<regex> <tree> -- <path>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "diff-pairs",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-diff-pairs",
+      "children": [
+        {"kind": "action", "name": "Generate a patch from file pairs on standard input", "syntax": "git diff-pairs -z < <raw-diff-pairs>"},
+        {
+          "kind": "group",
+          "name": "Diff results",
+          "children": [
+            {"kind": "action", "name": "List raw file changes", "syntax": "git diff-pairs --raw -z < <raw-diff-pairs>"},
+            {"kind": "action", "name": "Summarize file changes", "syntax": "git diff-pairs --summary -z < <raw-diff-pairs>"},
+            {"kind": "action", "name": "Measure line changes by file", "syntax": "git diff-pairs --stat -z < <raw-diff-pairs>"},
+            {"kind": "action", "name": "Check for whitespace errors", "syntax": "git diff-pairs --check -z < <raw-diff-pairs>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "diff-tree",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-diff-tree",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Select trees or commits",
+          "children": [
+            {"kind": "action", "name": "Compare a commit with its parents", "syntax": "git diff-tree <commit>"},
+            {"kind": "action", "name": "Compare two trees", "syntax": "git diff-tree -r <old-tree> <new-tree>"},
+            {"kind": "action", "name": "Compare the merge base with the second tree", "syntax": "git diff-tree --merge-base <left> <right>"},
+            {"kind": "action", "name": "Diff a root commit against an empty tree", "syntax": "git diff-tree --root <root-commit>"},
+            {"kind": "action", "name": "Read commits or tree pairs from standard input", "syntax": "git diff-tree --stdin < <tree-pairs>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Compare merge parents",
+          "children": [
+            {"kind": "action", "name": "Diff against each parent separately", "syntax": "git diff-tree -m <merge-commit>"},
+            {"kind": "action", "name": "Compare all parents with a combined diff", "syntax": "git diff-tree -c <merge-commit>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Diff results",
+          "children": [
+            {"kind": "action", "name": "Generate a patch", "syntax": "git diff-tree --patch -r <old-tree> <new-tree>"},
+            {"kind": "action", "name": "Summarize file changes", "syntax": "git diff-tree --summary -r <old-tree> <new-tree>"},
+            {"kind": "action", "name": "Measure line changes by file", "syntax": "git diff-tree --stat -r <old-tree> <new-tree>"},
+            {"kind": "action", "name": "Check for whitespace errors", "syntax": "git diff-tree --check -r <old-tree> <new-tree>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Detect and select changes",
+          "children": [
+            {"kind": "action", "name": "Detect renamed paths", "syntax": "git diff-tree --find-renames -r <old-tree> <new-tree>"},
+            {"kind": "action", "name": "Detect copied paths", "syntax": "git diff-tree --find-copies -r <old-tree> <new-tree>"},
+            {"kind": "action", "name": "Find changes in the number of occurrences of a string", "syntax": "git diff-tree -S<string> -r <old-tree> <new-tree>"},
+            {"kind": "action", "name": "Find changes whose added or deleted lines match a pattern", "syntax": "git diff-tree -G<regex> -r <old-tree> <new-tree>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "difftool",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-difftool",
+      "children": [
+        {"kind": "action", "name": "Compare changed files individually in a diff tool", "syntax": "git difftool <old> <new>"},
+        {"kind": "action", "name": "Compare directory snapshots in a diff tool", "syntax": "git difftool --dir-diff <old> <new>"},
+        {"kind": "action", "name": "List available diff tools", "syntax": "git difftool --tool-help"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "fast-export",
+      "category": "ancillary manipulation",
+      "source": "https://git-scm.com/docs/git-fast-export",
+      "children": [
+        {"kind": "action", "name": "Export history as a fast-import stream", "syntax": "git fast-export <revision-range>"},
+        {"kind": "action", "name": "Export an anonymized history", "syntax": "git fast-export --anonymize <revision-range>"},
+        {"kind": "action", "name": "Export history without blob contents", "syntax": "git fast-export --no-data <revision-range>"},
+        {"kind": "action", "name": "Export every file in each commit’s tree", "syntax": "git fast-export --full-tree <revision-range>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "fast-import",
+      "category": "ancillary manipulation",
+      "source": "https://git-scm.com/docs/git-fast-import",
+      "children": [
+        {"kind": "action", "name": "Import a fast-import stream", "syntax": "git fast-import < <stream-file>"},
+        {
+          "kind": "group",
+          "name": "Stream commands",
+          "children": [
+            {
+              "kind": "group",
+              "name": "Write objects and refs",
+              "children": [
+                {"kind": "action", "name": "Start a commit and update its branch", "input": {"channel": "stdin", "text": "commit <ref>"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Create an annotated tag", "input": {"channel": "stdin", "text": "tag <name>"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Move a ref without creating a commit", "input": {"channel": "stdin", "text": "reset <ref>"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Start a blob", "input": {"channel": "stdin", "text": "blob"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Give an existing object an additional mark", "input": {"channel": "stdin", "text": "alias"}, "syntax": "git fast-import"}
+              ]
+            },
+            {
+              "kind": "group",
+              "name": "Change a commit's tree",
+              "children": [
+                {"kind": "action", "name": "Add or modify a path", "input": {"channel": "stdin", "text": "M <mode> <dataref> <path>"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Delete a path", "input": {"channel": "stdin", "text": "D <path>"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Copy a path", "input": {"channel": "stdin", "text": "C <source> <destination>"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Rename a path", "input": {"channel": "stdin", "text": "R <source> <destination>"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Clear the tree", "input": {"channel": "stdin", "text": "deleteall"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Add or modify a note", "input": {"channel": "stdin", "text": "N <dataref> <commit-ish>"}, "syntax": "git fast-import"}
+              ]
+            },
+            {
+              "kind": "group",
+              "name": "Query imported objects",
+              "children": [
+                {"kind": "action", "name": "Resolve a mark to an object ID", "input": {"channel": "stdin", "text": "get-mark <mark>"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Read a blob", "input": {"channel": "stdin", "text": "cat-blob <dataref>"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Look up a tree entry", "input": {"channel": "stdin", "text": "ls <dataref> <path>"}, "syntax": "git fast-import"}
+              ]
+            },
+            {
+              "kind": "group",
+              "name": "Control the stream",
+              "children": [
+                {"kind": "action", "name": "Close and index the current pack", "input": {"channel": "stdin", "text": "checkpoint"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Print a progress message", "input": {"channel": "stdin", "text": "progress <message>"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Require a feature", "input": {"channel": "stdin", "text": "feature <name>"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Set an import option", "input": {"channel": "stdin", "text": "option <name>"}, "syntax": "git fast-import"},
+                {"kind": "action", "name": "Finish importing", "input": {"channel": "stdin", "text": "done"}, "syntax": "git fast-import"}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "fetch",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-fetch",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Select remotes",
+          "children": [
+            {"kind": "action", "name": "Fetch from one remote", "syntax": "git fetch <remote>"},
+            {"kind": "action", "name": "Fetch from a configured group", "syntax": "git fetch <group>"},
+            {"kind": "action", "name": "Fetch from named remotes or groups", "syntax": "git fetch --multiple <remote> <group>"},
+            {"kind": "action", "name": "Fetch from all configured remotes", "syntax": "git fetch --all"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Select or place refs",
+          "children": [
+            {"kind": "action", "name": "Fetch one or more mapped refs", "syntax": "git fetch <remote> <refspec>..."},
+            {"kind": "action", "name": "Fetch all tags from one remote", "syntax": "git fetch --tags <remote>"},
+            {"kind": "action", "name": "Skip automatic tag following", "syntax": "git fetch --no-tags <remote>"},
+            {"kind": "action", "name": "Fetch into the prefetch namespace", "syntax": "git fetch --prefetch <remote>"},
+            {"kind": "action", "name": "Fetch and remove obsolete tracking refs", "syntax": "git fetch --prune <remote>"},
+            {"kind": "action", "name": "Also prune local tags absent on the remote", "syntax": "git fetch --prune --prune-tags <remote>"},
+            {"kind": "action", "name": "Fetch and set the current branch's upstream", "syntax": "git fetch --set-upstream <remote> <branch>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Change how much data is fetched",
+          "children": [
+            {"kind": "action", "name": "Extend a shallow history", "syntax": "git fetch --deepen=<n> <remote>"},
+            {"kind": "action", "name": "Limit history to a given depth", "syntax": "git fetch --depth=<n> <remote>"},
+            {"kind": "action", "name": "Limit shallow history by date", "syntax": "git fetch --shallow-since=<date> <remote>"},
+            {"kind": "action", "name": "Exclude history reachable from a ref", "syntax": "git fetch --shallow-exclude=<ref> <remote>"},
+            {"kind": "action", "name": "Convert a shallow clone to a full clone", "syntax": "git fetch --unshallow <remote>"},
+            {"kind": "action", "name": "Filter objects in a partial fetch", "syntax": "git fetch --filter=<filter> <remote>"},
+            {"kind": "action", "name": "Fetch without using negotiation to skip known objects", "syntax": "git fetch --refetch <remote>"},
+            {"kind": "action", "name": "Fetch new submodule commits", "syntax": "git fetch --recurse-submodules=on-demand <remote>"},
+            {"kind": "action", "name": "Fetch from all populated submodules", "syntax": "git fetch --recurse-submodules=yes <remote>"}
+          ]
+        },
+        {"kind": "action", "name": "Show common commits without fetching objects", "syntax": "git fetch --negotiate-only --negotiation-tip=<commit> <remote>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "fetch-pack",
+      "category": "repository transport",
+      "source": "https://git-scm.com/docs/git-fetch-pack",
+      "children": [
+        {"kind": "action", "name": "Fetch selected refs and missing objects", "syntax": "git fetch-pack <repository> <ref>"},
+        {"kind": "action", "name": "Fetch every advertised remote ref", "syntax": "git fetch-pack --all <repository>"},
+        {"kind": "action", "name": "Fetch history to a shallow boundary", "syntax": "git fetch-pack --depth=<count> <repository> <ref>"},
+        {"kind": "action", "name": "Refetch objects without negotiating common history", "syntax": "git fetch-pack --refetch <repository> <ref>"},
+        {"kind": "action", "name": "Report how a remote URL would be parsed", "syntax": "git fetch-pack --diag-url <repository>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "filter-branch",
+      "category": "ancillary manipulation",
+      "source": "https://git-scm.com/docs/git-filter-branch",
+      "children": [
+        {"kind": "action", "name": "Select a subdirectory as the new root", "syntax": "git filter-branch --subdirectory-filter <directory> -- <revision-range>"},
+        {"kind": "action", "name": "Rewrite commit identity or environment", "syntax": "git filter-branch --env-filter '<command>' -- <revision-range>"},
+        {"kind": "action", "name": "Rewrite checked-out trees", "syntax": "git filter-branch --tree-filter '<command>' -- <revision-range>"},
+        {"kind": "action", "name": "Rewrite trees through the index", "syntax": "git filter-branch --index-filter '<command>' -- <revision-range>"},
+        {"kind": "action", "name": "Rewrite commit parents", "syntax": "git filter-branch --parent-filter '<command>' -- <revision-range>"},
+        {"kind": "action", "name": "Rewrite commit messages", "syntax": "git filter-branch --msg-filter '<command>' -- <revision-range>"},
+        {"kind": "action", "name": "Supply new commits or skip existing commits", "syntax": "git filter-branch --commit-filter '<command>' -- <revision-range>"},
+        {"kind": "action", "name": "Rewrite tag names", "syntax": "git filter-branch --tag-name-filter '<command>' -- --all"},
+        {"kind": "action", "name": "Prune commits that become empty", "syntax": "git filter-branch --prune-empty -- <revision-range>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "fmt-merge-msg",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-fmt-merge-msg",
+      "children": [
+        {"kind": "action", "name": "Generate a merge commit message", "syntax": "git fmt-merge-msg -F <merge-input-file>"},
+        {"kind": "action", "name": "Generate a merge message with shortlogs", "syntax": "git fmt-merge-msg --log -F <merge-input-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "for-each-ref",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-for-each-ref",
+      "children": [
+        {"kind": "action", "name": "List refs matching a pattern", "syntax": "git for-each-ref <pattern>"},
+        {"kind": "action", "name": "Include HEAD and pseudorefs", "syntax": "git for-each-ref --include-root-refs"},
+        {
+          "kind": "group",
+          "name": "Filter refs by commit or object",
+          "children": [
+            {"kind": "action", "name": "List refs pointing at an object", "syntax": "git for-each-ref --points-at=<object>"},
+            {"kind": "action", "name": "List refs merged into a commit", "syntax": "git for-each-ref --merged=<commit>"},
+            {"kind": "action", "name": "List refs still unmerged into a commit", "syntax": "git for-each-ref --no-merged=<commit>"},
+            {"kind": "action", "name": "List refs containing a commit", "syntax": "git for-each-ref --contains=<commit>"},
+            {"kind": "action", "name": "List refs without a commit in their ancestry", "syntax": "git for-each-ref --no-contains=<commit>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "for-each-repo",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-for-each-repo",
+      "children": [
+        {"kind": "action", "name": "Run a Git command in each configured repository", "syntax": "git for-each-repo --config=<config-key> -- <git-command>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "format-patch",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-format-patch",
+      "children": [
+        {"kind": "action", "name": "Generate one email patch per commit", "syntax": "git format-patch <revision-range>"},
+        {"kind": "action", "name": "Generate an email series with a cover letter", "syntax": "git format-patch --cover-letter <revision-range>"},
+        {
+          "kind": "group",
+          "name": "Include a comparison with a previous revision of the series",
+          "children": [
+            {"kind": "action", "name": "Include an interdiff", "syntax": "git format-patch --interdiff=<previous> <revision-range>"},
+            {"kind": "action", "name": "Include a range-diff", "syntax": "git format-patch --range-diff=<previous> <revision-range>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "format-rev",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-format-rev",
+      "children": [
+        {"kind": "action", "name": "Format revision records from standard input", "syntax": "git format-rev --stdin-mode=revs --format=<pretty> < <revision-list>"},
+        {"kind": "action", "name": "Replace object IDs in input text with formatted revisions", "syntax": "git format-rev --stdin-mode=text --format=<pretty> < <text-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "fsck",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-fsck",
+      "children": [
+        {"kind": "action", "name": "Validate repository objects and connectivity", "syntax": "git fsck"},
+        {"kind": "action", "name": "Check connectivity without semantic object validation", "syntax": "git fsck --connectivity-only"},
+        {"kind": "action", "name": "Apply stricter object validation", "syntax": "git fsck --strict"},
+        {"kind": "action", "name": "Find every unreachable object", "syntax": "git fsck --unreachable"},
+        {"kind": "action", "name": "Write dangling objects to lost-and-found", "syntax": "git fsck --lost-found"},
+        {"kind": "action", "name": "Report root commits", "syntax": "git fsck --root"},
+        {"kind": "action", "name": "Report tags", "syntax": "git fsck --tags"}
+      ]
+    },
+    {"kind": "command", "name": "fsck-objects", "category": "additional documented command", "source": "https://git-scm.com/docs/git-fsck-objects", "aliasFor": "git fsck"},
+    {
+      "kind": "command",
+      "name": "fsmonitor--daemon",
+      "category": "additional documented command",
+      "source": "https://git-scm.com/docs/git-fsmonitor--daemon",
+      "children": [
+        {"kind": "action", "name": "Start the filesystem monitor in the background", "syntax": "git fsmonitor--daemon start"},
+        {"kind": "action", "name": "Run the filesystem monitor in the foreground", "syntax": "git fsmonitor--daemon run"},
+        {"kind": "action", "name": "Stop the filesystem monitor", "syntax": "git fsmonitor--daemon stop"},
+        {"kind": "action", "name": "Test whether the filesystem monitor is running", "syntax": "git fsmonitor--daemon status"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "gc",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-gc",
+      "children": [
+        {"kind": "action", "name": "Run repository housekeeping", "syntax": "git gc"},
+        {"kind": "action", "name": "Run housekeeping when thresholds are met", "syntax": "git gc --auto"},
+        {"kind": "action", "name": "Recompute deltas more thoroughly", "syntax": "git gc --aggressive"},
+        {"kind": "action", "name": "Collect without pruning loose objects", "syntax": "git gc --no-prune"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "get-tar-commit-id",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-get-tar-commit-id",
+      "children": [
+        {"kind": "action", "name": "Extract the commit ID embedded in a Git tar archive", "syntax": "git get-tar-commit-id < <archive.tar>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "grep",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-grep",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Choose search sources",
+          "children": [
+            {"kind": "action", "name": "Search tracked worktree files", "syntax": "git grep -e <pattern>"},
+            {"kind": "action", "name": "Include untracked worktree files", "syntax": "git grep --untracked -e <pattern>"},
+            {"kind": "action", "name": "Search files without consulting the index", "syntax": "git grep --no-index -e <pattern>"},
+            {"kind": "action", "name": "Search staged blobs", "syntax": "git grep --cached -e <pattern>"},
+            {"kind": "action", "name": "Search committed trees", "syntax": "git grep -e <pattern> <tree>"},
+            {"kind": "action", "name": "Search active checked-out submodules too", "syntax": "git grep --recurse-submodules -e <pattern>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Query results",
+          "children": [
+            {"kind": "action", "name": "List files that contain matches", "syntax": "git grep --files-with-matches -e <pattern>"},
+            {"kind": "action", "name": "List files that contain no match", "syntax": "git grep --files-without-match -e <pattern>"},
+            {"kind": "action", "name": "Count matches per file", "syntax": "git grep --count -e <pattern>"},
+            {"kind": "action", "name": "Test whether any file matches", "syntax": "git grep --quiet -e <pattern>"},
+            {"kind": "action", "name": "Open matching files in a pager", "syntax": "git grep --open-files-in-pager -e <pattern>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "gui",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-gui",
+      "children": [
+        {"kind": "action", "name": "Open the repository GUI", "syntax": "git gui"},
+        {"kind": "action", "name": "Open the commit-focused GUI", "syntax": "git gui citool"},
+        {"kind": "action", "name": "Inspect file authorship in the GUI", "syntax": "git gui blame <revision> <file>"},
+        {"kind": "action", "name": "Open a graphical tree browser", "syntax": "git gui browser <revision>"},
+        {"kind": "action", "name": "Show the GUI version", "syntax": "git gui version"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "hash-object",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-hash-object",
+      "children": [
+        {"kind": "action", "name": "Compute an object ID", "syntax": "git hash-object <file>"},
+        {"kind": "action", "name": "Write an object to the object database", "syntax": "git hash-object -w <file>"},
+        {"kind": "action", "name": "Hash raw content from standard input", "syntax": "git hash-object --stdin < <content-file>"},
+        {"kind": "action", "name": "Hash files named on standard input", "syntax": "git hash-object --stdin-paths < <path-list>"},
+        {"kind": "action", "name": "Store a deliberately malformed object", "syntax": "git hash-object -w --stdin --literally -t <type> < <content-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "help",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-help",
+      "children": [
+        {"kind": "action", "name": "Show common commands and basic usage", "syntax": "git help"},
+        {"kind": "action", "name": "Open documentation for a command or topic", "syntax": "git help <topic>"},
+        {"kind": "action", "name": "List commands", "syntax": "git help --all"},
+        {"kind": "action", "name": "List guides", "syntax": "git help --guides"},
+        {"kind": "action", "name": "List configuration variables", "syntax": "git help --config"},
+        {"kind": "action", "name": "List repository, command, and file interfaces", "syntax": "git help --user-interfaces"},
+        {"kind": "action", "name": "List developer interfaces", "syntax": "git help --developer-interfaces"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "history",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-history",
+      "children": [
+        {"kind": "action", "name": "Drop a commit from the current history", "syntax": "git history drop <commit>"},
+        {"kind": "action", "name": "Fold staged changes into an earlier commit", "syntax": "git history fixup <commit>"},
+        {"kind": "action", "name": "Fold staged changes in and edit the message", "syntax": "git history fixup <commit> --reedit-message"},
+        {"kind": "action", "name": "Edit an earlier commit message", "syntax": "git history reword <commit>"},
+        {"kind": "action", "name": "Split an earlier commit into two", "syntax": "git history split <commit> -- <pathspec>..."}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "hook",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-hook",
+      "children": [
+        {"kind": "action", "name": "Run a configured hook", "syntax": "git hook run <hook-name>"},
+        {"kind": "action", "name": "List configured commands for a hook", "syntax": "git hook list <hook-name>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "http-backend",
+      "category": "repository transport",
+      "source": "https://git-scm.com/docs/git-http-backend",
+      "children": [
+        {"kind": "action", "name": "Serve Git HTTP requests through CGI", "syntax": "git http-backend"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "http-fetch",
+      "category": "additional documented command",
+      "source": "https://git-scm.com/docs/git-http-fetch",
+      "children": [
+        {"kind": "action", "name": "Fetch objects needed for one commit", "syntax": "git http-fetch <commit> <url>"},
+        {"kind": "action", "name": "Fetch objects needed for commits read from standard input", "syntax": "git http-fetch --stdin <url>"},
+        {"kind": "action", "name": "Fetch a packfile directly", "syntax": "git http-fetch --packfile=<hash> <url>"},
+        {"kind": "action", "name": "Recover an interrupted fetch and verify reachable objects", "syntax": "git http-fetch --recover <commit> <url>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "http-push",
+      "category": "additional documented command",
+      "source": "https://git-scm.com/docs/git-http-push",
+      "children": [
+        {"kind": "action", "name": "Send selected refs to a WebDAV remote", "syntax": "git http-push <url> <ref>..."},
+        {"kind": "action", "name": "Verify that objects across the full ref history exist remotely", "syntax": "git http-push --all <url> <ref>..."},
+        {"kind": "action", "name": "Delete a remote branch", "syntax": "git http-push -d <url> <branch>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "imap-send",
+      "category": "other SCM and email",
+      "source": "https://git-scm.com/docs/git-imap-send",
+      "children": [
+        {"kind": "action", "name": "Upload patches to an IMAP drafts folder", "syntax": "git imap-send --draft < <mbox>"},
+        {"kind": "action", "name": "Upload messages without marking them as drafts", "syntax": "git imap-send --no-draft --folder=<folder> < <mbox>"},
+        {"kind": "action", "name": "List IMAP folders", "syntax": "git imap-send --list"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "index-pack",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-index-pack",
+      "children": [
+        {"kind": "action", "name": "Index an existing pack file", "syntax": "git index-pack <pack-file>"},
+        {"kind": "action", "name": "Receive a pack and build its index", "syntax": "git index-pack --stdin < <pack-file>"},
+        {"kind": "action", "name": "Complete and index a thin pack", "syntax": "git index-pack --stdin --fix-thin < <thin-pack-file>"},
+        {"kind": "action", "name": "Generate a reverse index", "syntax": "git index-pack --rev-index <pack-file>"},
+        {"kind": "action", "name": "Verify an existing pack and reverse index", "syntax": "git index-pack --verify --rev-index <pack-file>"},
+        {"kind": "action", "name": "Verify a pack as self-contained and connected", "syntax": "git index-pack --check-self-contained-and-connected <pack-file>"},
+        {"kind": "action", "name": "Receive and mark a promisor pack", "syntax": "git index-pack --stdin --promisor < <pack-file>"},
+        {"kind": "action", "name": "Receive a pack and protect it from repacking", "syntax": "git index-pack --stdin --keep < <pack-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "init",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-init",
+      "children": [
+        {"kind": "action", "name": "Initialize or reinitialize a repository", "syntax": "git init <directory>"},
+        {"kind": "action", "name": "Initialize a bare repository", "syntax": "git init --bare <directory>"},
+        {"kind": "action", "name": "Separate Git metadata from its worktree", "syntax": "git init --separate-git-dir <git-dir> <directory>"},
+        {"kind": "action", "name": "Initialize with shared permissions", "syntax": "git init --shared=<permissions> <directory>"},
+        {"kind": "action", "name": "Select the object hash format", "syntax": "git init --object-format=<format> <directory>"},
+        {"kind": "action", "name": "Select the ref storage format", "syntax": "git init --ref-format=<format> <directory>"}
+      ]
+    },
+    {"kind": "command", "name": "init-db", "category": "additional documented command", "source": "https://git-scm.com/docs/git-init-db", "aliasFor": "git init"},
+    {
+      "kind": "command",
+      "name": "instaweb",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-instaweb",
+      "children": [
+        {"kind": "action", "name": "Set up the web server and open the repository browser", "syntax": "git instaweb"},
+        {"kind": "action", "name": "Start the web server", "syntax": "git instaweb --start"},
+        {"kind": "action", "name": "Stop the web server", "syntax": "git instaweb --stop"},
+        {"kind": "action", "name": "Restart the web server", "syntax": "git instaweb --restart"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "interpret-trailers",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-interpret-trailers",
+      "children": [
+        {"kind": "action", "name": "Rewrite trailers and print the complete message", "syntax": "git interpret-trailers --trailer 'Signed-off-by: <identity>' <message-file>"},
+        {"kind": "action", "name": "Rewrite trailers in a message file", "syntax": "git interpret-trailers --in-place --trailer 'Signed-off-by: <identity>' <message-file>"},
+        {"kind": "action", "name": "Extract existing trailers without applying edits", "syntax": "git interpret-trailers --parse <message-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "last-modified",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-last-modified",
+      "children": [
+        {"kind": "action", "name": "Find the last modifying commit for each matching path", "syntax": "git last-modified <revision-range> -- <pathspec>"},
+        {"kind": "action", "name": "Find last modifying commits recursively", "syntax": "git last-modified --recursive <revision-range> -- <pathspec>"},
+        {"kind": "action", "name": "Include directories as well as files during recursive traversal", "syntax": "git last-modified --recursive --show-trees <revision-range> -- <pathspec>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "log",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-log",
+      "children": [
+        {"kind": "action", "name": "Walk the current history", "syntax": "git log"},
+        {"kind": "action", "name": "Walk a selected history or range", "syntax": "git log <revision-range>"},
+        {"kind": "action", "name": "Walk from all refs", "syntax": "git log --all"},
+        {"kind": "action", "name": "Follow the prior names of a single file", "syntax": "git log --follow -- <path>"},
+        {"kind": "action", "name": "Trace changes to a line range or function", "syntax": "git log -L <start>,<end>:<path>"},
+        {"kind": "action", "name": "Walk reflog entries instead of ancestry", "syntax": "git log --walk-reflogs <ref>"},
+        {"kind": "action", "name": "Walk only the first-parent chain", "syntax": "git log --first-parent <revision-range>"},
+        {"kind": "action", "name": "Find commits that change the occurrence count of a string", "syntax": "git log -S <string> <revision-range>"},
+        {"kind": "action", "name": "Find diffs with lines matching a pattern", "syntax": "git log -G <pattern> <revision-range>"},
+        {"kind": "action", "name": "Find commits that change occurrences of an object", "syntax": "git log --find-object=<object> <revision-range>"},
+        {"kind": "action", "name": "Inspect merge conflicts introduced by a recreated merge", "syntax": "git log --remerge-diff <revision-range>"},
+        {"kind": "action", "name": "Find commits touching currently conflicted paths", "syntax": "git log --merge"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "ls-files",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-ls-files",
+      "children": [
+        {
+          "kind": "group",
+          "name": "List by index or working-tree status",
+          "children": [
+            {"kind": "action", "name": "List tracked index entries", "syntax": "git ls-files"},
+            {"kind": "action", "name": "List tracked paths deleted from the working tree", "syntax": "git ls-files --deleted"},
+            {"kind": "action", "name": "List untracked paths", "syntax": "git ls-files --others --exclude-standard"},
+            {"kind": "action", "name": "List ignored paths", "syntax": "git ls-files --others --ignored --exclude-standard"},
+            {"kind": "action", "name": "List tracked paths changed in the working tree", "syntax": "git ls-files --modified"},
+            {"kind": "action", "name": "List unmerged entries", "syntax": "git ls-files --unmerged"},
+            {"kind": "action", "name": "List untracked paths that obstruct tracked paths", "syntax": "git ls-files --killed"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Inspect index data",
+          "children": [
+            {"kind": "action", "name": "Show index stages, modes, and object IDs", "syntax": "git ls-files --stage"},
+            {"kind": "action", "name": "Show resolve-undo entries", "syntax": "git ls-files --resolve-undo"},
+            {"kind": "action", "name": "Show line-ending data and attributes", "syntax": "git ls-files --eol"},
+            {"kind": "action", "name": "Match pathspecs using index and historical tree entries", "syntax": "git ls-files --error-unmatch --with-tree=<tree> -- <pathspec>"},
+            {"kind": "action", "name": "List files from active submodules as well", "syntax": "git ls-files --recurse-submodules"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "ls-remote",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-ls-remote",
+      "children": [
+        {"kind": "action", "name": "List references advertised by a remote", "syntax": "git ls-remote <remote>"},
+        {"kind": "action", "name": "List remote branch refs", "syntax": "git ls-remote --branches <remote>"},
+        {"kind": "action", "name": "List remote tag refs", "syntax": "git ls-remote --tags <remote>"},
+        {"kind": "action", "name": "Show symbolic ref targets advertised by the remote", "syntax": "git ls-remote --symref <remote>"},
+        {"kind": "action", "name": "Resolve a remote's URL without connecting", "syntax": "git ls-remote --get-url <remote>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "ls-tree",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-ls-tree",
+      "children": [
+        {"kind": "action", "name": "List entries in a tree", "syntax": "git ls-tree <tree>"},
+        {"kind": "action", "name": "List matching directory entries without their contents", "syntax": "git ls-tree -d <tree> -- <path>"},
+        {"kind": "action", "name": "List file entries recursively", "syntax": "git ls-tree -r <tree>"},
+        {"kind": "action", "name": "List both tree and file entries recursively", "syntax": "git ls-tree -r -t <tree>"},
+        {"kind": "action", "name": "Show blob sizes alongside the tree entries", "syntax": "git ls-tree -l <tree>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "mailinfo",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-mailinfo",
+      "children": [
+        {"kind": "action", "name": "Extract commit metadata, message, and patch from email", "syntax": "git mailinfo <message-file> <patch-file> < <email-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "mailsplit",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-mailsplit",
+      "children": [
+        {"kind": "action", "name": "Split an mbox into separate message files", "syntax": "git mailsplit -o<directory> <mbox>"},
+        {"kind": "action", "name": "Split an mboxrd mailbox and undo body escaping", "syntax": "git mailsplit --mboxrd -o<directory> <mbox>"},
+        {"kind": "action", "name": "Split a Maildir into numbered message files", "syntax": "git mailsplit -o<directory> <maildir>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "maintenance",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-maintenance",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Run maintenance",
+          "children": [
+            {"kind": "action", "name": "Run the configured tasks", "syntax": "git maintenance run"},
+            {"kind": "action", "name": "Run tasks when thresholds are met", "syntax": "git maintenance run --auto"},
+            {"kind": "action", "name": "Run tasks for a schedule", "syntax": "git maintenance run --schedule=<frequency>"},
+            {
+              "kind": "group",
+              "name": "Run one selected task",
+              "children": [
+                {"kind": "action", "name": "Rewrite commit graph", "syntax": "git maintenance run --task=commit-graph"},
+                {"kind": "action", "name": "Fetch into the prefetch namespace", "syntax": "git maintenance run --task=prefetch"},
+                {"kind": "action", "name": "Pack loose objects", "syntax": "git maintenance run --task=loose-objects"},
+                {"kind": "action", "name": "Repack incrementally", "syntax": "git maintenance run --task=incremental-repack"},
+                {"kind": "action", "name": "Repack using a geometric progression", "syntax": "git maintenance run --task=geometric-repack"},
+                {"kind": "action", "name": "Run full garbage collection", "syntax": "git maintenance run --task=gc"},
+                {"kind": "action", "name": "Pack refs", "syntax": "git maintenance run --task=pack-refs"},
+                {"kind": "action", "name": "Expire reflogs", "syntax": "git maintenance run --task=reflog-expire"},
+                {"kind": "action", "name": "Expire recorded conflict resolutions", "syntax": "git maintenance run --task=rerere-gc"},
+                {"kind": "action", "name": "Prune obsolete worktree records", "syntax": "git maintenance run --task=worktree-prune"}
+              ]
+            }
+          ]
+        },
+        {"kind": "action", "name": "Test whether maintenance is needed", "syntax": "git maintenance is-needed"},
+        {"kind": "action", "name": "Register the repository", "syntax": "git maintenance register"},
+        {"kind": "action", "name": "Unregister the repository", "syntax": "git maintenance unregister"},
+        {"kind": "action", "name": "Start background scheduling", "syntax": "git maintenance start"},
+        {"kind": "action", "name": "Stop background scheduling", "syntax": "git maintenance stop"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "merge",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-merge",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Choose how to integrate",
+          "children": [
+            {"kind": "action", "name": "Fast-forward if possible or create a merge commit", "syntax": "git merge <branch>"},
+            {"kind": "action", "name": "Allow fast-forward only", "syntax": "git merge --ff-only <branch>"},
+            {"kind": "action", "name": "Make a merge commit even when fast-forward is possible", "syntax": "git merge --no-ff <branch>"},
+            {"kind": "action", "name": "Prepare the merge and stop before committing", "syntax": "git merge --no-ff --no-commit <branch>"},
+            {"kind": "action", "name": "Prepare a squash without recording a merge", "syntax": "git merge --squash <branch>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Choose a merge strategy",
+          "children": [
+            {"kind": "action", "name": "Merge two heads using ort", "syntax": "git merge -s ort <branch>"},
+            {"kind": "action", "name": "Merge two heads using resolve", "syntax": "git merge -s resolve <branch>"},
+            {"kind": "action", "name": "Merge multiple heads using octopus", "syntax": "git merge -s octopus <branch-a> <branch-b>"},
+            {"kind": "action", "name": "Record a merge while keeping the current tree", "syntax": "git merge -s ours <branch>"},
+            {"kind": "action", "name": "Align trees using the subtree strategy", "syntax": "git merge -s subtree <branch>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Choose how ort handles conflicting hunks",
+          "children": [
+            {"kind": "action", "name": "Favor our side for conflict hunks", "syntax": "git merge -X ours <branch>"},
+            {"kind": "action", "name": "Favor their side for conflict hunks", "syntax": "git merge -X theirs <branch>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "In-progress merge",
+          "children": [
+            {"kind": "action", "name": "Continue after resolving", "syntax": "git merge --continue"},
+            {"kind": "action", "name": "Abort and try to restore the pre-merge state", "syntax": "git merge --abort"},
+            {"kind": "action", "name": "Forget the merge and keep index and worktree state", "syntax": "git merge --quit"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "merge-base",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-merge-base",
+      "children": [
+        {"kind": "action", "name": "Find a best common ancestor", "syntax": "git merge-base <commit-a> <commit-b>"},
+        {"kind": "action", "name": "Find all best common ancestors", "syntax": "git merge-base --all <commit-a> <commit-b>"},
+        {"kind": "action", "name": "Find a common ancestor for an octopus merge", "syntax": "git merge-base --octopus <commit-a> <commit-b> <commit-c>"},
+        {"kind": "action", "name": "Test whether one commit is an ancestor of another", "syntax": "git merge-base --is-ancestor <ancestor> <descendant>"},
+        {"kind": "action", "name": "Find commits not reachable from the other supplied commits", "syntax": "git merge-base --independent <commit-a> <commit-b>"},
+        {"kind": "action", "name": "Find where an earlier ref tip forked using its reflog", "syntax": "git merge-base --fork-point <ref> <commit>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "merge-file",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-merge-file",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Merge sources and destinations",
+          "children": [
+            {"kind": "action", "name": "Merge files in place", "syntax": "git merge-file <current> <base> <other>"},
+            {"kind": "action", "name": "Send the merged content to standard output", "syntax": "git merge-file --stdout <current> <base> <other>"},
+            {"kind": "action", "name": "Merge repository blobs and store the resulting blob", "syntax": "git merge-file --object-id <current-oid> <base-oid> <other-oid>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Resolve conflicting lines",
+          "children": [
+            {"kind": "action", "name": "Favor the current side", "syntax": "git merge-file --ours <current> <base> <other>"},
+            {"kind": "action", "name": "Favor the other side", "syntax": "git merge-file --theirs <current> <base> <other>"},
+            {"kind": "action", "name": "Keep lines from both sides", "syntax": "git merge-file --union <current> <base> <other>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "merge-index",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-merge-index",
+      "children": [
+        {"kind": "action", "name": "Run a merge program for selected paths", "syntax": "git merge-index <merge-program> -- <path>"},
+        {"kind": "action", "name": "Run a merge program for all unmerged entries", "syntax": "git merge-index <merge-program> -a"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "merge-one-file",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-merge-one-file",
+      "children": [
+        {"kind": "action", "name": "Resolve one path using its three staged versions", "syntax": "git merge-one-file <base-blob> <ours-blob> <theirs-blob> <path> <base-mode> <ours-mode> <theirs-mode>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "merge-tree",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-merge-tree",
+      "children": [
+        {"kind": "action", "name": "Merge two histories and write a tree", "syntax": "git merge-tree <branch1> <branch2>"},
+        {"kind": "action", "name": "Batch merge pairs from standard input", "syntax": "git merge-tree --stdin < <merge-pairs-file>"},
+        {"kind": "action", "name": "Test whether two histories merge cleanly", "syntax": "git merge-tree --quiet <branch1> <branch2>"},
+        {"kind": "action", "name": "Run the deprecated trivial merge", "syntax": "git merge-tree --trivial-merge <base-tree> <branch1> <branch2>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "mergetool",
+      "category": "ancillary manipulation",
+      "source": "https://git-scm.com/docs/git-mergetool",
+      "children": [
+        {"kind": "action", "name": "Resolve conflicts using a merge tool", "syntax": "git mergetool -- <path>"},
+        {"kind": "action", "name": "List available merge tools", "syntax": "git mergetool --tool-help"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "mktag",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-mktag",
+      "children": [
+        {"kind": "action", "name": "Validate and write an annotated tag object", "syntax": "git mktag < <tag-description>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "mktree",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-mktree",
+      "children": [
+        {"kind": "action", "name": "Build a tree object from entry records", "syntax": "git mktree < <tree-entries>"},
+        {"kind": "action", "name": "Build multiple tree objects from entry batches", "syntax": "git mktree --batch < <tree-batches>"},
+        {"kind": "action", "name": "Build a tree with referenced objects missing locally", "syntax": "git mktree --missing < <tree-entries>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "multi-pack-index",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-multi-pack-index",
+      "children": [
+        {
+          "kind": "group",
+          "name": "write",
+          "children": [
+            {"kind": "action", "name": "Build a multi-pack index", "syntax": "git multi-pack-index write"},
+            {"kind": "action", "name": "Build an index over selected packs", "syntax": "git multi-pack-index write --stdin-packs < <pack-index-list>"},
+            {"kind": "action", "name": "Write a multi-pack index and bitmap", "syntax": "git multi-pack-index write --bitmap"},
+            {"kind": "action", "name": "Extend or migrate to an incremental index", "syntax": "git multi-pack-index write --incremental"},
+            {"kind": "action", "name": "Write an incremental layer without updating the chain", "syntax": "git multi-pack-index write --incremental --no-write-chain-file"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "compact",
+          "children": [
+            {"kind": "action", "name": "Compact a layer range into a standalone index", "syntax": "git multi-pack-index compact <from> <to>"},
+            {"kind": "action", "name": "Compact a layer range in the index chain", "syntax": "git multi-pack-index compact --incremental <from> <to>"}
+          ]
+        },
+        {"kind": "action", "name": "verify", "syntax": "git multi-pack-index verify"},
+        {"kind": "action", "name": "expire", "syntax": "git multi-pack-index expire"},
+        {"kind": "action", "name": "repack", "syntax": "git multi-pack-index repack"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "mv",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-mv",
+      "children": [
+        {"kind": "action", "name": "Move or rename tracked paths", "syntax": "git mv <source> <destination>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "name-rev",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-name-rev",
+      "children": [
+        {"kind": "action", "name": "Find symbolic names for selected revisions", "syntax": "git name-rev <commit>"},
+        {"kind": "action", "name": "Name the commits reachable from all refs", "syntax": "git name-rev --all"},
+        {"kind": "action", "name": "Annotate object IDs embedded in text", "syntax": "git name-rev --annotate-stdin < <text-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "notes",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-notes",
+      "children": [
+        {"kind": "action", "name": "List annotated objects and note IDs", "syntax": "git notes list"},
+        {"kind": "action", "name": "Look up the note ID for one object", "syntax": "git notes list <object>"},
+        {"kind": "action", "name": "Show a note's content", "syntax": "git notes show <object>"},
+        {"kind": "action", "name": "Add a note", "syntax": "git notes add -m <message> <object>"},
+        {"kind": "action", "name": "Copy a note", "syntax": "git notes copy <from-object> <to-object>"},
+        {"kind": "action", "name": "Copy notes for a list of object pairs", "syntax": "git notes copy --stdin"},
+        {"kind": "action", "name": "Append to a note", "syntax": "git notes append -m <message> <object>"},
+        {"kind": "action", "name": "Edit a note", "syntax": "git notes edit <object>"},
+        {
+          "kind": "group",
+          "name": "Merge note histories",
+          "children": [
+            {"kind": "action", "name": "Merge notes and resolve conflicts manually", "syntax": "git notes merge -s manual <notes-ref>"},
+            {"kind": "action", "name": "Keep existing notes on conflict", "syntax": "git notes merge -s ours <notes-ref>"},
+            {"kind": "action", "name": "Take incoming notes on conflict", "syntax": "git notes merge -s theirs <notes-ref>"},
+            {"kind": "action", "name": "Concatenate conflicting note contents", "syntax": "git notes merge -s union <notes-ref>"},
+            {"kind": "action", "name": "Combine lines and remove duplicates", "syntax": "git notes merge -s cat_sort_uniq <notes-ref>"},
+            {"kind": "action", "name": "Commit a resolved notes merge", "syntax": "git notes merge --commit"},
+            {"kind": "action", "name": "Abort a notes merge", "syntax": "git notes merge --abort"}
+          ]
+        },
+        {"kind": "action", "name": "Remove notes", "syntax": "git notes remove <object>..."},
+        {"kind": "action", "name": "Prune notes for missing objects", "syntax": "git notes prune"},
+        {"kind": "action", "name": "Show the active notes ref", "syntax": "git notes get-ref"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "p4",
+      "category": "other SCM and email",
+      "source": "https://git-scm.com/docs/git-p4",
+      "children": [
+        {"kind": "action", "name": "Clone a Perforce depot", "syntax": "git p4 clone <depot-path>"},
+        {"kind": "action", "name": "Sync Perforce changes into Git", "syntax": "git p4 sync"},
+        {"kind": "action", "name": "Sync with Perforce and rebase local commits", "syntax": "git p4 rebase"},
+        {
+          "kind": "group",
+          "name": "Submit",
+          "children": [
+            {"kind": "action", "name": "Submit Git commits to Perforce", "syntax": "git p4 submit"},
+            {"kind": "action", "name": "Prepare a change without submitting it", "syntax": "git p4 submit --prepare-p4-only"},
+            {"kind": "action", "name": "Create shelved changelists", "syntax": "git p4 submit --shelve"},
+            {"kind": "action", "name": "Update an existing shelved changelist", "syntax": "git p4 submit --update-shelve <changelist>"}
+          ]
+        },
+        {"kind": "action", "name": "List imported Perforce branches", "syntax": "git p4 branches"},
+        {"kind": "action", "name": "Unshelve a Perforce changelist into Git", "syntax": "git p4 unshelve <changelist>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "pack-objects",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-pack-objects",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Select the input",
+          "children": [
+            {"kind": "action", "name": "Pack explicitly listed objects", "syntax": "git pack-objects <base-name> < <object-list>"},
+            {"kind": "action", "name": "Pack objects reachable from revision expressions", "syntax": "git pack-objects --revs <base-name> < <revision-list>"},
+            {"kind": "action", "name": "Pack objects reachable from repository refs", "syntax": "git pack-objects --all <base-name> </dev/null"},
+            {"kind": "action", "name": "Pack from selected existing packfiles", "syntax": "git pack-objects --stdin-packs <base-name> < <pack-list>"},
+            {"kind": "action", "name": "Pack from existing packfiles and follow referenced objects", "syntax": "git pack-objects --stdin-packs=follow <base-name> < <pack-list>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Create or stream packs",
+          "children": [
+            {"kind": "action", "name": "Stream a pack instead of creating pack files", "syntax": "git pack-objects --stdout < <object-list>"},
+            {"kind": "action", "name": "Stream a thin pack against known objects", "syntax": "git pack-objects --revs --thin --stdout < <revision-list>"},
+            {"kind": "action", "name": "Create a cruft pack for unreachable objects", "syntax": "git pack-objects --cruft <base-name> < <pack-list>"},
+            {"kind": "action", "name": "Pack previously loose unreachable objects", "syntax": "git pack-objects --all --pack-loose-unreachable <base-name> </dev/null"},
+            {"kind": "action", "name": "Leave unreachable packed objects in loose form", "syntax": "git pack-objects --all --unpack-unreachable <base-name> </dev/null"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "pack-redundant",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-pack-redundant",
+      "children": [
+        {"kind": "action", "name": "Find redundant packs among named packs", "syntax": "git pack-redundant --i-still-use-this <pack-file>"},
+        {"kind": "action", "name": "Find redundant packs across the repository", "syntax": "git pack-redundant --i-still-use-this --all"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "pack-refs",
+      "category": "ancillary manipulation",
+      "source": "https://git-scm.com/docs/git-pack-refs",
+      "children": [
+        {"kind": "action", "name": "Pack tags and already packed refs", "syntax": "git pack-refs"},
+        {"kind": "action", "name": "Pack all eligible refs", "syntax": "git pack-refs --all"},
+        {"kind": "action", "name": "Pack a selected ref namespace", "syntax": "git pack-refs --include 'refs/heads/topic/*'"},
+        {"kind": "action", "name": "Pack refs according to backend maintenance thresholds", "syntax": "git pack-refs --auto"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "patch-id",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-patch-id",
+      "children": [
+        {"kind": "action", "name": "Compute order-independent patch IDs", "syntax": "git patch-id --stable < <patch-file>"},
+        {"kind": "action", "name": "Compute legacy patch IDs", "syntax": "git patch-id --unstable < <patch-file>"},
+        {"kind": "action", "name": "Compute patch IDs that preserve whitespace", "syntax": "git patch-id --verbatim < <patch-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "prune",
+      "category": "ancillary manipulation",
+      "source": "https://git-scm.com/docs/git-prune",
+      "children": [
+        {"kind": "action", "name": "Prune unreachable loose objects and redundant loose copies", "syntax": "git prune"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "prune-packed",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-prune-packed",
+      "children": [
+        {"kind": "action", "name": "Remove loose copies of packed objects", "syntax": "git prune-packed"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "pull",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-pull",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Merge fetched changes",
+          "children": [
+            {"kind": "action", "name": "Integrate using merge", "syntax": "git pull --no-rebase <remote> <branch>"},
+            {"kind": "action", "name": "Allow only a fast-forward", "syntax": "git pull --ff-only <remote> <branch>"},
+            {"kind": "action", "name": "Prepare a squash from fetched changes", "syntax": "git pull --squash <remote> <branch>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Rebase onto fetched changes",
+          "children": [
+            {"kind": "action", "name": "Replay local commits", "syntax": "git pull --rebase <remote> <branch>"},
+            {"kind": "action", "name": "Recreate local merge commits", "syntax": "git pull --rebase=merges <remote> <branch>"},
+            {"kind": "action", "name": "Edit the replay interactively", "syntax": "git pull --rebase=interactive <remote> <branch>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "push",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-push",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Publish refs",
+          "children": [
+            {"kind": "action", "name": "Push the default ref selection", "syntax": "git push <remote>"},
+            {"kind": "action", "name": "Push a selected ref mapping", "syntax": "git push <remote> <refspec>"},
+            {"kind": "action", "name": "Push all branches", "syntax": "git push --all <remote>"},
+            {"kind": "action", "name": "Push tags", "syntax": "git push --tags <remote>"},
+            {"kind": "action", "name": "Push matching annotated tags along with branches", "syntax": "git push --follow-tags <remote>"},
+            {"kind": "action", "name": "Mirror all refs including deletions", "syntax": "git push --mirror <remote>"},
+            {"kind": "action", "name": "Push and set a local branch's upstream", "syntax": "git push --set-upstream <remote> <branch>"},
+            {"kind": "action", "name": "Verify submodule commits are available remotely before pushing", "syntax": "git push --recurse-submodules=check <remote>"},
+            {"kind": "action", "name": "Push needed submodule commits with the parent", "syntax": "git push --recurse-submodules=on-demand <remote>"},
+            {"kind": "action", "name": "Push only submodules", "syntax": "git push --recurse-submodules=only <remote>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Delete remote refs",
+          "children": [
+            {"kind": "action", "name": "Delete selected refs", "syntax": "git push --delete <remote> <ref>..."},
+            {"kind": "action", "name": "Delete refs that lack a matching local ref", "syntax": "git push --prune <remote> <refspec>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Replace remote history",
+          "children": [
+            {"kind": "action", "name": "Allow a forced update", "syntax": "git push --force <remote> <refspec>"},
+            {"kind": "action", "name": "Require the expected old value for a forced update", "syntax": "git push --force-with-lease=<ref>:<expected> <remote> <refspec>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "quiltimport",
+      "category": "other SCM and email",
+      "source": "https://git-scm.com/docs/git-quiltimport",
+      "children": [
+        {"kind": "action", "name": "Apply a quilt patch series as Git commits", "syntax": "git quiltimport --series <series-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "range-diff",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-range-diff",
+      "children": [
+        {"kind": "action", "name": "Compare two versions of a commit series", "syntax": "git range-diff <range-a> <range-b>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "read-tree",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-read-tree",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Populate the index",
+          "children": [
+            {"kind": "action", "name": "Read a tree into the index", "syntax": "git read-tree <tree>"},
+            {"kind": "action", "name": "Empty the index", "syntax": "git read-tree --empty"},
+            {"kind": "action", "name": "Read a tree under a path prefix", "syntax": "git read-tree --prefix=<directory>/ <tree>"},
+            {"kind": "action", "name": "Write the result to a separate index file", "syntax": "git read-tree --index-output=<index> <tree>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Merge tree entries",
+          "children": [
+            {"kind": "action", "name": "Merge a single tree into the current index", "syntax": "git read-tree -m <tree>"},
+            {"kind": "action", "name": "Perform a two-tree fast-forward merge", "syntax": "git read-tree -m <old-tree> <new-tree>"},
+            {"kind": "action", "name": "Perform a three-tree merge", "syntax": "git read-tree -m <base-tree> <ours-tree> <theirs-tree>"},
+            {"kind": "action", "name": "Reset the index and discard unresolved entries", "syntax": "git read-tree --reset <tree>"},
+            {"kind": "action", "name": "Update the working tree as well as the index", "syntax": "git read-tree -m -u <old-tree> <new-tree>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "rebase",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-rebase",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Choose the base and commits",
+          "children": [
+            {"kind": "action", "name": "Replay commits on their upstream", "syntax": "git rebase <upstream>"},
+            {"kind": "action", "name": "Replay on a different base", "syntax": "git rebase --onto <new-base> <old-upstream> <branch>"},
+            {"kind": "action", "name": "Replay from the root", "syntax": "git rebase --root"},
+            {"kind": "action", "name": "Keep the existing merge base", "syntax": "git rebase --keep-base <upstream>"},
+            {"kind": "action", "name": "Select commits using the upstream's reflog", "syntax": "git rebase --fork-point <upstream>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Choose how to replay",
+          "children": [
+            {"kind": "action", "name": "Use the apply backend", "syntax": "git rebase --apply <upstream>"},
+            {"kind": "action", "name": "Use the merge backend", "syntax": "git rebase --merge <upstream>"},
+            {"kind": "action", "name": "Edit the replay plan interactively", "syntax": "git rebase --interactive <upstream>"},
+            {"kind": "action", "name": "Arrange fixup and squash commits automatically", "syntax": "git rebase --interactive --autosquash <upstream>"},
+            {"kind": "action", "name": "Recreate merges without rebasing cousin commits", "syntax": "git rebase --rebase-merges=no-rebase-cousins <upstream>"},
+            {"kind": "action", "name": "Recreate merges and rebase cousin commits", "syntax": "git rebase --rebase-merges=rebase-cousins <upstream>"},
+            {"kind": "action", "name": "Run a command after each replayed commit", "syntax": "git rebase --exec <command> <upstream>"},
+            {"kind": "action", "name": "Update other branches pointing into rewritten history", "syntax": "git rebase --update-refs <upstream>"},
+            {"kind": "action", "name": "Reapply changes already present upstream", "syntax": "git rebase --reapply-cherry-picks <upstream>"},
+            {"kind": "action", "name": "Keep commits that become empty during replay", "syntax": "git rebase --empty=keep <upstream>"},
+            {"kind": "action", "name": "Stop when a commit becomes empty during replay", "syntax": "git rebase --empty=stop <upstream>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "In-progress rebase",
+          "children": [
+            {"kind": "action", "name": "Continue after resolving", "syntax": "git rebase --continue"},
+            {"kind": "action", "name": "Skip current patch", "syntax": "git rebase --skip"},
+            {"kind": "action", "name": "Abort and restore the original branch", "syntax": "git rebase --abort"},
+            {"kind": "action", "name": "End the rebase while keeping current state", "syntax": "git rebase --quit"},
+            {"kind": "action", "name": "Edit the remaining replay plan", "syntax": "git rebase --edit-todo"},
+            {"kind": "action", "name": "Show the current patch", "syntax": "git rebase --show-current-patch"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Interactive todo",
+          "children": [
+            {"kind": "action", "name": "Replay the commit", "input": {"channel": "todo file", "text": "pick <commit>"}, "syntax": "git rebase --interactive <upstream>"},
+            {"kind": "action", "name": "Replay and edit the commit message", "input": {"channel": "todo file", "text": "reword <commit>"}, "syntax": "git rebase --interactive <upstream>"},
+            {"kind": "action", "name": "Replay and stop to amend or split the commit", "input": {"channel": "todo file", "text": "edit <commit>"}, "syntax": "git rebase --interactive <upstream>"},
+            {"kind": "action", "name": "Combine a commit with the preceding commit and edit the message", "input": {"channel": "todo file", "text": "squash <commit>"}, "syntax": "git rebase --interactive <upstream>"},
+            {"kind": "action", "name": "Combine a commit and keep the preceding message", "input": {"channel": "todo file", "text": "fixup <commit>"}, "syntax": "git rebase --interactive <upstream>"},
+            {"kind": "action", "name": "Combine a commit and use its message", "input": {"channel": "todo file", "text": "fixup -C <commit>"}, "syntax": "git rebase --interactive <upstream>"},
+            {"kind": "action", "name": "Combine a commit and edit its message", "input": {"channel": "todo file", "text": "fixup -c <commit>"}, "syntax": "git rebase --interactive <upstream>"},
+            {"kind": "action", "name": "Drop a commit", "input": {"channel": "todo file", "text": "drop <commit>"}, "syntax": "git rebase --interactive <upstream>"},
+            {"kind": "action", "name": "Pause the replay", "input": {"channel": "todo file", "text": "break"}, "syntax": "git rebase --interactive <upstream>"},
+            {"kind": "action", "name": "Run a shell command during replay", "input": {"channel": "todo file", "text": "exec <command>"}, "syntax": "git rebase --interactive <upstream>"},
+            {"kind": "action", "name": "Label the commit at HEAD", "input": {"channel": "todo file", "text": "label <label>"}, "syntax": "git rebase --interactive --rebase-merges <upstream>"},
+            {"kind": "action", "name": "Move HEAD, index, and worktree to a label", "input": {"channel": "todo file", "text": "reset <label>"}, "syntax": "git rebase --interactive --rebase-merges <upstream>"},
+            {"kind": "action", "name": "Recreate a merge and reuse its message", "input": {"channel": "todo file", "text": "merge -C <commit> <label>"}, "syntax": "git rebase --interactive --rebase-merges <upstream>"},
+            {"kind": "action", "name": "Recreate a merge and edit its message", "input": {"channel": "todo file", "text": "merge -c <commit> <label>"}, "syntax": "git rebase --interactive --rebase-merges <upstream>"},
+            {"kind": "action", "name": "Update a ref to this point when the rebase finishes", "input": {"channel": "todo file", "text": "update-ref <ref>"}, "syntax": "git rebase --interactive --update-refs <upstream>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "receive-pack",
+      "category": "additional documented command",
+      "source": "https://git-scm.com/docs/git-receive-pack",
+      "children": [
+        {"kind": "action", "name": "Receive refs and objects on the server side for a push", "syntax": "git receive-pack <git-dir>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "reflog",
+      "category": "ancillary manipulation",
+      "source": "https://git-scm.com/docs/git-reflog",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Read reflogs",
+          "children": [
+            {"kind": "action", "name": "Show entries for one ref", "syntax": "git reflog show <ref>"},
+            {"kind": "action", "name": "List refs with reflogs", "syntax": "git reflog list"},
+            {"kind": "action", "name": "Test whether a ref has a reflog", "syntax": "git reflog exists <ref>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Change reflogs",
+          "children": [
+            {"kind": "action", "name": "Append a reflog entry", "syntax": "git reflog write <ref> <old-oid> <new-oid> <message>"},
+            {"kind": "action", "name": "Remove one or more entries", "syntax": "git reflog delete <ref>@{<specifier>}"},
+            {"kind": "action", "name": "Delete a reflog", "syntax": "git reflog drop <ref>..."},
+            {"kind": "action", "name": "Delete all reflogs", "syntax": "git reflog drop --all"},
+            {"kind": "action", "name": "Expire entries in selected reflogs", "syntax": "git reflog expire <ref>..."},
+            {"kind": "action", "name": "Expire entries across all reflogs", "syntax": "git reflog expire --all"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "refs",
+      "category": "ancillary manipulation",
+      "source": "https://git-scm.com/docs/git-refs",
+      "children": [
+        {"kind": "action", "name": "Migrate the ref storage backend", "syntax": "git refs migrate --ref-format=<format>"},
+        {"kind": "action", "name": "Verify reference database consistency", "syntax": "git refs verify"},
+        {"kind": "action", "name": "List refs", "syntax": "git refs list"},
+        {"kind": "action", "name": "Test whether a ref exists", "syntax": "git refs exists <ref>"},
+        {"kind": "action", "name": "Optimize ref storage", "syntax": "git refs optimize"},
+        {"kind": "action", "name": "Create a ref", "syntax": "git refs create <ref> <new-value>"},
+        {"kind": "action", "name": "Delete a ref", "syntax": "git refs delete <ref>"},
+        {"kind": "action", "name": "Update a ref", "syntax": "git refs update <ref> <new-value>"},
+        {"kind": "action", "name": "Rename a ref", "syntax": "git refs rename <old-ref> <new-ref>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "remote",
+      "category": "ancillary manipulation",
+      "source": "https://git-scm.com/docs/git-remote",
+      "children": [
+        {"kind": "action", "name": "List known remotes", "syntax": "git remote"},
+        {"kind": "action", "name": "Show remote information", "syntax": "git remote show <remote>"},
+        {"kind": "action", "name": "Show cached information without querying the remote", "syntax": "git remote show -n <remote>"},
+        {
+          "kind": "group",
+          "name": "Add or remove remote definitions",
+          "children": [
+            {"kind": "action", "name": "Add a remote", "syntax": "git remote add <remote> <url>"},
+            {"kind": "action", "name": "Add and fetch a remote", "syntax": "git remote add -f <remote> <url>"},
+            {"kind": "action", "name": "Add a fetch mirror", "syntax": "git remote add --mirror=fetch <remote> <url>"},
+            {"kind": "action", "name": "Add a push mirror", "syntax": "git remote add --mirror=push <remote> <url>"},
+            {"kind": "action", "name": "Rename a remote", "syntax": "git remote rename <old> <new>"},
+            {"kind": "action", "name": "Remove a remote and its tracking refs", "syntax": "git remote remove <remote>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Change tracking",
+          "children": [
+            {"kind": "action", "name": "Set the default remote branch explicitly", "syntax": "git remote set-head <remote> <branch>"},
+            {"kind": "action", "name": "Discover and set the default remote branch", "syntax": "git remote set-head <remote> --auto"},
+            {"kind": "action", "name": "Remove the default remote branch pointer", "syntax": "git remote set-head <remote> --delete"},
+            {"kind": "action", "name": "Replace tracked branches", "syntax": "git remote set-branches <remote> <branch>..."},
+            {"kind": "action", "name": "Add tracked branches", "syntax": "git remote set-branches --add <remote> <branch>..."}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Manage URLs",
+          "children": [
+            {"kind": "action", "name": "Get fetch URLs", "syntax": "git remote get-url --all <remote>"},
+            {"kind": "action", "name": "Get push URLs", "syntax": "git remote get-url --push --all <remote>"},
+            {"kind": "action", "name": "Replace a fetch URL", "syntax": "git remote set-url <remote> <new-url>"},
+            {"kind": "action", "name": "Replace a push URL", "syntax": "git remote set-url --push <remote> <new-url>"},
+            {"kind": "action", "name": "Add a fetch URL", "syntax": "git remote set-url --add <remote> <url>"},
+            {"kind": "action", "name": "Add a push URL", "syntax": "git remote set-url --add --push <remote> <url>"},
+            {"kind": "action", "name": "Delete matching fetch URLs", "syntax": "git remote set-url --delete <remote> <url-pattern>"},
+            {"kind": "action", "name": "Delete matching push URLs", "syntax": "git remote set-url --delete --push <remote> <url-pattern>"}
+          ]
+        },
+        {"kind": "action", "name": "Remove stale remote-tracking refs without fetching", "syntax": "git remote prune <remote>"},
+        {"kind": "action", "name": "Fetch updates for a remote or group", "syntax": "git remote update <remote-or-group>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "remote-ext",
+      "category": "additional documented command",
+      "source": "https://git-scm.com/docs/git-remote-ext",
+      "children": [
+        {"kind": "action", "name": "Bridge Git transport over an external command", "syntax": "git remote-ext <remote> <transport-url>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "remote-fd",
+      "category": "additional documented command",
+      "source": "https://git-scm.com/docs/git-remote-fd",
+      "children": [
+        {"kind": "action", "name": "Bridge Git transport over existing file descriptors", "syntax": "git remote-fd <remote> <transport-url>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "repack",
+      "category": "ancillary manipulation",
+      "source": "https://git-scm.com/docs/git-repack",
+      "children": [
+        {"kind": "action", "name": "Pack unpacked objects incrementally", "syntax": "git repack"},
+        {"kind": "action", "name": "Consolidate reachable objects", "syntax": "git repack -ad"},
+        {"kind": "action", "name": "Keep unreachable objects loose", "syntax": "git repack -Ad"},
+        {"kind": "action", "name": "Keep unreachable objects in the main pack", "syntax": "git repack -ad --keep-unreachable"},
+        {"kind": "action", "name": "Pack unreachable objects separately", "syntax": "git repack --cruft -d"},
+        {"kind": "action", "name": "Back up expired unreachable objects", "syntax": "git repack --cruft -d --cruft-expiration=<date> --expire-to=<directory>"},
+        {"kind": "action", "name": "Repack to restore a geometric pack progression", "syntax": "git repack --geometric=2"},
+        {"kind": "action", "name": "Separate filtered objects into their own pack", "syntax": "git repack -ad --filter=blob:limit=<size>"},
+        {"kind": "action", "name": "Write the filtered pack to another directory", "syntax": "git repack -ad --filter=blob:limit=<size> --filter-to=<directory>"},
+        {"kind": "action", "name": "Drop recoverable filtered objects from local storage", "syntax": "git repack -a --filter=blob:limit=<size> --drop-filtered"},
+        {"kind": "action", "name": "Write a reachability bitmap", "syntax": "git repack -a --write-bitmap-index"},
+        {"kind": "action", "name": "Write a flat multi-pack index", "syntax": "git repack --write-midx"},
+        {"kind": "action", "name": "Write an incremental multi-pack index", "syntax": "git repack --write-midx=incremental"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "replace",
+      "category": "ancillary manipulation",
+      "source": "https://git-scm.com/docs/git-replace",
+      "children": [
+        {"kind": "action", "name": "Create a replacement ref", "syntax": "git replace <object> <replacement>"},
+        {"kind": "action", "name": "Edit an object and create a replacement", "syntax": "git replace --edit <object>"},
+        {"kind": "action", "name": "Create a replacement commit with different parents", "syntax": "git replace --graft <commit> <parent>"},
+        {"kind": "action", "name": "Convert graft entries to replacement refs", "syntax": "git replace --convert-graft-file"},
+        {"kind": "action", "name": "Delete replacement refs", "syntax": "git replace -d <object>"},
+        {"kind": "action", "name": "List replacement refs", "syntax": "git replace -l"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "replay",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-replay",
+      "children": [
+        {"kind": "action", "name": "Replay a range onto a new base", "syntax": "git replay --onto=<base> <revision-range>"},
+        {"kind": "action", "name": "Replay a range and update all contained branches", "syntax": "git replay --onto=<base> --contained <revision-range>"},
+        {"kind": "action", "name": "Replay a range and advance a target branch", "syntax": "git replay --advance=<branch> <revision-range>"},
+        {"kind": "action", "name": "Revert a range onto a target branch", "syntax": "git replay --revert=<branch> <revision-range>"},
+        {"kind": "action", "name": "Replay a range and update an explicit ref", "syntax": "git replay --onto=<base> --ref=<full-ref> <revision-range>"},
+        {"kind": "action", "name": "Replay a range as linear history", "syntax": "git replay --onto=<base> --linearize <revision-range>"},
+        {"kind": "action", "name": "Replay a range and print ref-update commands", "syntax": "git replay --onto=<base> --ref-action=print <revision-range>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "repo",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-repo",
+      "children": [
+        {
+          "kind": "group",
+          "name": "info",
+          "children": [
+            {"kind": "action", "name": "Read repository layout properties", "syntax": "git repo info layout.bare layout.shallow"},
+            {"kind": "action", "name": "Read the object storage format", "syntax": "git repo info object.format"},
+            {"kind": "action", "name": "Read the common repository directory", "syntax": "git repo info path.commondir.absolute"},
+            {"kind": "action", "name": "Read the Git directory", "syntax": "git repo info path.gitdir.absolute"},
+            {"kind": "action", "name": "Read the reference storage format", "syntax": "git repo info references.format"},
+            {"kind": "action", "name": "Read all repository metadata values", "syntax": "git repo info --all"},
+            {"kind": "action", "name": "List supported metadata keys", "syntax": "git repo info --keys"}
+          ]
+        },
+        {"kind": "action", "name": "structure", "syntax": "git repo structure"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "request-pull",
+      "category": "other SCM and email",
+      "source": "https://git-scm.com/docs/git-request-pull",
+      "children": [
+        {"kind": "action", "name": "Generate a pull request summary", "syntax": "git request-pull <start> <url> <end>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "rerere",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-rerere",
+      "children": [
+        {"kind": "action", "name": "Record or reuse conflict resolutions", "syntax": "git rerere"},
+        {"kind": "action", "name": "Clear current conflict-resolution metadata", "syntax": "git rerere clear"},
+        {"kind": "action", "name": "Forget recorded resolutions for paths", "syntax": "git rerere forget <pathspec>"},
+        {"kind": "action", "name": "Show changes in current resolutions", "syntax": "git rerere diff"},
+        {"kind": "action", "name": "List conflicts whose resolutions will be recorded", "syntax": "git rerere status"},
+        {"kind": "action", "name": "List conflicts not auto-resolved", "syntax": "git rerere remaining"},
+        {"kind": "action", "name": "Prune old conflict-resolution records", "syntax": "git rerere gc"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "reset",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-reset",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Reset to a commit",
+          "children": [
+            {"kind": "action", "name": "Move HEAD, preserving the index and worktree", "syntax": "git reset --soft <commit>"},
+            {"kind": "action", "name": "Move HEAD and reset the index", "syntax": "git reset --mixed <commit>", "equivalentForms": ["git reset <commit>", "git reset"]},
+            {"kind": "action", "name": "Reset the index and mark removed paths intent-to-add", "syntax": "git reset --mixed -N <commit>"},
+            {"kind": "action", "name": "Move HEAD and reset the index and worktree", "syntax": "git reset --hard <commit>"},
+            {"kind": "action", "name": "Reset while preserving unstaged changes where possible", "syntax": "git reset --merge <commit>"},
+            {"kind": "action", "name": "Reset while preserving local changes, or abort on overlap", "syntax": "git reset --keep <commit>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Reset selected index content",
+          "children": [
+            {"kind": "action", "name": "Copy paths from a tree into the index", "syntax": "git reset <tree-ish> -- <pathspec>..."},
+            {"kind": "action", "name": "Reverse-apply selected hunks to the index", "syntax": "git reset --patch <tree-ish> -- <pathspec>..."}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "restore",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-restore",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Choose the target",
+          "children": [
+            {"kind": "action", "name": "Restore worktree paths from the index", "syntax": "git restore -- <pathspec>..."},
+            {"kind": "action", "name": "Restore index paths from HEAD or a named tree", "syntax": "git restore --staged -- <pathspec>..."},
+            {"kind": "action", "name": "Restore the index and worktree together", "syntax": "git restore --staged --worktree -- <pathspec>..."},
+            {"kind": "action", "name": "Restore worktree paths from a named tree", "syntax": "git restore --source=<tree> -- <pathspec>..."},
+            {"kind": "action", "name": "Restore selected hunks", "syntax": "git restore --patch -- <pathspec>..."}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Restore conflicted paths",
+          "children": [
+            {"kind": "action", "name": "Take our stage", "syntax": "git restore --ours -- <pathspec>..."},
+            {"kind": "action", "name": "Take their stage", "syntax": "git restore --theirs -- <pathspec>..."},
+            {"kind": "action", "name": "Recreate the conflicted merge result", "syntax": "git restore --merge -- <pathspec>..."}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "rev-list",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-rev-list",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Walk and select commits",
+          "children": [
+            {"kind": "action", "name": "List commits reachable from revisions", "syntax": "git rev-list <revision-range>"},
+            {"kind": "action", "name": "List commits reachable from every ref", "syntax": "git rev-list --all"},
+            {"kind": "action", "name": "Walk reflog entries instead of commit ancestry", "syntax": "git rev-list --walk-reflogs <ref>"},
+            {"kind": "action", "name": "Use reflog tips as traversal roots", "syntax": "git rev-list --reflog"},
+            {"kind": "action", "name": "List only explicitly named commits without walking ancestry", "syntax": "git rev-list --no-walk <revision>"},
+            {"kind": "action", "name": "Walk the first-parent history", "syntax": "git rev-list --first-parent <revision>"},
+            {"kind": "action", "name": "Find commits implicated by the current conflicted operation", "syntax": "git rev-list --merge"},
+            {"kind": "action", "name": "Show only the maximal commits of a selection", "syntax": "git rev-list --maximal-only <revision-range>"},
+            {"kind": "action", "name": "Omit patch-equivalent commits in a symmetric range", "syntax": "git rev-list --cherry-pick <left>...<right>"},
+            {"kind": "action", "name": "Mark patch equivalence in a symmetric range", "syntax": "git rev-list --cherry-mark <left>...<right>"},
+            {"kind": "action", "name": "Include boundary commits", "syntax": "git rev-list --boundary <revision-range>"},
+            {"kind": "action", "name": "Restrict commits to an ancestry path", "syntax": "git rev-list --ancestry-path <base>..<tip>"},
+            {"kind": "action", "name": "Preserve all history relevant to a path", "syntax": "git rev-list --full-history <revision> -- <path>"},
+            {"kind": "action", "name": "Simplify merged path history", "syntax": "git rev-list --simplify-merges <revision> -- <path>"},
+            {"kind": "action", "name": "Use decorations when simplifying history", "syntax": "git rev-list --simplify-by-decoration <revision>"},
+            {"kind": "action", "name": "Include merges that first brought in path changes", "syntax": "git rev-list --show-pulls <revision> -- <path>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Walk and inspect objects",
+          "children": [
+            {"kind": "action", "name": "List reachable commits and their objects", "syntax": "git rev-list --objects <revision-range>"},
+            {"kind": "action", "name": "Include excluded edge commits in object traversal output", "syntax": "git rev-list --objects-edge <revision-range>"},
+            {"kind": "action", "name": "Include the objects referenced by the index", "syntax": "git rev-list --objects --indexed-objects"},
+            {"kind": "action", "name": "Restrict traversal results to unpacked objects", "syntax": "git rev-list --objects --unpacked <revision>"},
+            {"kind": "action", "name": "Filter objects by a traversal filter", "syntax": "git rev-list --objects --filter=<filter-spec> <revision>"},
+            {"kind": "action", "name": "Report objects omitted by a filter", "syntax": "git rev-list --objects --filter=<filter-spec> --filter-print-omitted <revision>"},
+            {"kind": "action", "name": "Report missing object IDs", "syntax": "git rev-list --objects --missing=print <revision>"},
+            {"kind": "action", "name": "Report missing object IDs and inferred metadata", "syntax": "git rev-list --objects --missing=print-info <revision>"},
+            {"kind": "action", "name": "List missing objects only", "syntax": "git rev-list --objects --missing=print --missing-only <revision>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Measure and bisect",
+          "children": [
+            {"kind": "action", "name": "Count selected revisions", "syntax": "git rev-list --count <revision-range>"},
+            {"kind": "action", "name": "Measure on-disk usage of selected objects", "syntax": "git rev-list --disk-usage --objects <revision>"},
+            {"kind": "action", "name": "Test whether the revision range is connected", "syntax": "git rev-list --quiet --objects <revision-range>"},
+            {"kind": "action", "name": "Find a revision that splits a bisection range", "syntax": "git rev-list --bisect <bad> ^<good>"},
+            {"kind": "action", "name": "Calculate shell variables for a bisection step", "syntax": "git rev-list --bisect-vars <bad> ^<good>"},
+            {"kind": "action", "name": "Rank all bisection candidates", "syntax": "git rev-list --bisect-all <bad> ^<good>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Inspect relationships",
+          "children": [
+            {"kind": "action", "name": "Show commit-parent relationships", "syntax": "git rev-list --parents <revision-range>"},
+            {"kind": "action", "name": "Show commit-child relationships", "syntax": "git rev-list --children <revision-range>"},
+            {"kind": "action", "name": "Identify which side contributed each commit", "syntax": "git rev-list --left-right <left>...<right>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "rev-parse",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-rev-parse",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Resolve or transform arguments",
+          "children": [
+            {"kind": "action", "name": "Resolve a revision expression to object IDs", "syntax": "git rev-parse <revision>"},
+            {"kind": "action", "name": "Verify that a single argument resolves to an object", "syntax": "git rev-parse --verify <revision>"},
+            {"kind": "action", "name": "Resolve a unique abbreviated object ID", "syntax": "git rev-parse --short <revision>"},
+            {"kind": "action", "name": "Find all objects matching an object ID prefix", "syntax": "git rev-parse --disambiguate=<prefix>"},
+            {"kind": "action", "name": "Resolve a revision to a fully qualified ref name", "syntax": "git rev-parse --symbolic-full-name <revision>"},
+            {"kind": "action", "name": "Resolve a revision to a short ref name", "syntax": "git rev-parse --abbrev-ref <revision>"},
+            {"kind": "action", "name": "Translate an object ID to the requested hash format", "syntax": "git rev-parse --output-object-format=<algorithm> <revision>"},
+            {"kind": "action", "name": "Keep revision arguments", "syntax": "git rev-parse --revs-only <arguments>"},
+            {"kind": "action", "name": "Keep arguments that are not revisions", "syntax": "git rev-parse --no-revs <arguments>"},
+            {"kind": "action", "name": "Keep flag arguments", "syntax": "git rev-parse --flags <arguments>"},
+            {"kind": "action", "name": "Keep nonflag arguments", "syntax": "git rev-parse --no-flags <arguments>"},
+            {"kind": "action", "name": "Normalize a script's command-line options", "syntax": "git rev-parse --parseopt -- <arguments> < <option-spec>"},
+            {"kind": "action", "name": "Shell-quote argument values without parsing revisions", "syntax": "git rev-parse --sq-quote <arguments>"},
+            {"kind": "action", "name": "Convert a lower date bound to a revision-walk flag", "syntax": "git rev-parse --since=<date>"},
+            {"kind": "action", "name": "Convert an upper date bound to a revision-walk flag", "syntax": "git rev-parse --until=<date>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Select objects via refs",
+          "children": [
+            {"kind": "action", "name": "Resolve all refs", "syntax": "git rev-parse --all"},
+            {"kind": "action", "name": "Resolve local branches", "syntax": "git rev-parse --branches"},
+            {"kind": "action", "name": "Resolve tags", "syntax": "git rev-parse --tags"},
+            {"kind": "action", "name": "Resolve remote-tracking refs", "syntax": "git rev-parse --remotes"},
+            {"kind": "action", "name": "Resolve refs matching a glob", "syntax": "git rev-parse --glob=<ref-pattern>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Find repository paths",
+          "children": [
+            {"kind": "action", "name": "Report the Git directory", "syntax": "git rev-parse --git-dir"},
+            {"kind": "action", "name": "Report the common Git directory", "syntax": "git rev-parse --git-common-dir"},
+            {"kind": "action", "name": "Resolve a Git-directory candidate or gitfile", "syntax": "git rev-parse --resolve-git-dir <path>"},
+            {"kind": "action", "name": "Resolve a path inside the Git directory", "syntax": "git rev-parse --git-path <path>"},
+            {"kind": "action", "name": "Find the working-tree root", "syntax": "git rev-parse --show-toplevel"},
+            {"kind": "action", "name": "Find the superproject working tree", "syntax": "git rev-parse --show-superproject-working-tree"},
+            {"kind": "action", "name": "Find the split index's shared file", "syntax": "git rev-parse --shared-index-path"},
+            {"kind": "action", "name": "Show how to reach the root from the current directory", "syntax": "git rev-parse --show-cdup"},
+            {"kind": "action", "name": "Show the current directory relative to the root", "syntax": "git rev-parse --show-prefix"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Inspect repository context",
+          "children": [
+            {"kind": "action", "name": "List Git environment variables local to a repository", "syntax": "git rev-parse --local-env-vars"},
+            {"kind": "action", "name": "Test whether the current directory is inside the Git directory", "syntax": "git rev-parse --is-inside-git-dir"},
+            {"kind": "action", "name": "Test whether the current directory is inside the working tree", "syntax": "git rev-parse --is-inside-work-tree"},
+            {"kind": "action", "name": "Test whether the repository is bare", "syntax": "git rev-parse --is-bare-repository"},
+            {"kind": "action", "name": "Test whether the repository is shallow", "syntax": "git rev-parse --is-shallow-repository"},
+            {"kind": "action", "name": "Show the object storage hash algorithm", "syntax": "git rev-parse --show-object-format"},
+            {"kind": "action", "name": "Show the accepted input object hash algorithms", "syntax": "git rev-parse --show-object-format=input"},
+            {"kind": "action", "name": "Show the output object hash algorithm", "syntax": "git rev-parse --show-object-format=output"},
+            {"kind": "action", "name": "Show the compatibility object hash algorithm", "syntax": "git rev-parse --show-object-format=compat"},
+            {"kind": "action", "name": "Show the reference storage format", "syntax": "git rev-parse --show-ref-format"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "revert",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-revert",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Reverse commits",
+          "children": [
+            {"kind": "action", "name": "Record a new commit reversing the selected changes", "syntax": "git revert <commit>..."},
+            {"kind": "action", "name": "Reverse selected changes without committing", "syntax": "git revert --no-commit <commit>..."},
+            {"kind": "action", "name": "Reverse a merge relative to a chosen parent", "syntax": "git revert --mainline <parent-number> <merge-commit>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "In-progress revert",
+          "children": [
+            {"kind": "action", "name": "Continue after resolving", "syntax": "git revert --continue"},
+            {"kind": "action", "name": "Skip current commit", "syntax": "git revert --skip"},
+            {"kind": "action", "name": "Abort and restore the original state", "syntax": "git revert --abort"},
+            {"kind": "action", "name": "End the session and retain current state", "syntax": "git revert --quit"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "rm",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-rm",
+      "children": [
+        {"kind": "action", "name": "Remove paths from the index and worktree", "syntax": "git rm -- <pathspec>..."},
+        {"kind": "action", "name": "Stop tracking paths and preserve working files", "syntax": "git rm --cached -- <pathspec>..."}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "send-email",
+      "category": "other SCM and email",
+      "source": "https://git-scm.com/docs/git-send-email",
+      "children": [
+        {"kind": "action", "name": "Send prepared email files", "syntax": "git send-email <file>"},
+        {"kind": "action", "name": "Generate and send patches from Git history", "syntax": "git send-email --format-patch <revision-range>"},
+        {"kind": "action", "name": "Compose an introductory email and send a series", "syntax": "git send-email --compose <file>"},
+        {"kind": "action", "name": "Upload messages to IMAP without sending mail", "syntax": "git send-email --use-imap-only --imap-sent-folder=<folder> <file>"},
+        {"kind": "action", "name": "List email alias names", "syntax": "git send-email --dump-aliases"},
+        {"kind": "action", "name": "Translate email aliases to addresses", "syntax": "git send-email --translate-aliases < <aliases-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "send-pack",
+      "category": "repository transport",
+      "source": "https://git-scm.com/docs/git-send-pack",
+      "children": [
+        {"kind": "action", "name": "Push selected refs and their objects", "syntax": "git send-pack <repository> <refspec>"},
+        {"kind": "action", "name": "Push branches that exist at both ends", "syntax": "git send-pack <repository>"},
+        {"kind": "action", "name": "Delete a selected remote ref", "syntax": "git send-pack <repository> :<ref>"},
+        {"kind": "action", "name": "Push all local branches", "syntax": "git send-pack --all <repository>"},
+        {"kind": "action", "name": "Mirror refs including deletions", "syntax": "git send-pack --mirror <repository>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "sh-i18n--envsubst",
+      "category": "additional documented command",
+      "source": "https://git-scm.com/docs/git-sh-i18n--envsubst",
+      "children": [
+        {"kind": "action", "name": "Substitute variables in standard input", "syntax": "git sh-i18n--envsubst <shell-format>"},
+        {"kind": "action", "name": "List variables named in a shell format", "syntax": "git sh-i18n--envsubst --variables <shell-format>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "shell",
+      "category": "additional documented command",
+      "source": "https://git-scm.com/docs/git-shell",
+      "children": [
+        {"kind": "action", "name": "Enter a restricted shell session if configured", "syntax": "git shell"},
+        {"kind": "action", "name": "Run an allowed server-side command", "syntax": "git shell -c <command>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "shortlog",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-shortlog",
+      "children": [
+        {"kind": "action", "name": "Summarize commits by author", "syntax": "git shortlog <revision-range>"},
+        {"kind": "action", "name": "Summarize commits by committer", "syntax": "git shortlog --committer <revision-range>"},
+        {"kind": "action", "name": "Summarize commits by trailer", "syntax": "git shortlog --group=trailer:<trailer> <revision-range>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "show",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-show",
+      "children": [
+        {"kind": "action", "name": "Show a commit and its diff", "syntax": "git show <commit>"},
+        {"kind": "action", "name": "Show a tag object and its target", "syntax": "git show <tag-object>"},
+        {"kind": "action", "name": "List a tree's entries", "syntax": "git show <tree>"},
+        {"kind": "action", "name": "Show a blob's contents", "syntax": "git show <blob>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "show-branch",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-show-branch",
+      "children": [
+        {"kind": "action", "name": "Show branch ancestry", "syntax": "git show-branch <rev>"},
+        {"kind": "action", "name": "List refs without ancestry", "syntax": "git show-branch --list <rev>"},
+        {"kind": "action", "name": "Show additional commits past shared ancestry", "syntax": "git show-branch --more=<count> <rev>"},
+        {"kind": "action", "name": "Show independent tips", "syntax": "git show-branch --independent <rev1> <rev2>"},
+        {"kind": "action", "name": "Show merge bases", "syntax": "git show-branch --merge-base <rev1> <rev2>"},
+        {"kind": "action", "name": "Use reflog entries as history tips", "syntax": "git show-branch --reflog=<count> <ref>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "show-index",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-show-index",
+      "children": [
+        {"kind": "action", "name": "List objects and offsets from a pack index", "syntax": "git show-index < <pack-index>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "show-ref",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-show-ref",
+      "children": [
+        {"kind": "action", "name": "List matching refs", "syntax": "git show-ref <pattern>"},
+        {"kind": "action", "name": "List branch refs", "syntax": "git show-ref --branches"},
+        {"kind": "action", "name": "List tag refs", "syntax": "git show-ref --tags"},
+        {"kind": "action", "name": "Include the objects referenced by annotated tags", "syntax": "git show-ref --dereference --tags"},
+        {"kind": "action", "name": "Verify an exact ref name and resolve its object ID", "syntax": "git show-ref --verify <full-ref>"},
+        {"kind": "action", "name": "Check whether an exact ref exists", "syntax": "git show-ref --exists <full-ref>"},
+        {"kind": "action", "name": "Filter out stdin refs that already exist", "syntax": "git show-ref --exclude-existing < <ref-list>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "sparse-checkout",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-sparse-checkout",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Read sparse rules",
+          "children": [
+            {"kind": "action", "name": "List rules", "syntax": "git sparse-checkout list"},
+            {"kind": "action", "name": "Check which candidate paths match", "syntax": "git sparse-checkout check-rules"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Write sparse rules",
+          "children": [
+            {"kind": "action", "name": "Set included directories in cone mode", "syntax": "git sparse-checkout set --cone <directory>..."},
+            {"kind": "action", "name": "Set custom patterns in non-cone mode", "syntax": "git sparse-checkout set --no-cone <pattern>..."},
+            {"kind": "action", "name": "Add to the current rule set", "syntax": "git sparse-checkout add <pattern>..."},
+            {"kind": "action", "name": "Reapply configured rules", "syntax": "git sparse-checkout reapply"},
+            {"kind": "action", "name": "Initialize sparse-checkout rules", "syntax": "git sparse-checkout init"},
+            {"kind": "action", "name": "Disable sparse checkout", "syntax": "git sparse-checkout disable"}
+          ]
+        },
+        {"kind": "action", "name": "Remove paths outside the sparse specification", "syntax": "git sparse-checkout clean"}
+      ]
+    },
+    {"kind": "command", "name": "stage", "category": "additional documented command", "source": "https://git-scm.com/docs/git-stage", "aliasFor": "git add"},
+    {
+      "kind": "command",
+      "name": "stash",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-stash",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Save changes",
+          "children": [
+            {"kind": "action", "name": "Stash tracked changes", "syntax": "git stash push"},
+            {"kind": "action", "name": "Also stash untracked files", "syntax": "git stash push --include-untracked"},
+            {"kind": "action", "name": "Stash tracked, untracked, and ignored files", "syntax": "git stash push --all"},
+            {"kind": "action", "name": "Stash only staged changes", "syntax": "git stash push --staged"},
+            {"kind": "action", "name": "Stash changes and leave staged changes applied", "syntax": "git stash push --keep-index"},
+            {"kind": "action", "name": "Stash selected hunks", "syntax": "git stash push --patch"},
+            {"kind": "action", "name": "Stash only selected paths", "syntax": "git stash push -- <pathspec>..."}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Inspect saved changes",
+          "children": [
+            {"kind": "action", "name": "List stashes", "syntax": "git stash list"},
+            {"kind": "action", "name": "Show changes saved in a stash", "syntax": "git stash show <stash>"},
+            {"kind": "action", "name": "Include untracked content saved in a stash", "syntax": "git stash show --include-untracked <stash>"},
+            {"kind": "action", "name": "Show only untracked content from a stash", "syntax": "git stash show --only-untracked <stash>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Restore changes",
+          "children": [
+            {"kind": "action", "name": "Apply and keep the stash", "syntax": "git stash apply <stash>"},
+            {"kind": "action", "name": "Apply and restore the recorded index", "syntax": "git stash apply --index <stash>"},
+            {"kind": "action", "name": "Apply and drop on success", "syntax": "git stash pop <stash>"},
+            {"kind": "action", "name": "Apply and restore the index, then drop on success", "syntax": "git stash pop --index <stash>"},
+            {"kind": "action", "name": "Restore on a new branch", "syntax": "git stash branch <branch> <stash>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Delete",
+          "children": [
+            {"kind": "action", "name": "Drop one stash", "syntax": "git stash drop <stash>"},
+            {"kind": "action", "name": "Clear all stashes", "syntax": "git stash clear"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Manage stash objects",
+          "children": [
+            {"kind": "action", "name": "Create a stash commit without recording it in the stash list", "syntax": "git stash create"},
+            {"kind": "action", "name": "Add an existing stash commit to the list", "syntax": "git stash store <commit>"},
+            {"kind": "action", "name": "Export a stash chain and print its object ID", "syntax": "git stash export --print"},
+            {"kind": "action", "name": "Export a stash chain to a ref", "syntax": "git stash export --to-ref <ref>"},
+            {"kind": "action", "name": "Import an exported stash chain", "syntax": "git stash import <commit>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "status",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-status",
+      "children": [
+        {"kind": "action", "name": "Show the state of the index, worktree, and current operation", "syntax": "git status"},
+        {"kind": "action", "name": "Omit untracked paths from the status", "syntax": "git status --untracked-files=no"},
+        {"kind": "action", "name": "Include ignored paths in the status", "syntax": "git status --ignored"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "stripspace",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-stripspace",
+      "children": [
+        {"kind": "action", "name": "Normalize whitespace in text", "syntax": "git stripspace < <text-file>"},
+        {"kind": "action", "name": "Normalize text and strip Git comment lines", "syntax": "git stripspace --strip-comments < <text-file>"},
+        {"kind": "action", "name": "Make the input lines into Git comments", "syntax": "git stripspace --comment-lines < <text-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "submodule",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-submodule",
+      "children": [
+        {"kind": "action", "name": "Add a submodule", "syntax": "git submodule add <repository> <path>"},
+        {
+          "kind": "group",
+          "name": "Inspect",
+          "children": [
+            {"kind": "action", "name": "Show checked-out submodule commits", "syntax": "git submodule status"},
+            {"kind": "action", "name": "Show recorded submodule commits", "syntax": "git submodule status --cached"},
+            {"kind": "action", "name": "Summarize submodule commit differences", "syntax": "git submodule summary"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Configure",
+          "children": [
+            {"kind": "action", "name": "Initialize registered submodules locally", "syntax": "git submodule init"},
+            {"kind": "action", "name": "Unregister selected submodules locally", "syntax": "git submodule deinit -- <pathspec>..."},
+            {"kind": "action", "name": "Unregister all submodules locally", "syntax": "git submodule deinit --all"},
+            {"kind": "action", "name": "Set the remote-tracking branch", "syntax": "git submodule set-branch --branch <branch> <path>"},
+            {"kind": "action", "name": "Reset the remote-tracking branch to its default", "syntax": "git submodule set-branch --default <path>"},
+            {"kind": "action", "name": "Set and synchronize a submodule URL", "syntax": "git submodule set-url <path> <url>"},
+            {"kind": "action", "name": "Synchronize configured URLs", "syntax": "git submodule sync"},
+            {"kind": "action", "name": "Move submodule Git directories into the superproject", "syntax": "git submodule absorbgitdirs"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Update checkouts",
+          "children": [
+            {"kind": "action", "name": "Check out the superproject's recorded commits", "syntax": "git submodule update --checkout"},
+            {"kind": "action", "name": "Initialize missing submodules and check them out", "syntax": "git submodule update --init"},
+            {"kind": "action", "name": "Update from submodules' remote-tracking branches", "syntax": "git submodule update --remote"},
+            {"kind": "action", "name": "Rebase onto the target commits", "syntax": "git submodule update --rebase"},
+            {"kind": "action", "name": "Merge in the target commits", "syntax": "git submodule update --merge"}
+          ]
+        },
+        {"kind": "action", "name": "Run a command in checked-out submodules", "syntax": "git submodule foreach <command>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "svn",
+      "category": "other SCM and email",
+      "source": "https://git-scm.com/docs/git-svn",
+      "children": [
+        {"kind": "action", "name": "Initialize Subversion tracking", "syntax": "git svn init <svn-url>"},
+        {"kind": "action", "name": "Fetch Subversion revisions", "syntax": "git svn fetch"},
+        {"kind": "action", "name": "Fetch from all configured Subversion remotes", "syntax": "git svn fetch --fetch-all"},
+        {"kind": "action", "name": "Clone a Subversion repository", "syntax": "git svn clone <svn-url>"},
+        {"kind": "action", "name": "Fetch and rebase against Subversion", "syntax": "git svn rebase"},
+        {"kind": "action", "name": "Commit local diffs to Subversion", "syntax": "git svn dcommit"},
+        {"kind": "action", "name": "Create a Subversion branch", "syntax": "git svn branch <name>"},
+        {"kind": "action", "name": "Create a Subversion tag", "syntax": "git svn tag <name>"},
+        {"kind": "action", "name": "Read Subversion-style history", "syntax": "git svn log"},
+        {"kind": "action", "name": "Attribute lines to Subversion revisions", "syntax": "git svn blame <path>"},
+        {
+          "kind": "group",
+          "name": "Find revision",
+          "children": [
+            {"kind": "action", "name": "Convert a Subversion revision to a Git commit", "syntax": "git svn find-rev r<revision>"},
+            {"kind": "action", "name": "Convert a Git commit to a Subversion revision", "syntax": "git svn find-rev <tree-ish>"}
+          ]
+        },
+        {"kind": "action", "name": "Commit tree snapshots to Subversion", "syntax": "git svn set-tree <tree-ish>"},
+        {"kind": "action", "name": "Create and stage Git ignore files from Subversion properties", "syntax": "git svn create-ignore"},
+        {"kind": "action", "name": "List patterns from Subversion ignore properties", "syntax": "git svn show-ignore"},
+        {"kind": "action", "name": "Re-create empty Subversion directories", "syntax": "git svn mkdirs"},
+        {"kind": "action", "name": "Commit the difference between two trees to Subversion", "syntax": "git svn commit-diff -r <revision> -m '<message>' <old-tree> <new-tree>"},
+        {"kind": "action", "name": "Show Subversion information for a path", "syntax": "git svn info <path>"},
+        {"kind": "action", "name": "List Subversion properties", "syntax": "git svn proplist <path>"},
+        {"kind": "action", "name": "Read a Subversion property", "syntax": "git svn propget <property> <path>"},
+        {"kind": "action", "name": "Set a Subversion property", "syntax": "git svn propset <property> <value> <path>"},
+        {"kind": "action", "name": "Show Subversion externals", "syntax": "git svn show-externals"},
+        {"kind": "action", "name": "Compress logs and remove SVN metadata indexes", "syntax": "git svn gc"},
+        {"kind": "action", "name": "Reset imported Subversion revision tracking", "syntax": "git svn reset -r <revision>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "switch",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-switch",
+      "children": [
+        {"kind": "action", "name": "Switch to an existing branch", "syntax": "git switch <branch>"},
+        {"kind": "action", "name": "Detach HEAD", "syntax": "git switch --detach <start-point>"},
+        {"kind": "action", "name": "Create and switch to a branch", "syntax": "git switch --create <branch> <start-point>"},
+        {"kind": "action", "name": "Create or reset a branch and switch to it", "syntax": "git switch --force-create <branch> <start-point>"},
+        {"kind": "action", "name": "Create an unborn branch", "syntax": "git switch --orphan <branch>"},
+        {"kind": "action", "name": "Create and switch to a tracking branch", "syntax": "git switch --track <remote>/<branch>"},
+        {"kind": "action", "name": "Merge local changes into the destination", "syntax": "git switch --merge <branch>"},
+        {"kind": "action", "name": "Discard local changes when switching", "syntax": "git switch --discard-changes <branch>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "symbolic-ref",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-symbolic-ref",
+      "children": [
+        {"kind": "action", "name": "Read a symbolic ref's target", "syntax": "git symbolic-ref <name>"},
+        {"kind": "action", "name": "Create or update a symbolic ref", "syntax": "git symbolic-ref <name> <target-ref>"},
+        {"kind": "action", "name": "Delete a symbolic ref", "syntax": "git symbolic-ref --delete <name>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "tag",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-tag",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Create",
+          "children": [
+            {"kind": "action", "name": "Create a lightweight tag", "syntax": "git tag <tag> <object>"},
+            {"kind": "action", "name": "Create an annotated tag", "syntax": "git tag --annotate -m <message> <tag> <object>"},
+            {"kind": "action", "name": "Create a signed tag", "syntax": "git tag --sign -m <message> <tag> <object>"},
+            {"kind": "action", "name": "Replace an existing tag", "syntax": "git tag --force <tag> <object>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Inspect tags",
+          "children": [
+            {"kind": "action", "name": "List tags by name", "syntax": "git tag --list <pattern>"},
+            {"kind": "action", "name": "Find tags containing a commit", "syntax": "git tag --contains <commit>"},
+            {"kind": "action", "name": "Find tags excluding a commit", "syntax": "git tag --no-contains <commit>"},
+            {"kind": "action", "name": "Find tags reachable from a commit", "syntax": "git tag --merged <commit>"},
+            {"kind": "action", "name": "Find tags beyond a commit", "syntax": "git tag --no-merged <commit>"},
+            {"kind": "action", "name": "Find tags pointing to an object", "syntax": "git tag --points-at <object>"}
+          ]
+        },
+        {"kind": "action", "name": "Delete tags", "syntax": "git tag --delete <tag>..."},
+        {"kind": "action", "name": "Verify signed tags", "syntax": "git tag --verify <tag>..."}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "unpack-file",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-unpack-file",
+      "children": [
+        {"kind": "action", "name": "Write a blob to a temporary file", "syntax": "git unpack-file <blob>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "unpack-objects",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-unpack-objects",
+      "children": [
+        {"kind": "action", "name": "Extract loose objects from a pack stream", "syntax": "git unpack-objects < <pack-file>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "update-index",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-update-index",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Update index entries",
+          "children": [
+            {"kind": "action", "name": "Update a tracked path from the working tree", "syntax": "git update-index -- <path>"},
+            {"kind": "action", "name": "Allow new working-tree paths into the index", "syntax": "git update-index --add -- <path>"},
+            {"kind": "action", "name": "Remove an index entry when its path is absent", "syntax": "git update-index --remove -- <path>"},
+            {"kind": "action", "name": "Remove an index entry even when its path exists", "syntax": "git update-index --force-remove -- <path>"},
+            {"kind": "action", "name": "Update paths already changed in the index", "syntax": "git update-index --again"},
+            {"kind": "action", "name": "Record an object and mode directly", "syntax": "git update-index --cacheinfo <mode>,<oid>,<path>"},
+            {"kind": "action", "name": "Read entry records from standard input", "syntax": "git update-index --index-info < <index-records>"},
+            {"kind": "action", "name": "Record paths in the index without storing objects", "syntax": "git update-index --info-only --add -- <path>"},
+            {"kind": "action", "name": "Restore unresolved stages for a path", "syntax": "git update-index --unresolve -- <path>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Refresh index stat information",
+          "children": [
+            {"kind": "action", "name": "Check paths for index stat changes", "syntax": "git update-index --refresh"},
+            {"kind": "action", "name": "Check stat information even for assumed-unchanged paths", "syntax": "git update-index --really-refresh"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Set entry flags and mode",
+          "children": [
+            {"kind": "action", "name": "Make an entry executable", "syntax": "git update-index --chmod=+x -- <path>"},
+            {"kind": "action", "name": "Make an entry nonexecutable", "syntax": "git update-index --chmod=-x -- <path>"},
+            {"kind": "action", "name": "Mark a path assumed unchanged", "syntax": "git update-index --assume-unchanged -- <path>"},
+            {"kind": "action", "name": "Clear an assumed-unchanged mark", "syntax": "git update-index --no-assume-unchanged -- <path>"},
+            {"kind": "action", "name": "Mark a path skip-worktree", "syntax": "git update-index --skip-worktree -- <path>"},
+            {"kind": "action", "name": "Clear a skip-worktree mark", "syntax": "git update-index --no-skip-worktree -- <path>"},
+            {"kind": "action", "name": "Mark a path fsmonitor-valid", "syntax": "git update-index --fsmonitor-valid -- <path>"},
+            {"kind": "action", "name": "Clear an fsmonitor-valid mark", "syntax": "git update-index --no-fsmonitor-valid -- <path>"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Manage index features",
+          "children": [
+            {"kind": "action", "name": "Write a chosen index format version", "syntax": "git update-index --index-version <version>"},
+            {"kind": "action", "name": "Show the current index format version", "syntax": "git update-index --show-index-version"},
+            {"kind": "action", "name": "Enable a split index", "syntax": "git update-index --split-index"},
+            {"kind": "action", "name": "Return to an unsplit index", "syntax": "git update-index --no-split-index"},
+            {"kind": "action", "name": "Enable the untracked cache", "syntax": "git update-index --untracked-cache"},
+            {"kind": "action", "name": "Remove the untracked cache", "syntax": "git update-index --no-untracked-cache"},
+            {"kind": "action", "name": "Test support for the untracked cache", "syntax": "git update-index --test-untracked-cache"},
+            {"kind": "action", "name": "Enable filesystem monitoring in the index", "syntax": "git update-index --fsmonitor"},
+            {"kind": "action", "name": "Disable filesystem monitoring in the index", "syntax": "git update-index --no-fsmonitor"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "update-ref",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-update-ref",
+      "children": [
+        {"kind": "action", "name": "Set an object ref", "syntax": "git update-ref <ref> <new-oid>"},
+        {"kind": "action", "name": "Delete an object ref", "syntax": "git update-ref -d <ref>"},
+        {"kind": "action", "name": "Update refs in a partially successful batch", "syntax": "git update-ref --stdin --batch-updates < <ref-commands>"},
+        {
+          "kind": "group",
+          "name": "Read commands from standard input",
+          "children": [
+            {
+              "kind": "group",
+              "name": "Object refs",
+              "children": [
+                {"kind": "action", "name": "update", "input": {"channel": "stdin", "text": "update <ref> <new-oid> <old-oid>"}, "syntax": "git update-ref --stdin"},
+                {"kind": "action", "name": "create", "input": {"channel": "stdin", "text": "create <ref> <new-oid>"}, "syntax": "git update-ref --stdin"},
+                {"kind": "action", "name": "delete", "input": {"channel": "stdin", "text": "delete <ref> <old-oid>"}, "syntax": "git update-ref --stdin"},
+                {"kind": "action", "name": "verify", "input": {"channel": "stdin", "text": "verify <ref> <old-oid>"}, "syntax": "git update-ref --stdin"}
+              ]
+            },
+            {
+              "kind": "group",
+              "name": "Symbolic refs",
+              "children": [
+                {"kind": "action", "name": "symref-update", "input": {"channel": "stdin", "text": "symref-update <ref> <new-target> ref <old-target>"}, "syntax": "git update-ref --stdin"},
+                {"kind": "action", "name": "symref-create", "input": {"channel": "stdin", "text": "symref-create <ref> <new-target>"}, "syntax": "git update-ref --stdin"},
+                {"kind": "action", "name": "symref-delete", "input": {"channel": "stdin", "text": "symref-delete <ref> <old-target>"}, "syntax": "git update-ref --stdin"},
+                {"kind": "action", "name": "symref-verify", "input": {"channel": "stdin", "text": "symref-verify <ref> <old-target>"}, "syntax": "git update-ref --no-deref --stdin"}
+              ]
+            },
+            {
+              "kind": "group",
+              "name": "Transactions",
+              "children": [
+                {"kind": "action", "name": "start", "input": {"channel": "stdin", "text": "start"}, "syntax": "git update-ref --stdin"},
+                {"kind": "action", "name": "prepare", "input": {"channel": "stdin", "text": "start\nupdate <ref> <new-oid>\nprepare"}, "syntax": "git update-ref --stdin"},
+                {"kind": "action", "name": "commit", "input": {"channel": "stdin", "text": "start\nupdate <ref> <new-oid>\ncommit"}, "syntax": "git update-ref --stdin"},
+                {"kind": "action", "name": "abort", "input": {"channel": "stdin", "text": "start\nupdate <ref> <new-oid>\nabort"}, "syntax": "git update-ref --stdin"}
+              ]
+            },
+            {"kind": "action", "name": "option no-deref", "input": {"channel": "stdin", "text": "option no-deref\nverify <ref> <oid>"}, "syntax": "git update-ref --stdin"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "update-server-info",
+      "category": "repository transport",
+      "source": "https://git-scm.com/docs/git-update-server-info",
+      "children": [
+        {"kind": "action", "name": "Update metadata used by dumb transport clients", "syntax": "git update-server-info"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "upload-archive",
+      "category": "additional documented command",
+      "source": "https://git-scm.com/docs/git-upload-archive",
+      "children": [
+        {"kind": "action", "name": "Serve a remote archive request", "syntax": "git upload-archive <repository>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "upload-pack",
+      "category": "additional documented command",
+      "source": "https://git-scm.com/docs/git-upload-pack",
+      "children": [
+        {"kind": "action", "name": "Serve objects to a fetch client", "syntax": "git upload-pack <directory>"},
+        {"kind": "action", "name": "Serve one stateless protocol request", "syntax": "git upload-pack --stateless-rpc <directory>"},
+        {"kind": "action", "name": "Advertise refs for a stateless client", "syntax": "git upload-pack --advertise-refs <directory>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "url-parse",
+      "category": "internal helper",
+      "source": "https://git-scm.com/docs/git-url-parse",
+      "children": [
+        {"kind": "action", "name": "Validate Git URLs", "syntax": "git url-parse <url>"},
+        {
+          "kind": "group",
+          "name": "Extract URL component",
+          "children": [
+            {"kind": "action", "name": "Extract the scheme", "syntax": "git url-parse -c scheme <url>"},
+            {"kind": "action", "name": "Extract the user", "syntax": "git url-parse -c user <url>"},
+            {"kind": "action", "name": "Extract the password", "syntax": "git url-parse -c password <url>"},
+            {"kind": "action", "name": "Extract the host", "syntax": "git url-parse -c host <url>"},
+            {"kind": "action", "name": "Extract the port", "syntax": "git url-parse -c port <url>"},
+            {"kind": "action", "name": "Extract the path", "syntax": "git url-parse -c path <url>"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "var",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-var",
+      "children": [
+        {"kind": "action", "name": "List logical variables and configuration", "syntax": "git var -l"},
+        {
+          "kind": "group",
+          "name": "Identity",
+          "children": [
+            {"kind": "action", "name": "Read the author identity", "syntax": "git var GIT_AUTHOR_IDENT"},
+            {"kind": "action", "name": "Read the committer identity", "syntax": "git var GIT_COMMITTER_IDENT"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Programs and defaults",
+          "children": [
+            {"kind": "action", "name": "Read the editor command", "syntax": "git var GIT_EDITOR"},
+            {"kind": "action", "name": "Read the interactive rebase sequence editor", "syntax": "git var GIT_SEQUENCE_EDITOR"},
+            {"kind": "action", "name": "Read the pager command", "syntax": "git var GIT_PAGER"},
+            {"kind": "action", "name": "Read the default initial branch name", "syntax": "git var GIT_DEFAULT_BRANCH"},
+            {"kind": "action", "name": "Read Git's shell path", "syntax": "git var GIT_SHELL_PATH"}
+          ]
+        },
+        {
+          "kind": "group",
+          "name": "Configuration and attributes files",
+          "children": [
+            {"kind": "action", "name": "Locate system attributes", "syntax": "git var GIT_ATTR_SYSTEM"},
+            {"kind": "action", "name": "Locate global attributes", "syntax": "git var GIT_ATTR_GLOBAL"},
+            {"kind": "action", "name": "Locate system configuration", "syntax": "git var GIT_CONFIG_SYSTEM"},
+            {"kind": "action", "name": "Locate global configuration", "syntax": "git var GIT_CONFIG_GLOBAL"}
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "verify-commit",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-verify-commit",
+      "children": [
+        {"kind": "action", "name": "Verify signed commits", "syntax": "git verify-commit <commit>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "verify-pack",
+      "category": "plumbing inspection",
+      "source": "https://git-scm.com/docs/git-verify-pack",
+      "children": [
+        {"kind": "action", "name": "Verify a pack index and its pack data", "syntax": "git verify-pack <pack>.idx"},
+        {"kind": "action", "name": "Report delta-chain statistics without verifying pack contents", "syntax": "git verify-pack --stat-only <pack>.idx"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "verify-tag",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-verify-tag",
+      "children": [
+        {"kind": "action", "name": "Verify signed tags", "syntax": "git verify-tag <tag>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "version",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-version",
+      "children": [
+        {"kind": "action", "name": "Print the Git version", "syntax": "git version"},
+        {"kind": "action", "name": "Report build and library details", "syntax": "git version --build-options"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "web--browse",
+      "category": "additional documented command",
+      "source": "https://git-scm.com/docs/git-web--browse",
+      "children": [
+        {"kind": "action", "name": "Open a URL or file using a configured browser", "syntax": "git web--browse <url-or-file>..."}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "whatchanged",
+      "category": "ancillary inspection",
+      "source": "https://git-scm.com/docs/git-whatchanged",
+      "children": [
+        {"kind": "action", "name": "Show log history with raw diffs by default", "syntax": "git whatchanged --i-still-use-this <revision-range>"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "worktree",
+      "category": "main porcelain",
+      "source": "https://git-scm.com/docs/git-worktree",
+      "children": [
+        {
+          "kind": "group",
+          "name": "Add a checkout",
+          "children": [
+            {"kind": "action", "name": "Check out an existing branch in a linked worktree", "syntax": "git worktree add <path> <branch>"},
+            {"kind": "action", "name": "Create a branch in a linked worktree", "syntax": "git worktree add -b <new-branch> <path> <start-point>"},
+            {"kind": "action", "name": "Create or reset a branch for the linked worktree", "syntax": "git worktree add -B <branch> <path> <start-point>"},
+            {"kind": "action", "name": "Add a detached linked worktree", "syntax": "git worktree add --detach <path> <commit>"},
+            {"kind": "action", "name": "Add a linked worktree with an unborn branch", "syntax": "git worktree add --orphan -b <branch> <path>"},
+            {"kind": "action", "name": "Add a linked worktree without populating files", "syntax": "git worktree add --no-checkout <path> <branch>"}
+          ]
+        },
+        {"kind": "action", "name": "List worktrees", "syntax": "git worktree list"},
+        {"kind": "action", "name": "Lock a linked worktree against pruning or relocation", "syntax": "git worktree lock <worktree>"},
+        {"kind": "action", "name": "Unlock a linked worktree", "syntax": "git worktree unlock <worktree>"},
+        {"kind": "action", "name": "Move a linked worktree", "syntax": "git worktree move <worktree> <new-path>"},
+        {"kind": "action", "name": "Remove a linked worktree", "syntax": "git worktree remove <worktree>"},
+        {"kind": "action", "name": "Prune administrative files for missing worktrees", "syntax": "git worktree prune"},
+        {"kind": "action", "name": "Repair worktree links after moving them", "syntax": "git worktree repair"}
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "write-tree",
+      "category": "plumbing manipulation",
+      "source": "https://git-scm.com/docs/git-write-tree",
+      "children": [
+        {"kind": "action", "name": "Create a tree object from the index", "syntax": "git write-tree"},
+        {"kind": "action", "name": "Write the index tree for a selected subdirectory", "syntax": "git write-tree --prefix=<directory>/"}
+      ]
+    }
+  ]
+}

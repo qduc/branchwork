@@ -323,7 +323,8 @@
         if (document.activeElement!==document.body || document.querySelector('dialog[open]')) return;
         const visible=$('changesFiles')?.querySelectorAll('[data-conflict-file]')||[];
         const next=visible[Math.min(position,visible.length-1)];
-        const fallback=s.conflicts?.length?$('changedFileSearch'):document.querySelector('[data-recovery-decision="continue"]');
+        const fallback=s.conflicts?.length?$('changedFileSearch'):
+          $('reviewRecoveryStaged')||document.querySelector('[data-recovery-decision="continue"]');
         (next||fallback)?.focus();
       },()=>editor?.edited()===undefined||window.confirm('Discard your edited conflict draft?'));
     const box=form.closest('dialog');

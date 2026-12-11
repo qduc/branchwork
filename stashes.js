@@ -1,5 +1,6 @@
 (() => {
   let entries = [], generation = 0;
+  const savedStashes = $('savedStashes');
   const sectionKey = 'branchwork.stashes.open.' + (desktop.checkoutId || location.pathname);
   const labels = {
     save: 'Save stash',
@@ -7,6 +8,11 @@
     pop: 'Apply and remove on success',
     drop: 'Drop stash'
   };
+  function focusStashControl() {
+    if (s.view==='changes') {
+      (savedStashes.hidden?$('changedFileSearch'):savedStashes)?.focus({preventScroll:true});
+    }
+  }
   function section() {
     let section = document.getElementById('stashSection');
     if (section) return section;
@@ -25,6 +31,10 @@
     const rows = await req('stashes');
     if (token !== generation) return;
     entries = rows;
+    const hadFocus = document.activeElement===savedStashes;
+    savedStashes.hidden = s.view!=='changes' || !rows.length;
+    savedStashes.textContent = 'Stashes ('+rows.length.toLocaleString()+')';
+    if (hadFocus && savedStashes.hidden) focusStashControl();
     const panel = section();
     panel.querySelector('summary').textContent = 'Stashes ('+rows.length+')';
     const container = panel.querySelector('div');
@@ -54,7 +64,73 @@
     dlg.showModal();
     return dlg;
   }
-  async function show(entry) {
+  savedStashes.onclick = async () => {
+    if (s.busy || document.querySelector('dialog[open]')) return;
+    const picker = dialog('branch-form branch-picker', 'Stashes',
+      '<h2>Stashes</h2><input type="search" aria-label="Find stashes" placeholder="Find stashes…" autofocus>'+
+      '<p class="sub" role="status">Loading stashes…</p><div class="branch-picker-results"></div>'+
+      '<div data-stash-pages></div><nav><button type="button" class="action" data-close>Close</button></nav>');
+    const search = picker.querySelector('input');
+    const status = picker.querySelector('[role=status]');
+    const results = picker.querySelector('.branch-picker-results');
+    const pages = picker.querySelector('[data-stash-pages]');
+    let page = 0;
+    let rows;
+    function render(nextPage) {
+      const listing = filePage(rows,search.value,nextPage,entry=>[entry.title,entry.slot,entry.id]);
+      page = listing.page;
+      status.textContent = listing.total ? listing.total.toLocaleString()+
+        (listing.total===1?' stash':' stashes') : search.value?'No matching stashes':'No saved stashes';
+      results.innerHTML = listing.items.map(({value:entry,index})=>
+        '<button type="button" class="branch-picker-result" data-stash-choice="'+index+'"><strong>'+
+        esc(entry.title||entry.slot)+'</strong><small>'+esc(entry.slot+' · '+entry.id.slice(0,8))+'</small></button>'
+      ).join('');
+      pages.innerHTML = filePagerMarkup(listing,'Stash pages','stashes');
+      results.scrollTop = 0;
+    }
+    search.oninput = () => { if (rows) render(0); };
+    search.onkeydown = event => {
+      if (!['ArrowDown','Enter'].includes(event.key)) return;
+      const first = results.querySelector('button');
+      if (!first) return;
+      event.preventDefault();
+      if (event.key==='Enter') first.click();
+      else first.focus();
+    };
+    results.onkeydown = event => {
+      if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
+      event.preventDefault();
+      const row = event.target.closest('[data-stash-choice]');
+      const next = event.key==='ArrowDown'?row?.nextElementSibling:row?.previousElementSibling||search;
+      next?.focus();
+    };
+    results.onclick = event => {
+      const button = event.target.closest('[data-stash-choice]');
+      if (!button) return;
+      const entry = rows[Number(button.dataset.stashChoice)];
+      picker.close();
+      show(entry,focusStashControl).catch(fail);
+    };
+    pages.onclick = event => {
+      const button = event.target.closest('[data-file-step]');
+      if (!button) return;
+      render(page+Number(button.dataset.fileStep));
+      (pages.querySelector('[data-file-step="'+button.dataset.fileStep+'"]:enabled')||search).focus();
+    };
+    picker.querySelector('[data-close]').onclick = () => picker.close();
+    picker.addEventListener('close',()=>{
+      if (!document.querySelector('dialog[open]')) focusStashControl();
+    },{once:true});
+    try {
+      await window.refreshStashes();
+      rows = entries;
+      if (picker.open) render(0);
+    } catch (error) {
+      if (picker.open) status.textContent = error.message;
+    }
+  };
+
+  async function show(entry, returnFocus) {
     const dlg = dialog('compare-panel','Stash preview',
       '<header class="diffnav">'+ic('layers')+'<strong>Stash preview</strong><span class="truncate">'+
       esc(entry.slot+' · '+entry.title)+'</span><span class="grow"></span>'+
@@ -66,6 +142,9 @@
       '<div role="alert" class="stash-error" hidden></div>'+
       '<div class="diffbody"><div class="empty">Loading changes…</div></div>');
     dlg.querySelector('[data-close]').onclick = () => dlg.close();
+    if (returnFocus) dlg.addEventListener('close',()=>{
+      if (!document.querySelector('dialog[open]')) returnFocus();
+    },{once:true});
     dlg.querySelector('[data-copy]').onclick = () => window.branchworkRevisionActions.copy(entry.id).catch(fail);
     const buttons = [...dlg.querySelectorAll('[data-stash-action]')];
     const errorBox = dlg.querySelector('[role=alert]');
@@ -92,12 +171,24 @@
       empty:'No changes in this stash.'
     });
   }
-  async function mutate(op,entry,preview) {
+  async function mutate(op,entry,preview,{expectedBranch,focusFrom}={}) {
     const save = op === 'save', drop = op === 'drop';
+    const fileSummary = files => {
+      // A save preview can list a staged deletion and an untracked file at the same path.
+      const count = save ? new Set(files.map(record=>record.slice(3))).size : files.length;
+      return count+(count===1?' changed file':' changed files');
+    };
+    async function readReview(params) {
+      const result=await req('stashes',params);
+      if (expectedBranch && result.branch!==expectedBranch) {
+        throw Error('The checkout changed. Review the current branch before stashing.');
+      }
+      return result;
+    }
     const params = {op, id:entry?.id || '', slot:entry?.slot || ''};
-    let review = await req('stashes',params);
+    let review = await readReview(params);
     if (save && !review.files.length) {
-      const newFiles = await req('stashes',{...params,includeUntracked:'1'});
+      const newFiles = await readReview({...params,includeUntracked:'1'});
       if (newFiles.files.length) {
         params.includeUntracked = '1';
         review = newFiles;
@@ -117,13 +208,16 @@
           : 'The stash stays in your list.');
     }
     const dlg = dialog('branch-form',title,'<form><h2>'+title+'</h2><p>'+esc(detail)+'</p>'+
-      '<details><summary>'+review.files.length+' changed files</summary><pre style="max-height:22vh;overflow:auto">'+
+      '<details><summary>'+fileSummary(review.files)+'</summary><pre style="max-height:22vh;overflow:auto">'+
       esc(review.files.join('\n'))+'</pre></details>'+
       (save?'<label>Stash message (optional)<input name="message" autocomplete="off"></label>'+
         '<label class="check"><input type="checkbox" name="includeUntracked"'+(params.includeUntracked?' checked':'')+'> Include untracked files</label>':'')+
       '<div role="alert" class="form-error"></div><nav><button type="button" class="action">Cancel</button>'+
       '<button type="submit" class="action primary">'+labels[op]+'</button></nav></form>');
     const form = dlg.querySelector('form'), cancel = form.querySelector('[type=button]'), submit = form.querySelector('[type=submit]');
+    if (focusFrom) dlg.addEventListener('close',()=>{
+      if (!document.querySelector('dialog[open]')) focusFrom.focus({preventScroll:true});
+    },{once:true});
     const errorBox = form.querySelector('[role=alert]');
     const include = form.elements.includeUntracked;
     if (include) {
@@ -134,8 +228,8 @@
         errorBox.textContent = '';
         params.includeUntracked = include.checked ? '1' : '0';
         try {
-          review = await req('stashes',params);
-          form.querySelector('summary').textContent = review.files.length+' changed files';
+          review = await readReview(params);
+          form.querySelector('summary').textContent = fileSummary(review.files);
           form.querySelector('pre').textContent = review.files.join('\n');
         } catch (error) {
           errorBox.textContent = error.message;
@@ -158,7 +252,10 @@
         dlg.close();
         if (preview?.open) preview.close();
         if (save) section().open = true;
-        if (!save && !drop) await switchView('changes');
+        if (!save && !drop) {
+          await switchView('changes');
+          if (document.activeElement===document.body) $('changedFileSearch')?.focus();
+        }
         else await refresh();
         const messages = {
           save: 'Saved changes to a stash',
@@ -180,7 +277,7 @@
     (form.elements.message || cancel).focus();
   }
 
-  window.saveWorkStash = () => mutate('save').catch(fail);
+  window.saveWorkStash = options => mutate('save',undefined,undefined,options).catch(fail);
   window.openSavedStash = async id => {
     await window.refreshStashes();
     const entry=entries.find(item=>item.id===id);

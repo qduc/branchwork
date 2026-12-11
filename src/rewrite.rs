@@ -21,11 +21,7 @@ fn inspect(repo: &Path, selected: &str) -> Result<Range> {
         .output().map_err(|e| e.to_string())?)?.is_empty() {
         return Err("Commit or stash your changes, including untracked files, before rewriting history.".into());
     }
-    let shared = run(repo, &["for-each-ref", "--contains", selected, "--count=1",
-        "--format=%(refname:short)", "refs/remotes", "refs/tags"])?;
-    if !shared.trim().is_empty() {
-        return Err(format!("{} already contains this commit.", shared.trim()));
-    }
+    require_unshared(repo, selected)?;
     let span = format!("{selected}..{head}");
     let walk = run(repo, &["rev-list", "--parents", "--first-parent", "--max-count=501", &span])?;
     let mut commits = Vec::new();
@@ -129,6 +125,15 @@ pub(super) fn guard_local_paths(
 
 pub(super) fn backup_ref(head: &str) -> String {
     format!("refs/branchwork/backups/{head}")
+}
+
+pub(super) fn require_unshared(repo: &Path, commit: &str) -> Result<()> {
+    let shared = run(repo, &["for-each-ref", "--contains", commit, "--count=1",
+        "--format=%(refname:short)", "refs/remotes", "refs/tags"])?;
+    if !shared.trim().is_empty() {
+        return Err(format!("{} already contains this commit.", shared.trim()));
+    }
+    Ok(())
 }
 
 pub(super) fn guard_rebase_checkout(repo: &Path, branch: &str, upstream: &str) -> Result<()> {
@@ -509,6 +514,7 @@ fn inspect_sequence_selection(repo: &Path, selected: &str) -> Result<Range> {
 
 pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
     if r.method == "GET" && r.query.get("op").is_some_and(|op| op == "backups") {
+        if r.query.contains_key("page") { return backup_page(repo, r); }
         let rows = run(repo, &["for-each-ref", "--count=100", "--sort=-committerdate",
             "--format=%(objectname)%00%(subject)", "refs/branchwork/backups/"])?;
         let backups = rows.lines().filter_map(|row| row.split_once('\0'))
@@ -590,4 +596,33 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
         _ => return Err("Unknown rewrite action.".into()),
     }
     Ok(answer(JSON, format!("{{\"backup\":{},\"head\":{}}}", json(&backup), json(&revision(repo, "HEAD")?))))
+}
+
+fn backup_page(repo: &Path, request: &Request) -> Result<Response> {
+    const PAGE_SIZE: usize = 30;
+    let requested = request.get("page")?.parse::<usize>().map_err(|_| "Invalid backup page.")?;
+    let query = request.query.get("q").map_or("", String::as_str).trim().to_lowercase();
+    read_git_stream(cmd(repo).args(["for-each-ref", "--sort=refname", "--sort=-committerdate",
+        "--format=%(objectname)%00%(subject)", "refs/branchwork/backups/"]), None, |stdout| {
+        use std::io::BufRead;
+        let mut rows = Vec::new();
+        let mut total = 0;
+        for line in stdout.lines() {
+            let line = line.map_err(|error| error.to_string())?;
+            let Some((id, subject)) = line.split_once('\0') else { continue; };
+            if !id.contains(&query) && !subject.to_lowercase().contains(&query) { continue; }
+            // Retain the last page up to the requested one. If refs disappeared,
+            // this returns the last available page without a second Git scan.
+            if total / PAGE_SIZE <= requested {
+                if total % PAGE_SIZE == 0 { rows.clear(); }
+                rows.push(format!("{{\"id\":{},\"subject\":{}}}", json(id), json(subject)));
+            }
+            total += 1;
+        }
+        let pages = usize::max(total.div_ceil(PAGE_SIZE), 1);
+        let page = requested.min(pages - 1);
+        let start = page * PAGE_SIZE;
+        let end = start + rows.len();
+        Ok((answer(JSON, format!("{{\"backups\":[{}],\"total\":{total},\"page\":{page},\"pages\":{pages},\"start\":{start},\"end\":{end}}}", rows.join(","))), false))
+    })
 }

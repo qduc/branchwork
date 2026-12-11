@@ -289,6 +289,15 @@ def verify_workflow(app, checkouts, binary):
                "&& !document.querySelector('#switchBranch').hidden "
                "&& document.querySelector('#switchBranch').textContent === 'Switch to feature/saved-places'",
                "Browsing another branch did not show the current checkout and explicit switch action")
+    app.js("document.querySelector('#current').focus()")
+    app.key("Return")
+    app.expect("document.activeElement.matches('.branch-picker input[type=search]')"
+               " && document.querySelector('.branch-picker [data-context]').textContent === 'Checked out: main'"
+               " && document.querySelector('.branch-picker-results').textContent.includes('feature/saved-places')",
+               "The checkout button did not open and focus the local branch picker")
+    app.key("Escape")
+    app.expect("document.activeElement.id === 'current' && !document.querySelector('.branch-picker[open]')",
+               "Closing the branch picker did not restore focus to the checkout button")
 
     app.js("""
         document.querySelector('[data-branch="feature/saved-places"]').dispatchEvent(
@@ -335,6 +344,23 @@ def verify_workflow(app, checkouts, binary):
                "Local diff did not load")
     app.expect("document.querySelector('#branch-navigation').open === false",
                "Local changes did not collapse the branch browser")
+    file_action = '[title="Stage file: src/filters.js"]:enabled'
+    undo_file_action = '[title="Unstage file: src/filters.js"]:enabled'
+    app.js("document.querySelector(arguments[0]).focus()", file_action)
+    app.key("Return")
+    app.expect("!!document.querySelector(arguments[0])", "File row did not stage the file",
+               undo_file_action)
+    assert subprocess.check_output(
+        ["git", "-C", str(atlas_one), "diff", "--cached", "--name-only"],
+        env=app.env, text=True,
+    ).splitlines() == ["src/filters.js"]
+    app.js("document.querySelector(arguments[0]).click()", undo_file_action)
+    app.expect("!!document.querySelector(arguments[0])", "File row did not unstage the file",
+               file_action)
+    assert subprocess.check_output(
+        ["git", "-C", str(atlas_one), "diff", "--cached", "--name-only"],
+        env=app.env, text=True,
+    ) == ""
     for path in ("src/filters.js", "docs/trails.md"):
         app.js("""
             const search = document.querySelector('#changedFileSearch');
@@ -350,6 +376,28 @@ def verify_workflow(app, checkouts, binary):
                    "&& document.querySelector('.patchhead strong')?.textContent === arguments[0] "
                    "&& document.querySelector('#workPatch')?.dataset.loaded === 'true'",
                    "Opening the changed file lost keyboard focus", path)
+    app.js("""
+        document.querySelector('#workPatch [data-index-line]').click();
+        const draft = document.querySelector('#msg');
+        draft.value = 'Draft kept on return';
+        draft.dispatchEvent(new Event('input', {bubbles:true}));
+        draft.focus();
+        draft.setSelectionRange(5, 5);
+        const original = refresh;
+        refresh = async options => {
+            try { await original(options); }
+            finally {
+                refresh = original;
+                window.focusRefreshCompleted = options?.onFocus === true;
+            }
+        };
+        window.dispatchEvent(new Event('focus'));
+    """)
+    app.expect("window.focusRefreshCompleted && document.activeElement.id === 'msg'"
+               " && document.activeElement.selectionStart === 5"
+               " && document.activeElement.value === 'Draft kept on return'"
+               " && !!document.querySelector('#workPatch [data-index-line][aria-pressed=true]')",
+               "Window focus refresh cleared the active draft or line selection")
     app.js("""
         [...document.querySelectorAll('#workPatch button')]
             .find(button => button.textContent.includes('Stage hunk')).click()
@@ -380,8 +428,19 @@ def verify_workflow(app, checkouts, binary):
                "&& !document.querySelector('#commitError')?.hidden "
                "&& document.querySelector('#msg')?.value === arguments[0]",
                "Refreshing cleared the commit error or draft", subject)
-    app.js("document.querySelector('#commit').click()")
+    app.js("""
+        document.querySelector('#commit').click();
+        const draft = document.querySelector('#msg');
+        draft.focus();
+        draft.value = 'Draft for the next commit';
+        draft.setSelectionRange(9, 9);
+        draft.dispatchEvent(new Event('input', {bubbles: true}));
+    """)
     app.expect("!!document.querySelector('#viewCommit:enabled')", "Commit did not finish")
+    app.expect("document.activeElement.id === 'msg' "
+               "&& document.activeElement.value === 'Draft for the next commit' "
+               "&& document.activeElement.selectionStart === 9",
+               "Finishing the commit cleared the next draft or moved its cursor")
     changed = subprocess.check_output(
         ["git", "-C", str(atlas_one), "show", "--format=", "--name-only", "HEAD"],
         env=app.env, text=True,
@@ -473,9 +532,47 @@ def verify_workflow(app, checkouts, binary):
     app.js("document.querySelector('#closeDiff').click()")
     for pane, width in widths.items():
         app.expect(pane_width + " === arguments[1]", f"{pane} width was not restored", pane, width)
+    app.xdo("windowsize", relaunched, "760", "620")
+    app.expect("innerWidth <= 880 && !document.querySelector('#navigation').getClientRects().length"
+               " && !document.querySelector('#inspector').getClientRects().length",
+               "Compact history did not give the log the full pane")
+    for spacing, height in (("compact", 28), ("relaxed", 44), ("standard", 36)):
+        app.js("const select = document.querySelector('#rowSpacing');"
+               "select.value = arguments[0]; select.dispatchEvent(new Event('change'));", spacing)
+        app.expect(
+            "(() => { const row = document.querySelector('.row.sel');"
+            "if (!row) return false;"
+            "const graph = row.querySelector('.gr svg');"
+            "return row.getBoundingClientRect().height === arguments[0]"
+            " && graph.getBoundingClientRect().height === arguments[0]"
+            " && graph.getBoundingClientRect().width === graph.viewBox.baseVal.width; })()",
+            f"History graph did not fit the {spacing} rows", height,
+        )
+    app.js("document.querySelector('.row.sel').click()")
+    app.expect("!document.querySelector('#log').getClientRects().length"
+               " && document.querySelector('#inspector').getClientRects().length"
+               " && document.activeElement.id === 'compactBack'",
+               "Selecting a commit did not open compact details and focus Back")
+    app.key("Escape")
+    app.expect("document.activeElement.classList.contains('row')"
+               " && !document.querySelector('#inspector').getClientRects().length",
+               "Escape did not return focus to the selected commit")
+    app.js("document.querySelector('#navigationToggle').click()")
+    app.expect("document.querySelector('#navigationToggle').getAttribute('aria-expanded') === 'true'"
+               " && document.activeElement.id === 'historyNav'",
+               "Compact navigation did not open with focus in the sidebar")
+    app.key("Escape")
+    app.expect("document.activeElement.id === 'navigationToggle'"
+               " && !document.querySelector('#navigation').getClientRects().length",
+               "Escape did not close compact navigation and restore focus")
+    app.xdo("windowsize", relaunched, *map(str, size))
+    wait(lambda: app.dimensions(relaunched) == size, "Native resize did not restore the wide layout")
+    for pane, width in widths.items():
+        app.expect(pane_width + " === arguments[1]", f"{pane} width changed after resizing", pane, width)
     print("Escape restored focus. Native relaunch restored checkout, diff, window and pane sizes.",
           flush=True)
     verify_destination_pickers(app, checkouts)
+    verify_compact_conflict_navigation(app, checkouts / "atlas-two")
 
 
 def verify_destination_pickers(app, checkouts):
@@ -561,6 +658,228 @@ def verify_destination_pickers(app, checkouts):
     app.expect("document.querySelector('#stashSection summary')?.textContent === 'Stashes (1)'",
                "The new file was not saved to a stash")
     assert not new_file.exists()
+
+    new_file.write_text("Staged content\n")
+    subprocess.run(["git", "-C", str(new_file.parent), "add", "--", new_file.name],
+                   env=app.env, check=True)
+    new_file.write_text("Staged content\nUnstaged addition\n")
+    app.js("document.querySelector('#refresh').click()")
+    staged_row = 'button[data-staged][title="untracked.txt"]'
+    unstaged_row = 'button[data-unstaged][title="untracked.txt"]'
+    app.expect("!!document.querySelector(arguments[0]) && !!document.querySelector(arguments[1])",
+               "The split file did not appear in both staging areas", staged_row, unstaged_row)
+    app.js("""
+        const filter = document.querySelector('#changedFileStatus');
+        filter.value = 'A';
+        filter.dispatchEvent(new Event('change', {bubbles:true}));
+        document.querySelector(arguments[0]).click();
+    """, staged_row)
+    app.js("document.querySelector('#otherFileDiff').click()")
+    app.expect("document.querySelector('#changedFileStatus').value === 'M' "
+               "&& document.querySelector(arguments[0])?.getAttribute('aria-current') === 'true' "
+               "&& document.querySelector('#workPatch')?.textContent.includes('Unstaged addition')",
+               "Switching to the unstaged diff did not reveal the selected file", unstaged_row)
+    app.js("document.querySelector('#otherFileDiff').click()")
+    app.expect("document.querySelector('#changedFileStatus').value === 'A' "
+               "&& document.querySelector(arguments[0])?.getAttribute('aria-current') === 'true'",
+               "Switching back did not reveal the staged file", staged_row)
+    app.js("""
+        const filter = document.querySelector('#changedFileStatus');
+        filter.value = '';
+        filter.dispatchEvent(new Event('change', {bubbles:true}));
+    """)
+    verify_local_changes_discard(app, clone_parent / "atlas-clone")
+
+
+def verify_compact_conflict_navigation(app, repo):
+    def git(*args, check=True):
+        return subprocess.run(["git", "-C", str(repo), *args], env=app.env, check=check,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    files = [repo / name for name in ("conflict-a.txt", "conflict-b.txt")]
+    for file in files:
+        file.write_text("Common base\n")
+    git("add", *[file.name for file in files])
+    git("commit", "-m", "Conflict fixture base")
+    git("switch", "-c", "compact-conflict")
+    for file in files:
+        file.write_text("Incoming version\n")
+    (repo / "clean-merge.txt").write_text("Stages cleanly\n")
+    git("add", "conflict-a.txt", "conflict-b.txt", "clean-merge.txt")
+    git("commit", "-m", "Incoming fixture")
+    git("switch", "main")
+    for file in files:
+        file.write_text("Current version\n")
+    git("add", *[file.name for file in files])
+    git("commit", "-m", "Current fixture")
+    assert git("merge", "compact-conflict", check=False).returncode == 1
+
+    app.open_repo(repo)
+    app.xdo("windowsize", app.window(MAIN_WINDOW), "760", "620")
+    app.expect("innerWidth <= 880 && !!document.querySelector('.operation-banner button')",
+               "The compact operation banner did not load")
+    app.js("document.querySelector('#changesNav').click()")
+    staged_file = '#changesFiles .file[title="clean-merge.txt"]'
+    app.expect("!!document.querySelector(arguments[0])", "The staged merge file did not load",
+               staged_file)
+    app.js("document.querySelector(arguments[0]).click()", staged_file)
+    app.expect("document.querySelector('#content').hasAttribute('data-compact-detail')",
+               "The staged diff did not open in the compact detail pane")
+    app.js("document.querySelector('.operation-banner .primary').click()")
+    app.expect("!document.querySelector('#content').hasAttribute('data-compact-detail')"
+               " && document.activeElement.dataset.conflictFile === 'conflict-a.txt'",
+               "Conflict review did not return to the file list and focus a conflict")
+
+
+def verify_local_changes_discard(app, repo):
+    partial = repo / "docs" / "trails.md"
+    head_only = repo / "README.md"
+    untracked = repo / "scratch-note.txt"
+    original_head_only = head_only.read_text()
+    staged_text = "Staged trail notes\n"
+    partial.write_text(staged_text)
+    subprocess.run(["git", "-C", str(repo), "add", "--", "docs/trails.md"], env=app.env, check=True)
+    partial.write_text(staged_text + "Unstaged draft line\n")
+    head_only.write_text(original_head_only + "\nTemporary edit\n")
+    untracked.write_text("Keep untracked file\n")
+
+    app.js("document.querySelector('#refresh').click()")
+    app.expect("[...document.querySelectorAll('#changesFiles button.file[data-unstaged]')]"
+               ".some(button => button.title === 'docs/trails.md')",
+               "Partially staged file did not appear in unstaged changes")
+    app.js("""
+        [...document.querySelectorAll('#changesFiles button.file[data-unstaged]')].find(
+            button => button.title === 'docs/trails.md').click();
+    """)
+    app.expect("document.querySelector('#discardFile')?.disabled === false",
+               "Direct Discard button did not enable for tracked unstaged file")
+    app.js("document.querySelector('#discardFile').click()")
+    app.expect("document.querySelector('.discard-dialog [data-discard]')?.disabled === false"
+               " && document.querySelector('.discard-dialog').textContent.includes('Restore staged version')"
+               " && document.querySelector('.discard-dialog').textContent.includes('docs/trails.md')",
+               "Single-file discard review did not identify the staged restore target")
+    app.js("document.querySelector('.discard-dialog [data-discard]').click()")
+    app.expect("!document.querySelector('.discard-dialog')", "Discard dialog did not close")
+    wait(lambda: partial.read_text() == staged_text, "Partially staged file did not restore to staged version")
+    staged_names = subprocess.run(["git", "-C", str(repo), "diff", "--cached", "--name-only"],
+                                  env=app.env, check=True, text=True, capture_output=True).stdout.splitlines()
+    assert "docs/trails.md" in staged_names, staged_names
+    app.expect("![...document.querySelectorAll('#changesFiles button.file[data-unstaged]')]"
+               ".some(button => button.title === 'docs/trails.md')",
+               "Discarded file remained in unstaged list after refresh")
+
+    app.js("document.querySelector('#toggleFileSelection').click()")
+    app.expect("!!document.querySelector('#batchDiscard')", "Bulk Discard button did not appear in selection mode")
+    app.js("""
+        for (const path of ['README.md', 'scratch-note.txt']) {
+            const box = [...document.querySelectorAll('#changesFiles input[data-file-batch="unstaged"]')]
+                .find(input => input.value === path);
+            if (box && !box.checked) box.click();
+        }
+    """)
+    app.expect("document.querySelector('#batchDiscard')?.textContent === 'Discard unstaged (1)…'"
+               " && !document.querySelector('#batchDiscard').disabled",
+               "Bulk Discard button did not count only tracked unstaged files")
+    app.js("document.querySelector('#batchDiscard').click()")
+    app.expect("document.querySelector('.discard-dialog [data-discard]')?.disabled === false"
+               " && document.querySelector('.discard-dialog').textContent.includes('README.md')"
+               " && document.querySelector('.discard-dialog').textContent.includes('Restore last commit')"
+               " && document.querySelector('.discard-dialog').textContent.includes('1 untracked file')",
+               "Bulk discard review did not explain restore target and untouched untracked selection")
+    app.js("document.querySelector('.discard-dialog [data-discard]').click()")
+    app.expect("!document.querySelector('.discard-dialog')", "Bulk discard dialog did not close")
+    wait(lambda: head_only.read_text() == original_head_only, "Tracked file was not restored to HEAD")
+    assert untracked.read_text() == "Keep untracked file\n"
+    print("Local Changes discard restores staged and HEAD versions while preserving untracked files.", flush=True)
+    verify_diverged_sync_and_push_lease(app, repo)
+
+
+def verify_diverged_sync_and_push_lease(app, repo):
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], env=app.env, check=True,
+                              text=True, capture_output=True).stdout.strip()
+
+    bare = repo.parent / "sync-origin.git"
+    subprocess.run(["git", "init", "--bare", "--initial-branch=main", str(bare)], env=app.env, check=True,
+                   stdout=subprocess.DEVNULL)
+    git("remote", "set-url", "origin", str(bare))
+    git("push", "-u", "origin", "main")
+    git("switch", "-c", "feature/rewrite-sync")
+    (repo / "README.md").write_text((repo / "README.md").read_text() + "\nFeature line\n")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-am", "Original feature commit")
+    git("push", "-u", "origin", "feature/rewrite-sync")
+    (repo / "README.md").write_text((repo / "README.md").read_text() + "Amended line\n")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--amend", "-am", "Amended feature commit")
+    amended = git("rev-parse", "HEAD")
+
+    app.js("document.querySelector('#refresh').click()")
+    app.expect("document.querySelector('.current-branch-network button')?.textContent.includes('↑1 ↓1')",
+               "Diverged branch counts did not appear in the checkout header")
+    app.js("document.querySelector('.current-branch-sync summary').click()")
+    app.expect("[...document.querySelectorAll('.current-branch-sync[open] button')]"
+               ".some(button => button.textContent === 'Force push with lease…')",
+               "Force push with lease was not offered for a diverged branch")
+    app.js("""
+        [...document.querySelectorAll('.current-branch-sync[open] button')]
+            .find(button => button.textContent === 'Push…').click();
+    """)
+    app.expect("document.querySelector('dialog[open]')?.textContent.includes('has diverged')"
+               " && !!document.querySelector('dialog[open] [data-switch-lease]')",
+               "Diverged Push dialog did not warn or offer Force push with lease")
+    app.js("document.querySelector('dialog[open] [data-switch-lease]').click()")
+    app.expect("document.querySelector('dialog[open] h2')?.textContent === 'Force push with lease'"
+               " && document.querySelector('dialog[open]').textContent.includes('--force-with-lease')",
+               "Force push with lease review dialog did not open")
+    app.js("document.querySelector('dialog[open] button[type=submit]').click()")
+    wait(lambda: subprocess.run(["git", "-C", str(bare), "rev-parse", "refs/heads/feature/rewrite-sync"],
+                                env=app.env, check=True, text=True, capture_output=True).stdout.strip() == amended,
+         "Force push with lease did not update the remote feature branch")
+    print("Diverged branch sync warns on Push and updates remote safely via Force push with lease.", flush=True)
+
+    # Verify single untracked file deletion from the diff header.
+    scratch_file = repo / "temp-scratch.txt"
+    scratch_file.write_text("Disposable scratch\n")
+    app.js("document.querySelector('#changesNav').click()")
+    app.js("document.querySelector('#refresh').click()")
+    app.expect("[...document.querySelectorAll('#changesFiles button.file[data-unstaged]')]"
+               ".some(button => button.title === 'temp-scratch.txt')",
+               "Untracked file did not appear in Local Changes")
+    app.js("""
+        [...document.querySelectorAll('#changesFiles button.file[data-unstaged]')].find(
+            button => button.title === 'temp-scratch.txt').click();
+    """)
+    app.expect("!!document.querySelector('#deleteUntrackedFile')",
+               "Direct Delete button did not appear for untracked file")
+    app.js("document.querySelector('#deleteUntrackedFile').click()")
+    app.expect("document.querySelector('.discard-dialog [data-delete]')?.disabled === false"
+               " && document.querySelector('.discard-dialog').textContent.includes('temp-scratch.txt')",
+               "Delete untracked file review dialog did not load")
+    app.js("document.querySelector('.discard-dialog [data-delete]').click()")
+    wait(lambda: not scratch_file.exists(), "Untracked file was not deleted from disk")
+    app.expect("![...document.querySelectorAll('#changesFiles button.file[data-unstaged]')]"
+               ".some(button => button.title === 'temp-scratch.txt')",
+               "Deleted untracked file remained in Local Changes after refresh")
+
+    # Verify Detached HEAD orientation banner and direct Create branch here recovery.
+    git("checkout", "--detach", "HEAD")
+    app.expect("document.querySelector('#batchStage')?.disabled === false",
+               "Local Changes remained busy after deleting untracked file")
+    app.js("document.querySelector('#refresh').click()")
+    app.expect("!!document.querySelector('.detached-banner:not([hidden])')"
+               " && document.querySelector('.detached-banner').textContent.includes('Create branch here…')",
+               "Detached HEAD banner did not appear with Create branch here action")
+    app.js("document.querySelector('.detached-banner .primary').click()")
+    app.expect("!!document.querySelector('dialog[open] input:not([type=checkbox])')",
+               "Create branch here dialog did not open from Detached HEAD banner")
+    app.js("""
+        const input = document.querySelector('dialog[open] input:not([type=checkbox])');
+        input.value = 'saved-from-detached';
+        document.querySelector('dialog[open] form').requestSubmit();
+    """)
+    app.expect("document.querySelector('.detached-banner')?.hidden === true",
+               "Detached HEAD banner did not hide after creating and switching to a branch")
+    assert git("branch", "--show-current") == "saved-from-detached"
+    print("Untracked file deletion and Detached HEAD recovery banner work end-to-end.", flush=True)
 
 
 def run(binary):

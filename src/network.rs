@@ -1,4 +1,4 @@
-use super::{actions, checked, cmd, json, revision, rewrite, run, strings, with_input, worktrees, Request, Result};
+use super::{actions, checked, cmd, inspect, json, revision, rewrite, run, strings, with_input, worktrees, Request, Result};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -122,6 +122,7 @@ struct Selection {
     current: bool,
     worktree: String,
     push: bool,
+    publish: bool,
     delete_remote: bool,
     push_url: String,
     ticket: String,
@@ -149,6 +150,9 @@ fn selection(repo: &Path, name: &str) -> Result<Selection> {
     let remote_names = run(repo, &["remote"])?;
     if parts[1].starts_with("refs/heads/") {
         s.kind = "local";
+        let local = parts[1].trim_start_matches("refs/heads/");
+        s.publish = current.trim_end() == parts[1] && parts[4].is_empty() && !remote_names.is_empty() &&
+            run(repo, &["config", "--get", &format!("branch.{local}.merge")]).is_err();
         s.remote = parts[5].into();
         s.source = parts[6].into();
         s.tracking = parts[4].into();
@@ -248,9 +252,10 @@ const HTTPS_CREDENTIALS: &str = "Git could not authenticate over HTTPS. Sign in 
 const SSH_CREDENTIALS: &str = "Git could not authenticate over SSH. Load the correct key into your SSH agent or configure it for this host, verify access from a terminal, then retry in Branchwork.";
 const SSH_HOST_KEY: &str = "Git could not verify the SSH host key. Verify the host fingerprint and update your known hosts in a terminal, then retry in Branchwork.";
 const PUSH_BEHIND: &str = "The upstream has commits that are missing locally. Fetch and update the branch, or review Pull with rebase if the branches diverged, then retry Push.";
+const PUSH_LEASE_STALE: &str = "The remote branch moved since you reviewed it. Fetch and review the new commits before force-pushing.";
 
 fn transfer_failure<'a>(error: &str, fallback: &'a str) -> &'a str {
-    [HTTPS_CREDENTIALS, SSH_CREDENTIALS, SSH_HOST_KEY, PUSH_BEHIND].into_iter()
+    [HTTPS_CREDENTIALS, SSH_CREDENTIALS, SSH_HOST_KEY, PUSH_BEHIND, PUSH_LEASE_STALE].into_iter()
         .find(|message| *message == error).unwrap_or(fallback)
 }
 
@@ -267,7 +272,11 @@ pub(super) fn checked_transport(output: Output) -> Result<String> {
             stderr.contains("authentication failed for 'http") || stderr.contains("requested url returned error: 401") {
             return Err(HTTPS_CREDENTIALS.into());
         }
-        if String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if stdout.lines().any(|line| line.starts_with("!\t") && line.ends_with("\t[rejected] (stale info)")) {
+            return Err(PUSH_LEASE_STALE.into());
+        }
+        if stdout.lines().any(|line| {
             line.starts_with("!\t") && (line.ends_with("\t[rejected] (fetch first)") ||
                 line.ends_with("\t[rejected] (non-fast-forward)"))
         }) {
@@ -407,6 +416,9 @@ fn settings_api(repo: &Path, r: &Request, op: &str) -> Result<String> {
     if r.method == "GET" && op == "settings" { return settings.response(repo); }
     if r.method != "POST" { return Err("This remote action requires confirmation.".into()); }
     if r.get("ticket")? != settings.ticket {
+        if op == "publish" {
+            return Err("The branch or remote configuration changed. Review publishing again.".into());
+        }
         return Err("The repository settings or branch list changed. Reopen Remotes and review the settings.".into());
     }
     let body = std::str::from_utf8(&r.body).map_err(|_| "Enter UTF-8 text.")?;
@@ -437,6 +449,7 @@ fn settings_api(repo: &Path, r: &Request, op: &str) -> Result<String> {
             }
             run(repo, &["branch", &format!("--set-upstream-to={body}"), "--", local])?;
         }
+        "publish" => return publish_branch(repo, r, &settings),
         "fetch-remote" => {
             let remote = r.get("name")?;
             remote_name(repo, remote)?;
@@ -694,20 +707,98 @@ struct DeletionTarget {
     push_url: String,
 }
 
-fn deletion_target(repo: &Path, s: &Selection) -> Result<DeletionTarget> {
-    // Probe the push destination, even when the fetch URL points elsewhere. Use
-    // a temporary config alias so an address that matches a remote name stays literal.
+fn pinned_push_destination(repo: &Path, address: &str) -> Result<(String, String, String)> {
+    // An ephemeral alias keeps a literal address distinct from configured remote names.
     let names = run(repo, &["remote"])?;
     let alias = (0..).map(|n| format!("branchwork-review-{n}"))
         .find(|name| !names.lines().any(|configured| configured == name))
         .ok_or("Could not select a temporary remote name.")?;
-    let url = format!("remote.{alias}.url={}", s.push_url);
-    let push_url = format!("remote.{alias}.pushurl={}", s.push_url);
+    let url = format!("remote.{alias}.url={address}");
+    let push_url = format!("remote.{alias}.pushurl={address}");
     // Explicit pushurl also keeps pushInsteadOf from re-routing this alias.
     let destination = run(repo, &["-c", &url, "ls-remote", "--get-url", "--", &alias])?;
-    if destination.strip_suffix('\n') != Some(s.push_url.as_str()) {
+    if destination.strip_suffix('\n') != Some(address) {
         return Err("The push destination is rewritten more than once. Review the remote configuration.".into());
     }
+    Ok((alias, url, push_url))
+}
+
+fn publish_branch(repo: &Path, r: &Request, settings: &Settings) -> Result<String> {
+    let reference = r.get("ref")?;
+    let local = reference.strip_prefix("refs/heads/").ok_or("Choose a local branch.")?;
+    if settings.head != reference || !valid_branch_ref(reference) ||
+        run(repo, &["config", "--get", &format!("branch.{local}.merge")]).is_ok() {
+        return Err("Publish the checked-out branch before it has an upstream.".into());
+    }
+    let oid = settings.refs.lines().find_map(|line| {
+        let mut fields = line.split('\0');
+        if fields.next()? != reference { return None; }
+        fields.nth(1)
+    }).ok_or("Commit on this branch before publishing.")?;
+    if oid != r.get("oid")? {
+        return Err("The branch tip changed. Review publishing again.".into());
+    }
+    let remote = r.get("name")?;
+    if !settings.remotes.iter().any(|name| name == remote) {
+        return Err("Choose a configured remote.".into());
+    }
+    let namespace = format!("refs/remotes/{remote}/");
+    validate_prune_mapping(settings, remote, &namespace)
+        .map_err(|_| "Publishing requires a standard, unambiguous branch fetch mapping.")?;
+    let tracking = format!("{namespace}{local}");
+    if run(repo, &["symbolic-ref", "--quiet", &tracking]).is_ok() {
+        return Err("The destination would overlap a symbolic tracking reference.".into());
+    }
+    let old_tracking = revision(repo, &tracking).unwrap_or_else(|_| "0".repeat(oid.len()));
+    let address = run(repo, &["remote", "get-url", "--push", "--all", "--", remote])?;
+    let mirror = run(repo, &["config", "--bool", "--get", &format!("remote.{remote}.mirror")]).unwrap_or_default();
+    if address.lines().count() != 1 || mirror.trim_end() == "true" {
+        return Err("Publishing requires a remote with one push destination and mirroring disabled.".into());
+    }
+    let (alias, url, push_url) = pinned_push_destination(repo, address.trim_end_matches('\n'))?;
+    let lease = format!("--force-with-lease={reference}:");
+    let spec = format!("{oid}:{reference}");
+    let operation = ActiveOperation::start(repo, "push", local, remote, "Checking the push destination…");
+    let created = (|| -> Result<bool> {
+        let existing = transport(&operation, &["-c", &url, "ls-remote", "--heads", "--", &alias, reference])?;
+        if existing.lines().any(|row| row.split_once('\t').is_some_and(|(_, name)| name == reference)) {
+            return Ok(false);
+        }
+        if Settings::read(repo)?.ticket != settings.ticket {
+            return Err("The branch or remote configuration changed. Review publishing again.".into());
+        }
+        operation.message("Creating the remote branch…");
+        let output = transport(&operation, &["-c", &url, "-c", &push_url, "push", "--progress",
+            "--porcelain", "--no-follow-tags", "--recurse-submodules=no", &lease, "--", &alias, &spec])?;
+        if output.lines().any(|line| line.starts_with("*\t")) {
+            return Ok(true);
+        }
+        // Git can report “up to date” if another writer creates the same tip first.
+        if output.lines().any(|line| line.starts_with("=\t")) {
+            return Ok(false);
+        }
+        Err("Git did not confirm that the remote branch was created. Review Remotes.".into())
+    })();
+    match created {
+        Ok(true) => operation.finish(Completion::Succeeded, "Branch published."),
+        Ok(false) => {
+            operation.finish(Completion::Succeeded, "Existing remote branch found.");
+            return Ok(format!("{{\"ok\":false,\"existing\":true,\"trackingRef\":{}}}", json(&tracking)));
+        }
+        Err(error) => {
+            operation.finish(Completion::Failed, transfer_failure(&error, "Git could not publish the branch."));
+            return Err(error);
+        }
+    }
+    // Publishing succeeded even if updating the local tracking configuration fails.
+    let tracked = Settings::read(repo).is_ok_and(|after| after.ticket == settings.ticket) &&
+        run(repo, &["update-ref", "--no-deref", &tracking, oid, &old_tracking]).is_ok() &&
+        run(repo, &["branch", &format!("--set-upstream-to={tracking}"), "--", local]).is_ok();
+    Ok(format!("{{\"ok\":true,\"tracked\":{tracked}}}"))
+}
+
+fn deletion_target(repo: &Path, s: &Selection) -> Result<DeletionTarget> {
+    let (alias, url, push_url) = pinned_push_destination(repo, &s.push_url)?;
     let output = checked_transport(transport_command(repo).args(["-c", &url, "ls-remote", "--symref",
         "--", &alias, "HEAD", &s.source]).output().map_err(|error| error.to_string())?)?;
     let mut tip = None;
@@ -766,11 +857,12 @@ fn delete_remote_branch(repo: &Path, r: &Request, s: &Selection) -> Result<Strin
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum UpstreamAction { Fetch, Update, PullRebase, SwitchUpdate, SwitchRebase }
+enum UpstreamAction { Fetch, Update, PullRebase, PullMerge, SwitchUpdate, SwitchRebase }
 
 impl UpstreamAction {
     fn switches(self) -> bool { matches!(self, Self::SwitchUpdate | Self::SwitchRebase) }
     fn rebases(self) -> bool { matches!(self, Self::PullRebase | Self::SwitchRebase) }
+    fn merges(self) -> bool { matches!(self, Self::PullMerge) }
 }
 
 enum UpdateOutcome { Complete, Diverged, Paused, StoppedAfterSwitch(String) }
@@ -804,7 +896,7 @@ fn integrate_upstream(repo: &Path, active: &ActiveOperation<'_>, s: &Selection, 
         require_clean_tree(repo)?;
         rewrite::guard_rebase_checkout(repo, &s.oid, &tip)?;
     }
-    if !action.rebases() {
+    if !action.rebases() && !action.merges() {
         let already_contains_upstream = ancestor(repo, &tip, &s.oid)?;
         if !already_contains_upstream && !ancestor(repo, &s.oid, &tip)? {
             return Ok(UpdateOutcome::Diverged);
@@ -836,6 +928,10 @@ fn integrate_upstream(repo: &Path, active: &ActiveOperation<'_>, s: &Selection, 
             active.message("Rebasing the local branch…");
             run(repo, &["-c", "rebase.autoSquash=false", "-c", "rebase.updateRefs=false", "rebase",
                 "--merge", "--no-autostash", "--no-fork-point", "--no-rebase-merges", "--", &tip])?;
+        } else if action.merges() {
+            active.message("Merging upstream into the local branch…");
+            run(repo, &["merge", "--no-edit", "--no-squash", "--no-autostash",
+                "--no-overwrite-ignore", "--", &tip])?;
         } else if s.current || action.switches() {
             active.message("Fast-forwarding the local branch…");
             run(repo, &["merge", "--ff-only", "--no-squash", "--commit", "--no-autostash",
@@ -854,6 +950,7 @@ fn integrate_upstream(repo: &Path, active: &ActiveOperation<'_>, s: &Selection, 
     match integrated {
         Ok(()) => Ok(UpdateOutcome::Complete),
         Err(_) if action.rebases() && actions::operation(repo).is_ok_and(|op| op == "rebase") => Ok(UpdateOutcome::Paused),
+        Err(_) if action.merges() && actions::operation(repo).is_ok_and(|op| op == "merge") => Ok(UpdateOutcome::Paused),
         Err(reason) if action.switches() => Ok(UpdateOutcome::StoppedAfterSwitch(reason)),
         Err(reason) => Err(reason),
     }
@@ -865,6 +962,7 @@ fn update_from_upstream(repo: &Path, s: &Selection, action: UpstreamAction) -> R
     let (kind, success, failure) = match action {
         UpstreamAction::Fetch => ("fetch", "Remote-tracking branch fetched.", "Git could not fetch the branch."),
         UpstreamAction::PullRebase => ("pull", "Branch rebased onto its upstream.", "Git could not complete the pull with rebase."),
+        UpstreamAction::PullMerge => ("pull", "Upstream merged into local branch.", "Git could not complete the pull with merge."),
         UpstreamAction::SwitchRebase => ("pull", "Switched and rebased onto upstream.", "Git could not switch and pull with rebase."),
         UpstreamAction::SwitchUpdate => ("fetch", "Switched and updated from upstream.", "Git could not switch and update the branch."),
         UpstreamAction::Update => ("fetch", "Local branch updated.", "Git could not update the local branch."),
@@ -877,7 +975,7 @@ fn update_from_upstream(repo: &Path, s: &Selection, action: UpstreamAction) -> R
         }
         Ok(UpdateOutcome::Diverged) => {
             let message = if s.current {
-                "The branches have diverged. Use Pull with rebase to review replaying local commits onto the upstream."
+                "The branches have diverged. Use Pull with rebase or Pull with merge to integrate upstream commits."
             } else {
                 "The branches have diverged. Use Switch and pull with rebase in Remote actions to replay local commits."
             };
@@ -885,7 +983,11 @@ fn update_from_upstream(repo: &Path, s: &Selection, action: UpstreamAction) -> R
             return Err(message.into());
         }
         Ok(UpdateOutcome::Paused) => {
-            let message = "Rebase paused. Review Local Changes to continue or abort.";
+            let message = if action.merges() {
+                "Merge paused. Review Local Changes to continue or abort."
+            } else {
+                "Rebase paused. Review Local Changes to continue or abort."
+            };
             active.finish(Completion::Paused, message);
             (true, true, message.to_owned())
         }
@@ -905,7 +1007,7 @@ fn update_from_upstream(repo: &Path, s: &Selection, action: UpstreamAction) -> R
 pub(super) fn api(repo: &Path, r: &Request) -> Result<String> {
     let op = r.query.get("op").map(String::as_str).unwrap_or_default();
     if op == "stale-tracking" { return stale_tracking_api(repo, r); }
-    if matches!(op, "settings" | "save-remote" | "set-upstream" | "fetch-remote") {
+    if matches!(op, "settings" | "save-remote" | "set-upstream" | "fetch-remote" | "publish") {
         return settings_api(repo, r, op);
     }
     let s = selection(repo, r.get("ref")?)?;
@@ -913,12 +1015,28 @@ pub(super) fn api(repo: &Path, r: &Request) -> Result<String> {
     let branch = s.source.strip_prefix("refs/heads/").unwrap_or("");
     if r.method == "GET" {
         let can_switch = s.kind == "local" && s.update && !s.current;
+        let upstream_oid = if s.push || s.current {
+            revision(repo, &s.tracking).ok()
+        } else {
+            None
+        };
+        let counts = if s.current && r.query.get("counts").is_some_and(|value| value == "1") {
+            upstream_oid.as_deref().and_then(|upstream| {
+                inspect::divergence_counts(repo, &format!("{}...{upstream}", s.oid)).ok()
+            })
+        } else {
+            None
+        };
+        let counts = counts.map_or_else(|| "null".into(), |(ahead, behind)| {
+            format!("{{\"ahead\":{ahead},\"behind\":{behind}}}")
+        });
+        let push_lease = s.push && upstream_oid.is_some();
         return Ok(format!(concat!("{{\"kind\":{},\"checkout\":{},\"fetch\":{},\"update\":{},\"current\":{},\"worktree\":{},",
             "\"switch-update\":{},\"switch-rebase\":{},",
-            "\"pull-rebase\":{},\"push\":{},\"delete-remote\":{},\"head\":{},\"oid\":{},\"remote\":{},\"branch\":{},\"ticket\":{}}}"),
+            "\"pull-rebase\":{},\"pull-merge\":{},\"push\":{},\"push-lease\":{},\"publish\":{},\"delete-remote\":{},\"head\":{},\"oid\":{},\"upstreamOid\":{},\"remote\":{},\"branch\":{},\"ticket\":{},\"counts\":{}}}"),
             json(s.kind), s.checkout, s.fetch, s.update, s.current, json(&s.worktree), can_switch, can_switch,
-            s.current, s.push, s.delete_remote, json(&s.head), json(&s.oid),
-            json(&s.remote), json(branch), json(&s.ticket)));
+            s.current, s.current, s.push, push_lease, s.publish, s.delete_remote, json(&s.head), json(&s.oid),
+            json(upstream_oid.as_deref().unwrap_or("")), json(&s.remote), json(branch), json(&s.ticket), counts));
     }
     reviewed_selection(r, &s)?;
     match r.get("op")? {
@@ -933,6 +1051,7 @@ pub(super) fn api(repo: &Path, r: &Request) -> Result<String> {
         "fetch" if s.fetch => return update_from_upstream(repo, &s, UpstreamAction::Fetch),
         "update" if s.update => return update_from_upstream(repo, &s, UpstreamAction::Update),
         "pull-rebase" if s.current => return update_from_upstream(repo, &s, UpstreamAction::PullRebase),
+        "pull-merge" if s.current => return update_from_upstream(repo, &s, UpstreamAction::PullMerge),
         "switch-update" if s.update && !s.current => return update_from_upstream(repo, &s, UpstreamAction::SwitchUpdate),
         "switch-rebase" if s.update && !s.current => return update_from_upstream(repo, &s, UpstreamAction::SwitchRebase),
         "push" if s.push => {
@@ -947,6 +1066,45 @@ pub(super) fn api(repo: &Path, r: &Request) -> Result<String> {
                     operation.message("Contacting the push destination…");
                     transport(operation,&["push","--progress","--porcelain","--no-force","--no-follow-tags","--recurse-submodules=no",
                         "--",&s.remote,&spec])?;
+                    Ok(())
+                })?;
+        }
+        "push-lease" if s.push => {
+            let expected = r.get("expectedUpstream")?;
+            let current_tracking = revision(repo, &s.tracking)
+                .map_err(|_| "The local upstream tracking ref is missing. Fetch the branch before force-pushing.")?;
+            if expected.is_empty() || !expected.eq_ignore_ascii_case(&current_tracking) {
+                return Err(PUSH_LEASE_STALE.into());
+            }
+            ActiveOperation::start(repo, "push", branch, &s.remote, "Verifying the upstream branch…")
+                .run("Branch force-pushed with lease.", "Git could not force-push the branch.", |operation| {
+                    let address = run(repo, &["remote", "get-url", "--push", "--", &s.remote])?;
+                    let existing = transport(operation, &[
+                        "ls-remote", "--symref", "--", address.trim_end(), "HEAD", &s.source,
+                    ])?;
+                    let mut live_tip = None;
+                    for line in existing.lines() {
+                        let (value, reference) = line.split_once('\t')
+                            .ok_or("The remote returned an invalid branch listing.")?;
+                        if reference == "HEAD" && value.strip_prefix("ref: ") == Some(&s.source) {
+                            return Err("The remote’s default branch cannot be force-pushed here.".into());
+                        }
+                        if reference == s.source {
+                            live_tip = Some(value);
+                        }
+                    }
+                    let live_tip = live_tip
+                        .ok_or("The upstream branch no longer exists at the push destination.")?;
+                    if !live_tip.eq_ignore_ascii_case(expected) {
+                        return Err(PUSH_LEASE_STALE.into());
+                    }
+                    let lease = format!("--force-with-lease={}:{}", s.source, live_tip);
+                    let spec = format!("{}:{}", s.oid, s.source);
+                    operation.message("Contacting the push destination…");
+                    transport(operation, &[
+                        "push", "--progress", "--porcelain", "--no-follow-tags",
+                        "--recurse-submodules=no", &lease, "--", &s.remote, &spec,
+                    ])?;
                     Ok(())
                 })?;
         }

@@ -4,13 +4,16 @@
     fetch: 'Fetch upstream branch…',
     update: 'Update from upstream…',
     'pull-rebase': 'Pull with rebase…',
+    'pull-merge': 'Pull with merge…',
     'switch-update': 'Switch and update…',
     'switch-rebase': 'Switch and pull with rebase…',
-    push: 'Push to upstream…'
+    push: 'Push to upstream…',
+    'push-lease': 'Force push with lease…'
   };
   const buttons = {checkout:'Check out', fetch:'Fetch branch', update:'Update branch',
-    'pull-rebase':'Pull with rebase', 'switch-update':'Switch and update',
-    'switch-rebase':'Switch and pull with rebase', push:'Push branch'};
+    'pull-rebase':'Pull with rebase', 'pull-merge':'Pull with merge', 'switch-update':'Switch and update',
+    'switch-rebase':'Switch and pull with rebase', push:'Push branch',
+    'push-lease':'Force push with lease'};
   const verbs = {fetch:'Fetching', pull:'Pulling', push:'Pushing', delete:'Deleting'};
   const indicator = document.createElement('span');
   indicator.className = 'reponame network-progress';
@@ -37,6 +40,18 @@
   let syncRequest = 0;
   let syncRef = '';
   let syncSnapshot = '';
+  let syncTarget = null;
+  const syncGroup = document.createElement('div');
+  syncGroup.className = 'current-branch-network';
+  const syncReview = document.createElement('button');
+  syncReview.type = 'button';
+  syncReview.className = 'action';
+  syncReview.hidden = true;
+  const syncPrimary = document.createElement('button');
+  syncPrimary.type = 'button';
+  syncPrimary.className = 'action';
+  syncPrimary.hidden = true;
+  syncPrimary.setAttribute('aria-haspopup','dialog');
   const sync = document.createElement('details');
   sync.className = 'current-branch-sync';
   const syncToggle = document.createElement('summary');
@@ -44,9 +59,12 @@
   syncToggle.textContent = 'Sync branch';
   const syncActions = document.createElement('div');
   syncActions.className = 'branch-sync-actions';
+  const syncStatus = document.createElement('p');
+  syncStatus.className = 'sub branch-sync-status';
   sync.append(syncToggle, syncActions);
-  sync.hidden = true;
-  $('current').after(sync);
+  syncGroup.append(syncReview, syncPrimary, sync);
+  syncGroup.hidden = true;
+  $('current').after(syncGroup);
   document.addEventListener('pointerdown', event => {
     if (sync.open && !sync.contains(event.target)) sync.open = false;
   });
@@ -75,35 +93,107 @@
     return button;
   }
 
+  function commitSyncTarget() {
+    const last=s.lastCommit;
+    const network=syncTarget?.network;
+    return network?.current&&network.counts?.ahead&&last?.id===network.oid&&last.currentRef===syncTarget.ref
+      ? syncTarget : null;
+  }
+
+  function quickSyncOperation() {
+    const network=syncTarget?.network;
+    if(network?.publish) return 'publish';
+    if(!network?.current) return '';
+    const {ahead,behind}=network.counts||{};
+    if(ahead&&behind) return '';
+    const op=behind?'update':ahead?'push':'fetch';
+    return network[op]?op:'';
+  }
+
+  const quickSyncLabels={update:'Update…',push:'Push…',fetch:'Fetch…',publish:'Publish branch…'};
+  syncPrimary.onclick=()=>{
+    const op=quickSyncOperation();
+    if(!op||syncPrimary.disabled) return;
+    if(op==='publish') reviewPublishBranch(syncTarget).catch(fail);
+    else review(syncTarget,op);
+  };
+
+  function refreshSyncActions() {
+    const busy=s.busy||pending.has(checkoutId)||indicator.dataset.state==='active';
+    const op=quickSyncOperation();
+    syncPrimary.hidden=!op;
+    syncPrimary.disabled=busy;
+    if(op) syncPrimary.textContent=quickSyncLabels[op];
+    const outgoing=$('reviewOutgoing'), push=$('pushCommitted');
+    if(!outgoing||!push) return;
+    const target=commitSyncTarget();
+    const counts=target?.network.counts;
+    outgoing.hidden=!target;
+    outgoing.disabled=s.busy;
+    if(counts) outgoing.textContent='Review '+counts.ahead.toLocaleString()+
+      (counts.ahead===1?' outgoing commit':' outgoing commits');
+    push.hidden=!(target?.network.push&&!counts.behind);
+    push.disabled=busy;
+  }
+  window.refreshSyncActions=refreshSyncActions;
+
+  window.reviewCommitPush = () => {
+    const target=commitSyncTarget();
+    if(!target?.network.push||target.network.counts.behind||s.busy||
+      pending.has(checkoutId)||indicator.dataset.state==='active') return;
+    review(target,'push');
+  };
+
   window.refreshCurrentBranchSync = async ref => {
     const token = ++syncRequest;
     const repo = checkoutId;
+    syncTarget = null;
+    refreshSyncActions();
     if (ref !== syncRef) {
       syncRef = ref;
       syncSnapshot = '';
-      sync.hidden = true;
+      syncGroup.hidden = true;
       sync.open = false;
     }
     if (!ref?.startsWith('refs/heads/')) return;
     const label = ref.slice('refs/heads/'.length);
-    const network = await req('network',{ref}).catch(() => null);
+    const network = await req('network',{ref,counts:'1'}).catch(() => null);
     if (token !== syncRequest || repo !== checkoutId) return;
     if (!network?.head || network.head.slice(0, network.head.lastIndexOf('@')) !== ref) {
-      sync.hidden = true;
+      syncGroup.hidden = true;
       return;
     }
-    const snapshot = network.ticket || network.head;
-    sync.hidden = false;
+    const {ahead,behind} = network.counts || {};
+    const diverged = Boolean(ahead && behind);
+    const snapshot = (network.ticket || network.head) + ':' + (ahead || 0) + ':' + (behind || 0);
+    syncTarget = {ref,label,network};
+    refreshSyncActions();
+    const tracking = network.remote+'/'+network.branch;
+    const counts = network.counts ? ahead.toLocaleString()+' ahead, '+behind.toLocaleString()+' behind'+(diverged?' (diverged)':'') : '';
+    syncGroup.hidden = false;
+    syncStatus.hidden = !network.current;
+    syncStatus.textContent = counts ? counts+' against local '+tracking : 'Local upstream comparison unavailable. Fetch to update it.';
+    syncReview.hidden = !(ahead||behind);
+    if (!syncReview.hidden) {
+      const indicators = [ahead?'↑'+ahead.toLocaleString():'',behind?'↓'+behind.toLocaleString():''].filter(Boolean);
+      syncReview.textContent = 'Review '+indicators.join(' ');
+      syncReview.title = syncStatus.textContent;
+      syncReview.setAttribute('aria-label','Review upstream commits. '+syncStatus.textContent);
+      syncReview.onclick = () => window.branchworkInspection.inspect(undefined,'tracking',{side:behind?'right':'left'}).catch(fail);
+    }
     if (snapshot === syncSnapshot) return;
     syncSnapshot = snapshot;
-    syncActions.replaceChildren();
+    syncActions.replaceChildren(syncStatus);
     if (network.current) {
-      const target = {ref,label,network};
-      for (const [op, text] of [['fetch','Fetch…'],['update','Update…'],['pull-rebase','Pull with rebase…'],['push','Push…']]) {
+      const target = syncTarget;
+      const items = diverged
+        ? [['fetch','Fetch…'],['pull-rebase','Pull with rebase…'],['pull-merge','Pull with merge…'],['push','Push…'],['push-lease','Force push with lease…']]
+        : [['fetch','Fetch…'],['update','Update…'],['pull-rebase','Pull with rebase…'],['pull-merge','Pull with merge…'],['push','Push…']];
+      for (const [op, text] of items) {
         if (network[op]) syncActions.append(syncButton(text, () => review(target, op), true));
       }
     } else {
-      syncActions.append(syncButton('Set upstream…', () => window.openNetworkSettings()));
+      syncActions.append(syncButton('Set upstream…', () => window.openNetworkSettings({setup:true})));
     }
   };
 
@@ -120,6 +210,7 @@
     sync.querySelectorAll('[data-sync-operation]').forEach(button => {
       button.disabled = state === 'active';
     });
+    refreshSyncActions();
   }
 
   async function pollProgress() {
@@ -144,9 +235,171 @@
     return '<p class="sub" style="overflow-wrap:anywhere">'+esc(repo)+' · Current checkout '+esc(branch)+'<br>'+esc(root)+'</p>';
   }
 
+  async function reviewPublishBranch(target) {
+    if(document.querySelector('dialog[open]')) return;
+    const settings=await req('network',{op:'settings'});
+    if(syncTarget?.ref!==target.ref||syncTarget.network.oid!==target.network.oid||
+      !syncTarget.network.publish||document.querySelector('dialog[open]')) return;
+    const remotes=settings.remotes.filter(remote=>remote.push.length===1);
+    const dialog=document.createElement('dialog');
+    dialog.className='branch-form';
+    dialog.setAttribute('aria-label','Publish branch');
+    dialog.innerHTML='<form><h2>Publish branch</h2>'+repositoryContext()+
+      '<p>Create <strong data-branch></strong> on the selected remote and set it as this branch’s upstream.</p>'+
+      '<label>Remote<select required><option value="">Choose a remote</option></select></label>'+
+      '<p class="sub" data-destination></p><p class="form-error" role="alert"></p>'+
+      '<nav><button type="button" class="action">Cancel</button>'+
+      '<button type="button" class="action" data-existing hidden>Review existing upstream…</button>'+
+      '<button type="submit" class="action primary" disabled>Publish branch</button></nav></form>';
+    const form=dialog.querySelector('form'), remote=form.querySelector('select');
+    const cancel=form.querySelector('[type=button]'), submit=form.querySelector('[type=submit]');
+    const destination=form.querySelector('[data-destination]'), error=form.querySelector('[role=alert]');
+    const reviewExisting=form.querySelector('[data-existing]');
+    let existing=null;
+    form.querySelector('[data-branch]').textContent=target.label+' · '+target.network.oid.slice(0,10);
+    for(const option of remotes) remote.add(new Option(option.name,option.name));
+    if(remotes.length===1) remote.value=remotes[0].name;
+    function describeDestination() {
+      const choice=remotes.find(option=>option.name===remote.value);
+      destination.textContent=choice?'Push to '+choice.push[0]:
+        remotes.length?'':'Publishing requires a remote with a single push destination.';
+      reviewExisting.hidden=!existing;
+      submit.disabled=!choice||Boolean(existing);
+    }
+    describeDestination();
+    remote.onchange=()=>{
+      existing=null;
+      error.textContent='';
+      describeDestination();
+    };
+    reviewExisting.onclick=()=>{
+      dialog.close();
+      window.openNetworkSettings(existing).catch(fail);
+    };
+    cancel.onclick=()=>dialog.close();
+    dialog.oncancel=event=>{if(cancel.disabled) event.preventDefault();};
+    dialog.onclose=()=>{
+      dialog.remove();
+      if(!syncPrimary.hidden&&!syncPrimary.disabled) syncPrimary.focus();
+    };
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(submit.disabled||pending.has(checkoutId)) return;
+      const name=remote.value;
+      cancel.disabled=remote.disabled=submit.disabled=true;
+      error.textContent='';
+      pending.set(checkoutId,{operation:'push',branch:target.label,remote:name,message:'Starting…',state:'active'});
+      showProgress(pending.get(checkoutId));
+      try {
+        const request=req('network',{op:'publish',ref:target.ref,name,ticket:settings.ticket,oid:target.network.oid},'');
+        progressChanged();
+        const result=await request;
+        if(result.existing) {
+          existing={remote:name,local:target.ref,upstream:result.trackingRef};
+          error.textContent=name+'/'+target.label+' already exists at the push destination.';
+          return;
+        }
+        dialog.close();
+        await refresh().catch(fail);
+        notify(result.tracked?'Published '+target.label+' to '+name:
+          'Published '+target.label+' to '+name+'. Set its upstream in Remotes.');
+      } catch(failure) {
+        error.textContent=failure.message;
+      } finally {
+        pending.delete(checkoutId);
+        progressChanged();
+        cancel.disabled=remote.disabled=false;
+        describeDestination();
+        if(existing) reviewExisting.focus();
+      }
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+    (remotes.length>1?remote:cancel).focus();
+  }
+
+  function showSyncBlocked(target, op, failure) {
+    if (document.querySelector('dialog[open]')) return;
+    const active = syncTarget?.ref === target.ref ? syncTarget : target;
+    const {network} = active;
+    const destination = network.remote + '/' + network.branch;
+    const title = op === 'push' ? 'Push rejected for ' + destination
+      : op === 'push-lease' ? 'Force push stopped for ' + destination
+      : 'Update stopped for ' + active.label;
+    const canRebase = Boolean(network.current && network['pull-rebase']);
+    const canMerge = Boolean(network.current && network['pull-merge']);
+    const canLease = Boolean(op === 'push' && network['push-lease'] && network.upstreamOid);
+    const dialog = document.createElement('dialog');
+    dialog.className = 'branch-form operation-form';
+    dialog.setAttribute('aria-label', title);
+    dialog.innerHTML = '<form><h2>' + esc(title) + '</h2>' + repositoryContext() +
+      '<p>' + esc(failure.message) + '</p>' +
+      '<p class="sub">Fetch updates your local view of ' + esc(destination) + ' so you can inspect remote commits before integrating or force-pushing.</p>' +
+      '<p class="form-error" role="alert"></p><nav>' +
+      '<button type="button" class="action" data-close autofocus>Close</button>' +
+      (canRebase ? '<button type="button" class="action" data-rebase>Pull with rebase…</button>' : '') +
+      (canMerge ? '<button type="button" class="action" data-merge>Pull with merge…</button>' : '') +
+      (canLease ? '<button type="button" class="action" data-lease>Force push with lease…</button>' : '') +
+      (network.fetch ? '<button type="submit" class="action primary">Fetch & review changes</button>' : '') +
+      '</nav></form>';
+    const form = dialog.querySelector('form');
+    const close = form.querySelector('[data-close]');
+    const rebase = form.querySelector('[data-rebase]');
+    const merge = form.querySelector('[data-merge]');
+    const lease = form.querySelector('[data-lease]');
+    const submit = form.querySelector('[type=submit]');
+    const error = form.querySelector('[role=alert]');
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove(), {once: true});
+    dialog.addEventListener('keydown', event => event.stopPropagation());
+    close.onclick = () => dialog.close();
+    if (rebase) rebase.onclick = () => { dialog.close(); review(active, 'pull-rebase'); };
+    if (merge) merge.onclick = () => { dialog.close(); review(active, 'pull-merge'); };
+    if (lease) lease.onclick = () => { dialog.close(); review(active, 'push-lease'); };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (!submit || submit.disabled) return;
+      submit.disabled = close.disabled = true;
+      if (rebase) rebase.disabled = true;
+      if (merge) merge.disabled = true;
+      if (lease) lease.disabled = true;
+      error.textContent = '';
+      try {
+        const latest = await req('network', {ref: active.ref, counts: '1'});
+        await req('network', {op: 'fetch', ref: active.ref, head: latest.head, oid: latest.oid, ticket: latest.ticket}, '');
+        dialog.close();
+        await refresh();
+        if (window.branchworkInspection) {
+          await window.branchworkInspection.inspect(undefined, 'tracking', {side: 'right'});
+        }
+      } catch (err) {
+        if (dialog.open) error.textContent = err.message;
+        else fail(err);
+      } finally {
+        submit.disabled = close.disabled = false;
+        if (rebase) rebase.disabled = false;
+        if (merge) merge.disabled = false;
+        if (lease) lease.disabled = false;
+      }
+    };
+    dialog.showModal();
+  }
+
   function review(target, op) {
+    if (document.querySelector('dialog[open]')) return;
     const {network} = target;
     const destination = network.remote + '/' + network.branch;
+    const {ahead, behind} = network.counts || {};
+    const diverged = Boolean(ahead && behind);
+    const pushDetail = diverged
+      ? 'Local tracking shows ' + target.label + ' has diverged (' + ahead.toLocaleString() + ' ahead, ' +
+        behind.toLocaleString() + ' behind ' + destination + '). A normal push will be rejected unless you pull first or force-push with lease.'
+      : ahead
+        ? 'Push ' + ahead.toLocaleString() + (ahead === 1 ? ' outgoing commit' : ' outgoing commits') +
+          ' from ' + target.label + ' (' + network.oid.slice(0,8) + ') to ' + destination + '. Git will reject a non-fast-forward push.'
+        : 'Push ' + target.label + ' at ' + network.oid.slice(0,8) + ' to branch ' +
+          network.branch + ' on remote ' + network.remote + '. Git will reject a non-fast-forward push.';
+    const expectedShort = network.upstreamOid ? network.upstreamOid.slice(0,8) : '';
     const details = {
       checkout: 'Create a local branch at ' + target.label + ' (' + network.oid.slice(0,8) +
         '), track ' + destination + ', and switch to it.',
@@ -156,32 +409,39 @@
         ' If the branches have diverged, Git will stop.',
       'pull-rebase': 'Fetch ' + destination + ' and replay local commits from ' + target.label +
         ' onto it. Replayed commits get new IDs, and Git pauses if it finds conflicts.',
+      'pull-merge': 'Fetch ' + destination + ' and merge it into ' + target.label +
+        '. Existing local commits keep their IDs, and Git pauses if it finds conflicts.',
       'switch-update': 'Fetch ' + destination + ' first, then switch to ' + target.label +
         ' and update it by fast-forward only. The current branch stays checked out if the branches have diverged ' +
         'or Git cannot switch safely. Git stops if the update would overwrite local edits.',
       'switch-rebase': 'Fetch ' + destination + ' first, then switch to ' + target.label +
         ' and replay its local commits on the fetched upstream. The current branch stays checked out if Git cannot switch safely. ' +
         'Replayed commits get new IDs. If Git finds conflicts during rebase, it pauses so you can resolve them in Local Changes.',
-      push: 'Push ' + target.label + ' at ' + network.oid.slice(0,8) + ' to branch ' +
-        network.branch + ' on remote ' + network.remote + '. Git will reject a non-fast-forward push.'
+      push: pushDetail,
+      'push-lease': 'Replace ' + destination + (expectedShort ? ' (currently ' + expectedShort + ')' : '') +
+        ' with ' + target.label + ' (' + network.oid.slice(0,8) + '). Git uses --force-with-lease so the push stops if anyone else pushed newer commits. The remote’s default branch is protected.'
     };
+    const offerLease = op === 'push' && diverged && network['push-lease'] && network.upstreamOid;
     const dialog = document.createElement('dialog');
     dialog.className = 'branch-form';
     dialog.setAttribute('aria-label',buttons[op]);
     dialog.innerHTML = '<form><h2>'+esc(buttons[op])+'</h2>'+repositoryContext()+'<p>'+esc(details[op])+'</p>'+
       (op === 'checkout' ? '<label>Local branch name<input name="branch" required autocomplete="off"></label>' : '')+
-      '<div class="form-error" role="alert"></div><nav><button type="button" class="action">Cancel</button>'+
+      '<div class="form-error" role="alert"></div><nav><button type="button" class="action" data-cancel>Cancel</button>'+
+      (offerLease ? '<button type="button" class="action" data-switch-lease>Force push with lease…</button>' : '')+
       '<button class="action primary" type="submit">'+esc(buttons[op])+'</button></nav></form>';
     const form = dialog.querySelector('form');
     const input = form.elements.branch;
     const submit = form.querySelector('[type=submit]');
-    const cancel = form.querySelector('[type=button]');
+    const cancel = form.querySelector('[data-cancel]');
+    const switchLease = form.querySelector('[data-switch-lease]');
     if (input) input.value = network.branch;
     document.body.append(dialog);
     dialog.addEventListener('close', () => dialog.remove(), {once:true});
     dialog.addEventListener('keydown', event => event.stopPropagation());
     dialog.addEventListener('cancel', event => { if (submit.disabled) event.preventDefault(); });
     cancel.onclick = () => dialog.close();
+    if (switchLease) switchLease.onclick = () => { dialog.close(); review(target, 'push-lease'); };
     form.onsubmit = async event => {
       event.preventDefault();
       if (submit.disabled) return;
@@ -191,9 +451,10 @@
       const background = op !== 'checkout';
       if (background && pending.has(repo)) return;
       cancel.disabled = submit.disabled = true;
+      if (switchLease) switchLease.disabled = true;
       const error = form.querySelector('[role=alert]');
       if (background) {
-        const operation = op === 'push' ? 'push' : ['pull-rebase', 'switch-rebase'].includes(op) ? 'pull' : 'fetch';
+        const operation = op === 'push' || op === 'push-lease' ? 'push' : ['pull-rebase', 'pull-merge', 'switch-rebase'].includes(op) ? 'pull' : 'fetch';
         pending.set(repo, {operation, branch:network.branch,
           remote:network.remote, message:'Starting…', state:'active'});
         showProgress(pending.get(repo));
@@ -202,7 +463,9 @@
         error.textContent = 'Working…';
       }
       try {
-        const request = req('network',{op, ref:target.ref, head:network.head, oid:network.oid, ticket:network.ticket},name);
+        const params = {op, ref:target.ref, head:network.head, oid:network.oid, ticket:network.ticket};
+        if (op === 'push-lease') params.expectedUpstream = network.upstreamOid || '';
+        const request = req('network', params, name);
         if (background) progressChanged();
         const result = await request;
         if (dialog.open) dialog.close();
@@ -211,7 +474,7 @@
             await switchView('changes').catch(fail);
             ($('changesFiles')?.querySelector('[data-conflict-file]') || $('changesNav'))?.focus();
           }
-          notify('Rebase paused on '+(result.branch || target.label)+'. Review Local Changes to continue.');
+          notify((op === 'pull-merge' ? 'Merge paused on ' : 'Rebase paused on ')+(result.branch || target.label)+'. Review Local Changes to continue.');
           return;
         }
         if (result?.ok === false) {
@@ -224,19 +487,30 @@
         notify(op === 'checkout' ? 'Switched to '+name : op === 'update' ?
           'Updated '+target.label+' from '+destination : op === 'fetch' ? 'Fetched '+destination :
           op === 'pull-rebase' ? 'Rebased '+target.label+' onto '+destination :
+          op === 'pull-merge' ? 'Merged '+destination+' into '+target.label :
           op === 'switch-update' ? 'Switched to '+target.label+' and updated it from '+destination :
           op === 'switch-rebase' ? 'Switched to '+target.label+' and rebased it onto '+destination :
+          op === 'push-lease' ? 'Force-pushed '+target.label+' to '+destination+' with lease' :
           'Pushed '+target.label+' to '+destination);
       } catch (failure) {
         if (dialog.open) error.textContent = failure.message;
         else notify(buttons[op]+' for '+destination+' failed. '+failure.message);
-        if (op === 'pull-rebase' && repo === checkoutId) await refresh().catch(() => {});
+        if (['push', 'push-lease', 'update', 'pull-rebase', 'pull-merge'].includes(op) && repo === checkoutId) {
+          await refresh().catch(() => {});
+          const recoverable = (op === 'push' && (failure.message.includes('commits that are missing locally') || failure.message.includes('non-fast-forward')))
+            || (op === 'push-lease' && failure.message.includes('remote branch moved'))
+            || (op === 'update' && failure.message.includes('diverged'));
+          if (recoverable && !dialog.open && repo === checkoutId) {
+            showSyncBlocked(target, op, failure);
+          }
+        }
       } finally {
         if (background) {
           pending.delete(repo);
           progressChanged();
         }
         cancel.disabled = submit.disabled = false;
+        if (switchLease) switchLease.disabled = false;
       }
     };
     dialog.showModal();
@@ -542,8 +816,10 @@
     load();
   }
 
-  window.openNetworkSettings = async () => {
+  window.openNetworkSettings = async (options = {}) => {
     if (document.querySelector('.remote-settings[open]')) return;
+    const {setup} = options;
+    const handoff = options.upstream ? options : null;
     const repo = checkoutId;
     const dialog = document.createElement('dialog');
     dialog.className = 'branch-form remote-settings';
@@ -558,7 +834,9 @@
     const error = dialog.querySelector('[role=alert]');
     const close = dialog.querySelector('nav button');
     let busy = false;
-    let selectedRemote = '';
+    let selectedRemote = handoff?.remote || '';
+    let focusNext = Boolean(handoff || setup);
+    let fetchedRemote = '';
     close.onclick = () => dialog.close();
     dialog.addEventListener('close', () => dialog.remove(), {once:true});
     dialog.addEventListener('keydown', event => event.stopPropagation());
@@ -609,9 +887,19 @@
       const upstream = upstreamForm.elements.upstream;
       const upstreamStatus = upstreamForm.querySelector('[data-upstream-status]');
       const setUpstream = upstreamForm.querySelector('button');
+      const preferredLocal = handoff?.local || settings.head;
+      local.value = settings.localBranches.some(branch => branch.ref === preferredLocal) ? preferredLocal : '';
+      const localBranch = () => settings.localBranches.find(branch => branch.ref === local.value);
+      const initialBranch = localBranch();
+      const missingRemote = setup && initialBranch?.missingUpstream ? settings.remotes.filter(remote =>
+        initialBranch.upstream.startsWith('refs/remotes/'+remote.name+'/')) : [];
+      const repairRemote = missingRemote.length === 1 ? missingRemote[0].name : '';
       remotePicker.value = settings.remotes.some(remote => remote.name === selectedRemote) ? selectedRemote :
-        settings.remotes[0]?.name || '';
-      local.value = settings.localBranches.some(branch => branch.ref === settings.head) ? settings.head : '';
+        repairRemote || settings.remotes[0]?.name || '';
+
+      function inHandoff() {
+        return handoff && handoff.local === local.value && handoff.remote === remotePicker.value;
+      }
 
       function syncRemote() {
         selectedRemote = remotePicker.value;
@@ -629,18 +917,45 @@
         address.value = '';
       }
       function syncUpstream() {
-        const branch = settings.localBranches.find(branch => branch.ref === local.value);
-        const current = branch?.upstream || '';
-        upstream.value = current;
-        upstreamStatus.hidden = !branch?.missingUpstream;
-        upstreamStatus.textContent = upstreamStatus.hidden ? '' : 'Current upstream unavailable · '+current.replace(/^refs\/remotes\//,'');
+        const chosen = localBranch();
+        const current = chosen?.upstream || '';
+        const suggested = inHandoff() ? handoff.upstream : '';
+        upstream.value = current || suggested;
+        if (!upstream.value) upstream.value = '';
+        let message = '';
+        if (chosen?.missingUpstream) {
+          message = 'Current upstream unavailable · '+current.replace(/^refs\/remotes\//,'');
+        } else if (!current && suggested && !upstream.value) {
+          message = fetchedRemote === remotePicker.value ?
+            'The selected remote’s fetch URL did not return this branch.' :
+            'Fetch branches from '+remotePicker.value+' to find this upstream.';
+        } else if (!current && suggested) {
+          message = 'This upstream uses the selected remote’s fetch URL.';
+        } else if (setup && chosen && !current && !settings.remoteBranches.length && remotePicker.value) {
+          message = 'Fetch branches before choosing an upstream.';
+        }
+        upstreamStatus.textContent = message;
+        upstreamStatus.hidden = !message;
         setUpstream.disabled = !local.value || !upstream.value;
       }
-      remotePicker.onchange = syncRemote;
+      remotePicker.onchange = () => {
+        syncRemote();
+        if (handoff || setup) syncUpstream();
+      };
       local.onchange = syncUpstream;
       upstream.onchange = () => { setUpstream.disabled = busy || !local.value || !upstream.value; };
       syncRemote();
       syncUpstream();
+      if (focusNext && inHandoff()) {
+        (setUpstream.disabled ? fetchButton : setUpstream).focus();
+      } else if (focusNext && setup) {
+        if (!remotePicker.value) address.focus();
+        else if (repairRemote === remotePicker.value && fetchedRemote !== repairRemote && !fetchButton.disabled) fetchButton.focus();
+        else if (settings.remoteBranches.length && local.value) upstream.focus();
+        else if (settings.remotes.length === 1 && !fetchButton.disabled) fetchButton.focus();
+        else remotePicker.focus();
+      }
+      focusNext = false;
 
       async function saveSetting(params, body, message) {
         if (busy) return;
@@ -651,6 +966,7 @@
         try {
           await req('network',{...params,ticket:settings.ticket},body);
           status.textContent = message;
+          focusNext = Boolean(setup && params.op === 'save-remote');
           await load();
           if (repo === checkoutId) await refresh();
           notify(message);
@@ -683,20 +999,44 @@
       fetchButton.onclick = async () => {
         if (busy || pending.has(repo)) return;
         const remote = remotePicker.value;
+        const stayOpen = setup || inHandoff();
+        const controls = stayOpen ? Array.from(content.querySelectorAll('button, input, select'))
+          .filter(control => !control.disabled) : [];
+        if (stayOpen) {
+          busy = close.disabled = true;
+          controls.forEach(control => { control.disabled = true; });
+          status.textContent = 'Fetching branches from '+remote+'…';
+          error.textContent = '';
+        } else {
+          dialog.close();
+        }
         pending.set(repo, {operation:'fetch',remote,branch:'',message:'Starting…',state:'active'});
         showProgress(pending.get(repo));
-        dialog.close();
+        let fetched = false;
         try {
           const request = req('network',{op:'fetch-remote',name:remote,ticket:settings.ticket},'');
           progressChanged();
           await request;
-          if (repo === checkoutId) await refresh();
+          fetched = true;
+          if (repo === checkoutId) await refresh().catch(fail);
           notify('Fetched branches from '+remote);
         } catch (failure) {
-          notify('Fetch from '+remote+' failed. '+failure.message);
+          const message = 'Fetch from '+remote+' failed. '+failure.message;
+          if (stayOpen) error.textContent = message;
+          else notify(message);
         } finally {
           pending.delete(repo);
           progressChanged();
+          if (stayOpen) {
+            busy = close.disabled = false;
+            controls.forEach(control => { control.disabled = false; });
+            status.textContent = '';
+          }
+        }
+        if (stayOpen && fetched) {
+          fetchedRemote = remote;
+          focusNext = true;
+          await load();
         }
       };
     }

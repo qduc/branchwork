@@ -10,9 +10,10 @@
 .reponame,.inline{display:flex;align-items:center;gap:8px}
 .reponame{font-weight:600}
 .reponame svg{color:var(--dim)}
-.current{display:inline-flex;align-items:center;gap:6px;min-height:24px;max-width:min(32vw,280px);padding:0 4px;color:var(--muted);font-size:var(--fs-meta);overflow:hidden}
-.current svg{width:14px;height:14px;color:var(--dim)}
-.top .current-branch-sync{margin-left:auto}
+.current{justify-content:flex-start;min-width:0;max-width:min(36vw,320px);padding-inline:8px}
+.current svg{flex:none;width:14px;height:14px;color:var(--dim)}
+.current-label{min-width:0;color:var(--muted)}
+.top .current-branch-network{margin-left:auto}
 
 .layout{flex:1;min-height:0;display:flex}
 
@@ -54,7 +55,7 @@
 .fileshead{display:flex;align-items:center;gap:8px;padding:12px 16px 6px;color:var(--muted);font-size:var(--fs-meta);font-weight:600}
 
 /* ---- File lists ------------------------------------------------------ */
-.file{display:flex;width:100%;min-width:0;align-items:center;gap:10px;padding:6px 16px;text-align:left;font-size:var(--fs-body)}
+.file{display:flex;width:100%;min-width:0;align-items:center;gap:10px;padding:var(--file-row-padding,6px) 16px;text-align:left;font-size:var(--fs-body)}
 .file svg{color:var(--dim)}
 .file .name{min-width:0;flex:1}
 .file .name span,.file small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -84,9 +85,11 @@
 .row,.thead{display:grid;align-items:center;grid-template-columns:var(--graph,58px) minmax(130px,1fr) minmax(64px,16%) 79px 70px;gap:6px;width:100%;padding:0 14px 0 10px}
 .thead{position:sticky;top:0;z-index:1;height:var(--bar-h);background:var(--bg);border-bottom:1px solid var(--line);color:var(--dim);font-size:var(--fs-meta);font-weight:500}
 .thead .oid{font-family:var(--font);font-weight:500}
-.row{height:36px;text-align:left;border-radius:0;font-size:var(--fs-body)}
+.row{height:var(--commit-row-height,36px);text-align:left;border-radius:0;font-size:var(--fs-body)}
 .row.sel{background:var(--selection);box-shadow:inset 2px 0 var(--accent)}
-.gr{height:36px;max-width:100%;overflow:hidden}
+.gr{height:var(--commit-row-height,36px);max-width:100%;overflow:hidden}
+.gr svg{display:block;height:100%}
+.gr :is(path,circle){vector-effect:non-scaling-stroke}
 .subject{display:flex;gap:8px;align-items:center;min-width:0;overflow:hidden}
 .subject .chip{display:inline-block;padding:0 8px;flex-shrink:0;max-width:130px;overflow:hidden;text-overflow:ellipsis}
 .person,.date,.oid{color:var(--muted);font-size:var(--fs-meta)}
@@ -170,7 +173,7 @@ section[data-hunk-index]:hover .hunk .action,section[data-hunk-index]:focus-with
 #repo{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 #repo svg{vertical-align:middle;margin-right:6px}
 @media (max-height:560px){.log .thead{position:static}}
-</style><link rel="stylesheet" href="/desktop.css"><script src="/desktop.js"></script><script src="/recovery.js"></script><script src="/worktrees.js"></script><script src="/batch.js"></script></head><body><div class="app"><header class="top"><div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path fill="var(--accent)" stroke="none" d="M3 5h8v10l7-7h10L17 19l-6 7H3z"/><path fill="var(--accent)" opacity=".64" stroke="none" d="M16 23l6-7h7L18 28h-7z"/></svg>Branchwork</div><i class="divider"></i><span class="reponame" id="repo" tabindex="0"></span><details class="repo-switcher" id="repoSwitcher"><summary class="action">Repositories</summary><div class="repo-menu"><a href="/">Workspace overview</a><div id="savedRepos"></div></div></details><button id="repo-switch-button" type="button" class="action" aria-keyshortcuts="Control+K Meta+K" hidden>Switch repository</button><span id="current" tabindex="0" class="current"></span></header><div class="layout"><aside class="side" id="navigation"><button class="nav" id="historyNav"></button><button class="nav" id="changesNav"></button><details class="side-disclosure"><summary>Repository tools</summary><button class="nav" id="networkSettings">Remotes</button><button class="nav" id="worktreesNav">Worktrees</button></details><details id="desktop-repos" class="side-disclosure" hidden><summary id="desktop-repos-heading">Saved repositories</summary><div id="desktop-repo-list"></div></details><hr class="rule"><details id="branch-navigation" class="side-disclosure" open><summary>Branches</summary><input type="search" class="branch-search" id="branchSearch" aria-label="Find branches" placeholder="Find branches…" autocomplete="off"><details class="side-disclosure branch-options"><summary>Branch options</summary><select id="branchScope" class="branch-search" aria-label="Branch type"><option value="">All branch types</option><option value="local">Local branches</option><option value="remote">Remote branches</option><option value="pinned">Pinned branches</option><option value="recent">Recent branches</option></select><button type="button" class="action branch-cleanup" id="branchCleanup">Clean up merged branches…</button></details><div id="branches"></div><nav class="branch-pages" id="branchPages" aria-label="Branch pages" hidden><button type="button" class="action" id="branchBack" aria-label="Previous branches">Previous</button><button type="button" class="action" id="branchForward" aria-label="Next branches">Next</button><span class="sub" id="branchRange" role="status"></span></nav></details></aside><main class="main"><div class="mainhead"><div><h1 class="title" id="title">Commit history</h1><div class="history-context"><div class="sub" id="subtitle"></div><button type="button" class="action" id="branchActions" data-revision-actions="branch" aria-haspopup="menu" aria-expanded="false" hidden>Branch actions</button><button type="button" class="action" id="switchBranch" hidden>Switch to branch</button><button type="button" class="action" id="stashChanges" hidden>Stash changes…</button></div></div><label class="search" id="searchLabel"><span id="searchIcon"></span><input id="query" aria-label="Search commits" placeholder="Search commits…" aria-describedby="historyPageStatus"><kbd>/</kbd></label><button type="button" class="action" id="filterToggle" aria-expanded="false" aria-controls="historyFilters" hidden>Filters<span class="count" id="filterCount" hidden></span></button><button id="refresh" class="iconbtn" aria-label="Refresh repository" title="Refresh repository"></button></div>
+</style><link rel="stylesheet" href="/desktop.css"><script src="/desktop.js"></script><script src="/recovery.js"></script><script src="/worktrees.js"></script><script src="/batch.js"></script></head><body><div class="app"><header class="top"><button id="navigationToggle" type="button" class="action compact-only" aria-controls="navigation" aria-expanded="false">Navigation</button><div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path fill="var(--accent)" stroke="none" d="M3 5h8v10l7-7h10L17 19l-6 7H3z"/><path fill="var(--accent)" opacity=".64" stroke="none" d="M16 23l6-7h7L18 28h-7z"/></svg>Branchwork</div><i class="divider"></i><span class="reponame" id="repo" tabindex="0"></span><details class="repo-switcher" id="repoSwitcher"><summary class="action">Repositories</summary><div class="repo-menu"><a href="/">Workspace overview</a><div id="savedRepos"></div></div></details><button id="repo-switch-button" type="button" class="action" aria-keyshortcuts="Control+K Meta+K" hidden>Switch repository</button><button type="button" id="current" class="action current" aria-haspopup="dialog" disabled></button><button type="button" id="keyboardHelp" class="action keyboard-help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-haspopup="dialog" aria-keyshortcuts="?">?</button></header><div class="layout"><aside class="side" id="navigation"><button class="nav" id="historyNav"></button><button class="nav" id="changesNav"></button><details class="side-disclosure"><summary>Repository tools</summary><button class="nav" id="networkSettings">Remotes</button><button class="nav" id="worktreesNav">Worktrees</button><button type="button" class="nav" id="historyBackupsNav" aria-haspopup="dialog">History backups</button></details><details id="desktop-repos" class="side-disclosure" hidden><summary id="desktop-repos-heading">Saved repositories</summary><div id="desktop-repo-list"></div></details><hr class="rule"><details id="branch-navigation" class="side-disclosure" open><summary>Branches</summary><input type="search" class="branch-search" id="branchSearch" aria-label="Find branches" placeholder="Find branches…" autocomplete="off"><details class="side-disclosure branch-options"><summary>Branch options</summary><select id="branchScope" class="branch-search" aria-label="Branch type"><option value="">All branch types</option><option value="local">Local branches</option><option value="remote">Remote branches</option><option value="pinned">Pinned branches</option><option value="recent">Recent branches</option></select><button type="button" class="action branch-cleanup" id="branchCleanup">Clean up merged branches…</button></details><div id="branches"></div><nav class="branch-pages" id="branchPages" aria-label="Branch pages" hidden><button type="button" class="action" id="branchBack" aria-label="Previous branches">Previous</button><button type="button" class="action" id="branchForward" aria-label="Next branches">Next</button><span class="sub" id="branchRange" role="status"></span></nav></details></aside><main class="main"><div class="mainhead"><button id="compactBack" type="button" class="action compact-only">Back</button><div class="view-heading"><h1 class="title" id="title">Commit history</h1><div class="history-context"><div class="sub" id="subtitle"></div><button type="button" class="action" id="branchActions" data-revision-actions="branch" aria-haspopup="menu" aria-expanded="false" hidden>Branch actions</button><button type="button" class="action" id="switchBranch" hidden>Switch to branch</button><button type="button" class="action" id="stashChanges" hidden>Stash changes…</button><button type="button" class="action" id="savedStashes" aria-haspopup="dialog" hidden>Stashes</button></div></div><button id="compactViewSwitch" type="button" class="action compact-only" disabled>Local changes</button><label class="search" id="searchLabel"><span id="searchIcon"></span><input id="query" aria-label="Search commits" placeholder="Search commits…" aria-describedby="historyPageStatus"><kbd>/</kbd></label><button type="button" class="action" id="filterToggle" aria-expanded="false" aria-controls="historyFilters" hidden>Filters<span class="count" id="filterCount" hidden></span></button><label class="row-spacing">Spacing <select id="rowSpacing" aria-label="Row spacing"><option value="compact">Compact</option><option value="standard" selected>Standard</option><option value="relaxed">Relaxed</option></select></label><button id="refresh" class="iconbtn" aria-label="Refresh repository" title="Refresh repository"></button></div>
 <form id="historyFilters" class="history-filters" aria-label="History filters">
  <label>Author <input name="author" list="authorNames" placeholder="Name or email" autocomplete="off"></label><datalist id="authorNames"></datalist>
  <label>Path <input name="path" placeholder="File or directory" autocomplete="off"></label>
@@ -187,6 +190,10 @@ section[data-hunk-index]:hover .hunk .action,section[data-hunk-index]:focus-with
   <button type="button" class="action" id="historyReturn" hidden>Back to located commit</button>
   <button type="button" class="action" id="historySearchAll" hidden>Search all branches</button>
   <button type="button" class="action" id="toggleCommitSelection">Select commits</button>
+  <button type="button" class="action" id="selectCommitPage" aria-describedby="commitSelectionStatus" aria-keyshortcuts="Control+A Meta+A" hidden>Select page</button>
+  <button type="button" class="action" id="clearCommitSelection" hidden>Clear selection</button>
+  <button type="button" class="action" id="deselectOffPageCommits" aria-describedby="commitSelectionStatus" hidden>Deselect off-page</button>
+  <span class="sub" id="commitSelectionStatus" role="status" hidden></span>
   <button type="button" class="action" id="batchCherryPick" hidden>Cherry-pick selected</button>
   <button type="button" class="action" id="batchPickBranch" hidden>Cherry-pick to another branch</button>
   <button type="button" class="action" id="batchRevert" hidden>Revert selected</button>
@@ -198,6 +205,7 @@ const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g
 const paths={branch:'M6 4v12m0-4c0-4 9-2 9-7 M8 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M8 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M17 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',repo:'M4 3h12v14H5a2 2 0 0 1 0-4h11M4 3v12m3-9h5',log:'M3 9a7 7 0 1 1 1 5M3 4v5h5m2-4v5l3 2',changes:'M4 4h8l4 4v9H4z M12 4v4h4M7 12h6m-3-3v6',search:'M13 13l4 4M15 9A6 6 0 1 1 3 9a6 6 0 1 1 12 0',refresh:'M16 8a6 6 0 0 0-11-3L3 8m0-4v4h4m-3 4a6 6 0 0 0 11 3l2-3m0 4v-4h-4',file:'M5 2h7l4 4v12H5z M12 2v5h4',right:'M7 4l6 6-6 6',left:'M13 4l-6 6 6 6',graph:'M2 10h5m6 0h5m-5 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',layers:'M2 7l8-4 8 4-8 4zM2 11l8 4 8-4m-16 4 8 4 8-4',close:'M5 5l10 10m0-10L5 15',all:'M3 5h14m-14 5h14m-14 5h14',folder:'M2 5h6l2 2h8v9H2z',check:'M3 10l4 4L17 4'};
 const ic=(name,cls='')=>'<svg class="'+cls+'" viewBox="0 0 20 20" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
 const desktop=window.branchworkDesktop;
+desktop.bindRowSpacing($('rowSpacing'), $('content'));
 const checkoutId=desktop.checkoutId;
 const checkoutPath='/r/'+encodeURIComponent(checkoutId);
 const url=(path,p={})=>checkoutPath+'/api/'+path+'?'+new URLSearchParams(p);
@@ -252,6 +260,7 @@ function fileListRequests() {
 }
 const viewKey='branchwork.checkout-view.'+checkoutId;
 const savedView=desktop.read(viewKey,{},!desktop.native);
+const fileStatuses={A:'Added',C:'Copied',D:'Deleted',M:'Modified',R:'Renamed',T:'Type changed',U:'Unmerged','?':'Untracked'};
 window.branchworkBatch.restoreFileView(savedView.changedFiles);
 const entryView=new URLSearchParams(location.search).get('view');
 const startsInChanges=entryView==='changes'||entryView==='recovery'||(!entryView&&savedView.view==='changes');
@@ -260,6 +269,53 @@ const s={view:startsInChanges?'changes':'history',branch:savedView.branch||'',br
 const paneScroll=savedView.paneScroll||{};
 let workPatchView=savedView.workPatchView;
 const scrollingPanes=['log','inspector','changesFiles','workPatch','diffBody','navigation'];
+const compactWindow=matchMedia('(max-width: 880px)');
+const navigationToggle=$('navigationToggle');
+const compactBack=$('compactBack');
+
+function compactNavigation(open, focus=false) {
+  $('navigation').classList.toggle('navigation-open',open);
+  navigationToggle.setAttribute('aria-expanded',String(open));
+  if(focus&&compactWindow.matches) {
+    (open?$('navigation').querySelector('.nav.sel')||$('historyNav'):navigationToggle).focus();
+  }
+}
+
+function compactDetail(open, focus=false) {
+  const content=$('content');
+  const listId=s.view==='changes'?'changesFiles':'log';
+  const wasOpen=content.hasAttribute('data-compact-detail');
+  if(open&&!wasOpen&&compactWindow.matches) {
+    const list=$(listId);
+    if(list) paneScroll[listId]={top:list.scrollTop,left:list.scrollLeft};
+  }
+  content.toggleAttribute('data-compact-detail',open);
+  compactBack.textContent=s.view==='changes'?'Back to files':'Back to commits';
+  if(!open&&wasOpen&&compactWindow.matches) restorePane(listId);
+  if(!focus||!compactWindow.matches) return;
+  if(open) {
+    compactBack.focus();
+    return;
+  }
+  const target=s.view==='changes'
+    ?content.querySelector('.file.sel')||$('changedFileSearch')
+    :content.querySelector('.row.sel')||$('query');
+  target?.focus({preventScroll:true});
+  target?.scrollIntoView({block:'nearest'});
+}
+
+navigationToggle.addEventListener('click',()=>{
+  compactNavigation(navigationToggle.getAttribute('aria-expanded')!=='true',true);
+});
+compactBack.addEventListener('click',()=>compactDetail(false,true));
+compactWindow.addEventListener('change',()=>{
+  if(!compactWindow.matches) compactNavigation(false);
+});
+document.addEventListener('pointerdown',event=>{
+  if(navigationToggle.getAttribute('aria-expanded')==='true'&&
+      !event.target.closest('#navigation, #navigationToggle')) compactNavigation(false);
+});
+
 function restorePane(id) {
   const pane=$(id);
   const scroll=paneScroll[id];
@@ -270,9 +326,10 @@ function restorePane(id) {
 }
 function saveCheckoutView() {
   if (!checkoutReady || !s.status.root) return;
+  const log=$('log');
   desktop.write(viewKey,{
     view:s.view,branch:s.branch,id:s.id,active:s.active,filters,
-    query:$('query').value,logScroll:$('log')?.scrollTop??s.cacheScroll,
+    query:$('query').value,logScroll:log?.clientHeight?log.scrollTop:s.cacheScroll,
     diff:openCommitDiff,workPatchView,commitFiles,changedFiles:window.branchworkBatch.fileView(),
     historyParent:commitParent,paneScroll,historyPaging:{scope:historyScope,page:historyPage,cursors:historyCursors,anchor:historyAnchor}
   },!desktop.native);
@@ -301,13 +358,15 @@ function notify(msg) {
   timer=setTimeout(clearNotification,5200);
 }
 function time(v,full=false){let d=new Date(v);return isNaN(d)?String(v||''):d.toLocaleDateString(undefined,full?{year:'numeric',month:'short',day:'numeric'}:{month:'short',day:'numeric'})}
-function fileButton(path,index,mode,active=false,oldPath) {
+function fileButton(path,index,mode,active=false,oldPath,code,otherArea) {
   const parts=path.split('/'), name=parts.pop();
-  const detail=oldPath?'Renamed from '+oldPath:parts.join('/');
+  const location=oldPath?'Renamed from '+oldPath:parts.join('/');
+  const detail=[otherArea?'Also '+otherArea:'',location].filter(Boolean).join(' · ');
   return '<button class="file '+(active?'sel':'')+'" data-'+mode+'="'+index+'" title="'+esc(path)+'"'+
     (active?' aria-current="true"':'')+
     (oldPath?' data-previous-path="'+esc(oldPath)+'"':'')+'>'+ic('file')+'<span class="name"><span>'+esc(name)+'</span>'+
-    (detail?'<small>'+esc(detail)+'</small>':'')+'</span>'+ic('right','arrow')+'</button>';
+    (detail?'<small>'+esc(detail)+'</small>':'')+'</span>'+
+    (fileStatuses[code]?'<span class="change-kind">'+fileStatuses[code]+'</span>':'')+ic('right','arrow')+'</button>';
 }
 function branchRow(name,label,icon,child=false){return '<button class="branch '+(child?'child ':'')+(s.view==='history'&&s.branch===name?'sel':'')+'" data-branch="'+esc(name)+'" aria-label="'+esc(name||label)+'" title="'+esc(name||'All branches')+'">'+ic(icon)+'<span class="truncate">'+esc(label)+'</span></button>'}
 const branchesPerPage=100;
@@ -326,12 +385,14 @@ function rememberBranch(branch) {
   previousBranchView=undefined;
   saveBranchPreferences();
 }
-let branchOffset=0, visibleBranches=[], previousBranchList, previousBranchView;
+let branchOffset=0, branchSearchTarget=null, previousBranchList, previousBranchView;
 
 function renderBranches() {
-  const query=$('branchSearch').value.trim().toLowerCase();
-  const type=$('branchScope').value;
-  const view=JSON.stringify([query,type,branchOffset,s.view,s.branch,[...s.openGroups]]);
+  const term=$('branchSearch').value.trim();
+  const query=term.toLowerCase();
+  const scope=$('branchScope');
+  const type=scope.value;
+  const view=JSON.stringify([term,type,branchOffset,s.view,s.branch,[...s.openGroups]]);
   if(previousBranchList===s.branches&&previousBranchView===view) return;
   const candidates=type==='recent'?recentBranches:s.branches;
   const matching=candidates.filter(branch=>{
@@ -340,12 +401,21 @@ function renderBranches() {
     if(type==='recent') return s.branches.includes(branch);
     return !type||branchKinds.get(branch)===type;
   });
+  branchSearchTarget=null;
+  if(query) {
+    const exactMatches=matching.filter(branch=>branch.toLowerCase()===query);
+    const exact=exactMatches.find(branch=>branch===term)||
+      (exactMatches.length===1?exactMatches[0]:null);
+    branchSearchTarget=exact||(matching.length===1?matching[0]:null);
+    const position=matching.indexOf(branchSearchTarget);
+    if(position>0) matching.unshift(...matching.splice(position,1));
+  }
   const flat=Boolean(query||type)||matching.length>branchesPerPage;
   branchOffset=Math.min(branchOffset,Math.max(0,Math.ceil(matching.length/branchesPerPage)-1)*branchesPerPage);
   previousBranchList=s.branches;
-  previousBranchView=JSON.stringify([query,type,branchOffset,s.view,s.branch,[...s.openGroups]]);
+  previousBranchView=JSON.stringify([term,type,branchOffset,s.view,s.branch,[...s.openGroups]]);
   let html=branchRow('','All branches','all');
-  visibleBranches=matching.slice(branchOffset,branchOffset+branchesPerPage);
+  const visibleBranches=matching.slice(branchOffset,branchOffset+branchesPerPage);
   if(flat) {
     html+=visibleBranches.map(branch=>branchRow(branch,branch,'branch')).join('');
     if(!matching.length) html+='<p class="sub">No matching branches</p>';
@@ -370,11 +440,15 @@ function renderBranches() {
   }
   $('branches').innerHTML=html;
   const paged=matching.length>branchesPerPage;
-  $('branchPages').hidden=!paged;
+  $('branchPages').hidden=!paged&&!query&&!type;
+  $('branchBack').hidden=$('branchForward').hidden=!paged;
   $('branchBack').disabled=branchOffset===0;
   $('branchForward').disabled=branchOffset+branchesPerPage>=matching.length;
   $('branchRange').textContent=paged
-    ? (branchOffset+1)+'–'+(branchOffset+visibleBranches.length)+' of '+matching.length+' branches' : '';
+    ? (branchOffset+1)+'–'+(branchOffset+visibleBranches.length)+' of '+matching.length+' branches'
+    : matching.length+' matching '+(matching.length===1?'branch':'branches');
+  scope.closest('details').querySelector('summary').textContent=type
+    ? 'Branch options · '+scope.selectedOptions[0].textContent : 'Branch options';
 }
 
 function shell() {
@@ -382,12 +456,19 @@ function shell() {
   const count=status.changedCount;
   $('repo').innerHTML=ic('repo')+esc(status.repo||status.name||'Repository');
   const checkoutBranch=status.branch||'Detached HEAD';
-  $('current').innerHTML=ic('branch')+'<span>Checked out: '+esc(checkoutBranch)+'</span>';
-  $('current').title='Checked out: '+checkoutBranch;
+  $('current').innerHTML=ic('branch')+'<span class="current-label truncate">Checked out: '+esc(checkoutBranch)+
+    '</span><span>Switch…</span>';
+  $('current').setAttribute('aria-label','Switch branch. Checked out: '+checkoutBranch);
   $('historyNav').innerHTML=ic('log')+'Commit history';
   $('changesNav').innerHTML=ic('changes')+'Local changes<span class="count">'+count+'</span>';
   $('historyNav').classList.toggle('sel',s.view==='history');
   $('changesNav').classList.toggle('sel',s.view==='changes');
+  const viewSwitch=$('compactViewSwitch');
+  viewSwitch.dataset.view=s.view==='history'?'changes':'history';
+  viewSwitch.innerHTML=s.view==='history'?'Local changes <span class="count">'+count+'</span>':'Commit history';
+  viewSwitch.setAttribute('aria-label',s.view==='history'
+    ? 'Local changes, '+count+' changed '+(count===1?'file':'files') : 'Commit history');
+  viewSwitch.disabled=false;
   const navigation=$('navigation');
   if (navigation.dataset.view!==s.view) {
     navigation.dataset.view=s.view;
@@ -401,7 +482,7 @@ function shell() {
 }
 
 const palette=['var(--lane-1)','var(--lane-2)','var(--lane-3)','var(--lane-4)','var(--lane-5)','var(--lane-6)'];
-function makeGraph(rows){const shown=new Set(rows.map(r=>r.id));let lanes=[],counter=0,max=1;let results=rows.map(r=>{let ix=lanes.findIndex(l=>l.id===r.id);if(ix<0){ix=lanes.length;lanes.push({id:r.id,color:palette[counter++%palette.length]})}let here=lanes[ix],old=lanes.slice(),next=lanes.filter((_,i)=>i!==ix),edge=[];for(let [i,id] of (r.parents||[]).filter(id=>shown.has(id)).entries()){let dest=next.find(l=>l.id===id);if(!dest){dest={id,color:i===0?here.color:palette[counter++%palette.length]};next.splice(Math.min(ix+i,next.length),0,dest)}edge.push(dest)}const x=i=>8+i*11;let lines='';function line(a,b,c,y1=0,y2=37){let m=(y1+y2)/2;lines+='<path d="M'+x(a)+' '+y1+' C'+x(a)+' '+m+' '+x(b)+' '+m+' '+x(b)+' '+y2+'" style="stroke:'+c+'" fill="none" stroke-width="1.6"/>'}for(let [i,l] of old.entries())if(i!==ix)line(i,next.indexOf(l),l.color);if(rows[0]!==r&&r._incoming)line(ix,ix,here.color,0,18);for(let l of edge)line(ix,next.indexOf(l),l.color,18,37);max=Math.max(max,next.length,old.length);lanes=next;return '<div class="gr"><svg style="width:'+Math.max(32,x(Math.max(old.length,next.length))+5)+'px;height:37px">'+lines+'<circle cx="'+x(ix)+'" cy="18" r="3.8" style="stroke:'+here.color+'" stroke-width="1.5"/></svg></div>'});return [results,Math.min(105,Math.max(38,14+max*11))]}
+function makeGraph(rows){const shown=new Set(rows.map(r=>r.id));let lanes=[],counter=0,max=1;let results=rows.map(r=>{let ix=lanes.findIndex(l=>l.id===r.id);if(ix<0){ix=lanes.length;lanes.push({id:r.id,color:palette[counter++%palette.length]})}let here=lanes[ix],old=lanes.slice(),next=lanes.filter((_,i)=>i!==ix),edge=[];for(let [i,id] of (r.parents||[]).filter(id=>shown.has(id)).entries()){let dest=next.find(l=>l.id===id);if(!dest){dest={id,color:i===0?here.color:palette[counter++%palette.length]};next.splice(Math.min(ix+i,next.length),0,dest)}edge.push(dest)}const x=i=>8+i*11;let lines='';function line(a,b,c,y1=0,y2=37){let m=(y1+y2)/2;lines+='<path d="M'+x(a)+' '+y1+' C'+x(a)+' '+m+' '+x(b)+' '+m+' '+x(b)+' '+y2+'" style="stroke:'+c+'" fill="none" stroke-width="1.6"/>'}for(let [i,l] of old.entries())if(i!==ix)line(i,next.indexOf(l),l.color);if(rows[0]!==r&&r._incoming)line(ix,ix,here.color,0,18);for(let l of edge)line(ix,next.indexOf(l),l.color,18,37);max=Math.max(max,next.length,old.length);lanes=next;const width=Math.max(32,x(Math.max(old.length,next.length))+5);return '<div class="gr"><svg style="width:'+width+'px" viewBox="0 0 '+width+' 37" preserveAspectRatio="none" aria-hidden="true">'+lines+'<circle cx="'+x(ix)+'" cy="18" r="3.8" style="stroke:'+here.color+'" stroke-width="1.5"/></svg></div>'});return [results,Math.min(105,Math.max(38,14+max*11))]}
 function historyBranchBadge(row) {
   const refs=(row.refs||'').split(', ').map(ref=>ref.replace(/^HEAD -> /,'')).filter(ref=>ref&&ref!=='HEAD');
   const selected=branchesByName.get(s.branch);
@@ -420,7 +501,7 @@ $('subtitle').textContent=(s.branch?'Viewing '+(s.branches.includes(s.branch)?s.
 $('content').innerHTML='<section class="log" id="log"><div class="table" style="--graph:'+w+'px"><div class="thead"><span>Graph</span><span>Commit message</span><span class="person">Author</span><span class="date">Date</span><span class="oid">Hash</span></div>'+s.list.map((r,i)=>{return '<button class="row '+(r.id===s.id?'sel':'')+'" data-id="'+esc(r.id)+'"'+window.branchworkBatch.commitAttributes(r.id)+'>'+graph[i]+'<span class="subject">'+historyBranchBadge(r)+'<span class="truncate" title="'+esc(r.subject)+'">'+esc(r.subject)+'</span></span><span class="person truncate" data-author-name="'+esc(r.author)+'" tabindex="0">'+esc(r.author)+'</span><span class="date">'+esc(time(r.date))+'</span><span class="oid">'+esc(r.id.slice(0,7))+'</span></button>'}).join('')+(s.list.length?'':'<div class="empty">'+(q||Object.keys(filters).length?'No commits match these filters':'No commits yet')+'</div>')+'</div></section><aside class="inspect" id="inspector"></aside>';if(desktop.native)desktop.splitter($('inspector'),'inspector','commit details','before');$('log').scrollTop=s.cacheScroll;restorePane('log');inspect()}
 let commitParents=[], commitParentSubjects={}, commitParent=savedView.historyParent||'', parentCommit=savedView.id||'';
 const fileListPageSize=50;
-let commitFiles={id:savedView.id||'',query:'',page:0,...savedView.commitFiles};
+let commitFiles={id:savedView.id||'',query:'',directory:'',page:0,...savedView.commitFiles};
 let commitFileResults;
 let commitFilesLoading=false;
 let commitFilesError='';
@@ -454,21 +535,57 @@ function filePagerMarkup({start,end,total,page,pages}, label, noun='files') {
     '<span class="sub" role="status">'+(start+1)+'–'+end+' of '+total+'</span></nav>';
 }
 
-async function readCommitFilePage(reads,id,parent,page,query,locateFile) {
+async function readCommitFilePage(reads,id,parent,page,query,directory,locateFile) {
   const result=await reads.read('files',{id,...(parent&&{parent}),filePage:page,q:query,
-    ...(locateFile&&{locateFile})});
-  return result&&{...result,query};
+    ...(directory&&{directory}),...(locateFile&&{locateFile})});
+  return result&&{...result,query,directory};
 }
 
 function renderCommitFiles() {
   const section=$('commitFileList');
   const result=commitFileResults;
   if (!section || !result) return;
+  section.inert=false;
   section.innerHTML=filePagerMarkup(result,'Commit file pages')+
     (result.files.length
       ? result.files.map((file,index)=>fileButton(file.path,index,'diff',false,file.oldPath)).join('')
       : '<div class="empty">No matching files.</div>');
   $('commitFileCount').textContent=result.total===result.all ? result.all : result.total+' of '+result.all;
+  const folder=$('commitFileFolder');
+  folder.setAttribute('aria-label','Choose folder… Current scope: '+(result.directory||'All folders'));
+  renderCommitFolderPath(result.directory);
+}
+
+function renderCommitFolderPath(directory) {
+  const path=$('commitFolderPath');
+  if (path.dataset.directory===directory) return;
+  path.dataset.directory=directory;
+  path.hidden=!directory;
+  path.replaceChildren();
+  if (!directory) return;
+
+  const segments=directory.split('/');
+  const current=document.createElement('span');
+  current.setAttribute('aria-current','location');
+  current.textContent=segments.pop();
+  current.title=directory;
+  for (const [index,label] of ['All folders',...segments].entries()) {
+    const parent=segments.slice(0,index).join('/');
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='action';
+    button.textContent=label;
+    if (parent) button.title=parent;
+    button.onclick=()=>{
+      $('commitFileFolder').focus({preventScroll:true});
+      setCommitFileFolder(parent);
+    };
+    const separator=document.createElement('span');
+    separator.textContent='/';
+    separator.setAttribute('aria-hidden','true');
+    path.append(button,separator);
+  }
+  path.append(current);
 }
 
 async function loadCommitFilePage(page,request,button) {
@@ -477,8 +594,10 @@ async function loadCommitFilePage(page,request,button) {
   const count=$('commitFileCount');
   if (!count || !isCurrent()) return;
   count.textContent='Loading…';
+  const list=$('commitFileList');
+  if (list && commitFileResults.directory!==commitFiles.directory) list.inert=true;
   try {
-    const result=await readCommitFilePage(commitFileReads,s.id,commitParent,page,commitFiles.query);
+    const result=await readCommitFilePage(commitFileReads,s.id,commitParent,page,commitFiles.query,commitFiles.directory);
     if (!result || !isCurrent()) return;
     commitFiles.page=result.page;
     commitFileResults=result;
@@ -493,10 +612,125 @@ async function loadCommitFilePage(page,request,button) {
     return result;
   } catch(error) {
     if (isCurrent()) {
+      if (list?.isConnected && list.inert) {
+        list.inert=false;
+        commitFiles.directory=commitFileResults.directory;
+        commitFiles.page=commitFileResults.page;
+      }
       if (count.isConnected) count.textContent=error.message;
       else fail(error);
     }
   }
+}
+
+function chooseCommitFileFolder(button) {
+  if (document.querySelector('dialog[open]')) return;
+  const id=s.id, parent=commitParent;
+  const query=commitFiles.query.trim();
+  const reads=fileListRequests();
+  const dialog=document.createElement('dialog');
+  dialog.className='branch-form branch-picker';
+  dialog.setAttribute('aria-label','Changed file folders');
+  dialog.innerHTML='<h2>Changed file folders</h2><p class="sub folder-location" data-location></p>'+
+    '<p class="sub" role="status"></p><div class="branch-picker-results"></div><div data-folder-pages></div>'+
+    '<nav><button type="button" class="action" data-close autofocus>Cancel</button>'+
+    '<button type="button" class="action" data-up>Parent folder</button>'+
+    '<button type="button" class="action primary" data-choose>Show files</button></nav>';
+  const location=dialog.querySelector('[data-location]');
+  const status=dialog.querySelector('[role=status]');
+  const results=dialog.querySelector('.branch-picker-results');
+  const pages=dialog.querySelector('[data-folder-pages]');
+  const up=dialog.querySelector('[data-up]');
+  const choose=dialog.querySelector('[data-choose]');
+  let directory=commitFileResults.directory, listing;
+  function focusFolder(row) {
+    const previous=results.querySelector('[tabindex="0"]');
+    if(previous) previous.tabIndex=-1;
+    row.tabIndex=0;
+    row.focus();
+  }
+  async function show(next, page=0) {
+    const initiator=document.activeElement;
+    directory=next;
+    location.textContent=directory||'Repository root';
+    up.hidden=!directory;
+    choose.disabled=true;
+    status.textContent='Loading changed folders…';
+    results.replaceChildren();
+    pages.replaceChildren();
+    try {
+      const result=await reads.read('files',{id,...(parent&&{parent}),filePage:0,folderPage:page,q:query,...(directory&&{directory})});
+      if (!result || !dialog.open) return;
+      listing=result;
+      const changedFiles=result.changed===1?'changed file':'changed files';
+      const noSubfolders=query?'No matching subfolders':'No subfolders';
+      status.textContent=result.changed.toLocaleString()+' '+(query?'matching ':'')+changedFiles+
+        (result.total?'':' · '+noSubfolders);
+      pages.innerHTML=filePagerMarkup(result,'Folder pages','folders');
+      for (const {name,count} of result.folders) {
+        const child=document.createElement('button');
+        child.type='button';
+        child.className='branch-picker-result';
+        child.tabIndex=results.children.length?-1:0;
+        child.innerHTML=ic('folder')+' <strong>'+esc(name)+'</strong><small>'+count.toLocaleString()+
+          (count===1?' changed file':' changed files')+'</small>';
+        child.onclick=()=>show(directory?directory+'/'+name:name);
+        results.append(child);
+      }
+      choose.disabled=false;
+      choose.textContent=directory?'Show files in this folder':'Show files in all folders';
+      if ([initiator,dialog,document.body].includes(document.activeElement)) {
+        if(results.firstElementChild) focusFolder(results.firstElementChild);
+        else choose.focus();
+      }
+    } catch(error) {
+      if (dialog.open) status.textContent=error.message;
+    }
+  }
+  up.onclick=()=>show(directory.split('/').slice(0,-1).join('/'));
+  dialog.addEventListener('keydown',event=>{
+    if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.isComposing) return;
+    const rows=[...results.children];
+    const index=rows.indexOf(event.target);
+    if(event.key==='ArrowLeft'&&directory&&(index>=0||event.target===choose)) {
+      event.preventDefault();
+      up.click();
+    } else if(index>=0) {
+      const destination={ArrowUp:index-1,ArrowDown:index+1,Home:0,End:rows.length-1}[event.key];
+      if(event.key==='ArrowRight') {
+        event.preventDefault();
+        rows[index].click();
+      } else if(destination!==undefined) {
+        event.preventDefault();
+        if(rows[destination]) focusFolder(rows[destination]);
+      }
+    }
+  });
+  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+  pages.onclick=event=>{
+    const step=event.target.closest('[data-file-step]');
+    if (step) void show(directory,listing.page+Number(step.dataset.fileStep));
+  };
+  choose.onclick=()=>{
+    dialog.close();
+    if (s.id===id && commitParent===parent && button.isConnected) setCommitFileFolder(directory);
+  };
+  dialog.onclose=()=>{
+    reads.cancel();
+    dialog.remove();
+    if (button.isConnected) button.focus({preventScroll:true});
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+  void show(directory);
+}
+
+function setCommitFileFolder(directory) {
+  if (commitFiles.directory===directory) return;
+  clearTimeout(commitFileSearchTimer);
+  commitFiles.directory=directory;
+  commitFiles.page=0;
+  void loadCommitFilePage(0,++commitFileRequest);
 }
 
 function parentDescription(id,subjects) {
@@ -538,12 +772,15 @@ function inspect() {
     (commitFilesLoading?'<div class="empty" role="status">Loading changed files…</div>':'')+
     (commitFilesError?'<div class="empty">'+esc(commitFilesError)+'</div>':'')+
     (commitFileResults?.all?'<input type="search" class="changed-file-search" id="commitFileSearch" aria-label="Find changed files in commit" placeholder="Find changed files…" value="'+
-      esc(commitFiles.query)+'"><div id="commitFileList"></div>':'');
+      esc(commitFiles.query)+'"><div class="commit-folder-tools"><button type="button" class="action" id="commitFileFolder" aria-haspopup="dialog">Choose folder…</button></div>'+
+      '<nav id="commitFolderPath" class="commit-folder-path" aria-label="Changed file folder path" hidden></nav><div id="commitFileList"></div>':'');
   $('browseCommitTree').onclick=()=>window.branchworkInspection.inspect({
     ref:row.id,label:row.id.slice(0,10),subject:row.subject
   },'tree').catch(fail);
   if(tagsAtCommit) $('inspectCommitTags').onclick=()=>window.showTagsAtCommit(row.id);
   renderCommitFiles();
+  const folder=$('commitFileFolder');
+  if (folder) folder.onclick=()=>chooseCommitFileFolder(folder);
   const fileSearch=$('commitFileSearch');
   fileSearch?.addEventListener('input',()=>{
     commitFiles.query=fileSearch.value;
@@ -558,7 +795,7 @@ function inspect() {
     const activate=event.key==='Enter'&&fileSearch.value.trim();
     if (event.key!=='ArrowDown'&&!activate) return;
     event.preventDefault();
-    if (commitFileResults.query!==fileSearch.value) {
+    if (commitFileResults.query!==fileSearch.value||commitFileResults.directory!==commitFiles.directory) {
       clearTimeout(commitFileSearchTimer);
       const result=await loadCommitFilePage(0,++commitFileRequest);
       if (!result || document.activeElement!==fileSearch) return;
@@ -578,7 +815,7 @@ function inspect() {
   });
   fileList?.addEventListener('click',event=>{
     const button=event.target.closest('[data-file-step]');
-    if (!button || commitFileResults.query!==commitFiles.query) return;
+    if (!button || commitFileResults.query!==commitFiles.query || commitFileResults.directory!==commitFiles.directory) return;
     loadCommitFilePage(commitFileResults.page+Number(button.dataset.fileStep),++commitFileRequest,button);
   });
   panel.querySelector('.commit-author').addEventListener('click',()=>window.applyAuthorFilter(row.author).catch(fail));
@@ -596,7 +833,7 @@ async function select(id, parent=id===parentCommit?commitParent:'') {
     {parents:commitParents,subjects:commitParentSubjects}:null;
   s.id=id;
   updateHistoryReturn();
-  if (id!==commitFiles.id) commitFiles={id,query:'',page:0};
+  if (id!==commitFiles.id) commitFiles={id,query:'',directory:'',page:0};
   if (id===parentCommit && parent!==commitParent) commitFiles.page=0;
   clearTimeout(commitFileSearchTimer);
   commitFileReads.cancel();
@@ -614,7 +851,7 @@ async function select(id, parent=id===parentCommit?commitParent:'') {
     const {parents,subjects}=cachedParents||await req('files',{id,mode:'parents',details:1});
     if (token!==s.fileToken) return;
     const selected=parents.length>1?(parents.includes(parent)?parent:parents[0]):'';
-    const files=await readCommitFilePage(commitFileReads,id,selected,commitFiles.page,commitFiles.query);
+    const files=await readCommitFilePage(commitFileReads,id,selected,commitFiles.page,commitFiles.query,commitFiles.directory);
     if (!files || token!==s.fileToken) return;
     parentCommit=id;
     commitParents=parents;
@@ -658,10 +895,12 @@ function patchHunkText(block) {
 
 function patchHunkHeading(label, index, area, indexLines) {
   const verb=area==='staged'?'Unstage':'Stage';
+  const canDiscardHunk=area==='unstaged'&&indexLines;
   return '<div class="hunk"><span>'+esc(label)+'</span>'+
     (area?'<div class="hunk-actions"><button class="action" data-index-hunk="'+index+'" title="'+
       (area==='staged'?'Remove this change from the next commit':'Include this change in the next commit')+
       '">'+verb+' hunk</button>'+
+      (canDiscardHunk?'<button class="action" type="button" data-discard-hunk="'+index+'" aria-haspopup="dialog" title="Discard this hunk from your working copy">Discard hunk…</button>':'')+
       (indexLines?'<button class="action" type="button" data-index-lines disabled>'+verb+' selected lines</button>':'')+
       '</div>':'')+'</div>';
 }
@@ -823,6 +1062,13 @@ document.addEventListener('click',event=>{
 
 function mountPatchPager(container, {endpoint,params,isCurrent,area,review,onPage}) {
   let current, pending=false;
+  const find={open:false,text:'',status:''};
+  const findControls=()=>'<details class="patch-find" data-patch-find '+(find.open?'open':'')+'><summary class="action">Find in diff</summary>'+
+    '<form><input type="search" aria-label="Find text in diff" value="'+esc(find.text)+'" placeholder="Text in this diff…">'+
+    '<button type="submit" class="action">Find</button>'+
+    '<button type="button" class="action" data-find-step="-1" aria-label="Previous matching page">Previous match</button>'+
+    '<button type="button" class="action" data-find-step="1" aria-label="Next matching page">Next match</button>'+
+    '<span class="sub" role="status" data-find-status>'+esc(find.status)+'</span></form></details>';
   const markup=result=>{
     const {page,pages,next,text,raw,hunk,label,hunkOffset}=result;
     const nav=page||next?'<div class="patch-pagination" role="group" aria-label="Patch pages">'+
@@ -838,18 +1084,50 @@ function mountPatchPager(container, {endpoint,params,isCurrent,area,review,onPag
           (area?' Whole-hunk actions apply to every part.':'')+'</p>')+
         '<pre class="patch-raw mono">'+esc(text)+'</pre>'+(hunk===null?'':'</section>')
       : renderPatch(text,area,review,hunkOffset,true);
-    return nav+'<div data-patch-page-content>'+content+'</div>';
+    return '<div class="patch-controls">'+nav+findControls()+'</div><div data-patch-page-content>'+content+'</div>';
   };
-  async function load(page=0, direction) {
+  function highlight(query) {
+    query=query.trim().toLowerCase();
+    const content=container.querySelector('[data-patch-page-content]');
+    for (const cell of content?.querySelectorAll('.code:not(.void),.patch-raw,.empty.mono')||[]) {
+      const text=[...cell.childNodes].filter(node=>node.nodeType===Node.TEXT_NODE).map(node=>node.textContent).join('');
+      cell.classList.toggle('diff-match',Boolean(query)&&text.toLowerCase().includes(query));
+    }
+  }
+  function revealMatch() {
+    const match=container.querySelector('.diff-match');
+    if (!match) return;
+    const toolbar=container.querySelector('.patch-controls');
+    const top=match.getBoundingClientRect().top-container.getBoundingClientRect().top;
+    container.scrollTop+=top-toolbar.offsetHeight-6;
+  }
+  async function load(page=0, direction, search) {
     if (pending||!isCurrent()) return;
     pending=true;
     const status=container.querySelector('[data-server-patch-status]');
-    if (status) status.textContent='Loading patch page '+(page+1)+'…';
+    const searchStatus=container.querySelector('[data-find-status]');
+    if (search&&searchStatus) searchStatus.textContent='Searching patch…';
+    else if (status) status.textContent='Loading patch page '+(page+1)+'…';
     try {
       const result=await req(endpoint,{
-        ...params,patchPage:page,...(current&&{expectedPatch:current.token})
+        ...params,patchPage:page,...(current&&{expectedPatch:current.token}),
+        ...(search&&{patchQuery:search.text,patchDirection:search.step})
       });
       if (!isCurrent()) return;
+      if (search) {
+        if (find.text!==search.text||!find.open) return;
+        const count=result.matchingPages;
+        find.status=count?(count===1?'1 matching page':count.toLocaleString()+' matching pages')+
+          ' · On page '+(result.page+1):'No matching text in this diff.';
+        if (result.page===current?.page) {
+          searchStatus.textContent=find.status;
+          highlight(count?search.text:'');
+          revealMatch();
+          return;
+        }
+      } else {
+        find.status='';
+      }
       container.innerHTML=markup(result);
       current={page:result.page,next:result.next,token:result.token};
       if (result.raw&&result.hunk!==null) {
@@ -860,11 +1138,14 @@ function mountPatchPager(container, {endpoint,params,isCurrent,area,review,onPag
       }
       const moved=direction!==undefined;
       onPage?.(result,container.querySelector('[data-patch-page-content]'),moved);
+      highlight(find.open?find.text:'');
       if (moved) {
-        const next=direction==='jump'?container.querySelector('[data-patch-jump]'):
+        const next=search?container.querySelector(search.step?'[data-find-step="'+search.step+'"]':'[data-patch-find] input'):
+          direction==='jump'?container.querySelector('[data-patch-jump]'):
           container.querySelector('[data-patch-page="'+direction+'"]:enabled') ||
           container.querySelector('[data-patch-page]:enabled');
         next?.focus({preventScroll:true});
+        if (search) revealMatch();
       }
     } catch(error) {
       if (!isCurrent()) return;
@@ -878,6 +1159,7 @@ function mountPatchPager(container, {endpoint,params,isCurrent,area,review,onPag
         if (endpoint==='patch') {
           delete container.dataset.loaded;
           if ($('indexFile')) $('indexFile').disabled=true;
+          if ($('discardFile')) $('discardFile').disabled=true;
         }
         container.querySelector('button').onclick=()=>{
           if (endpoint==='patch') {
@@ -889,12 +1171,42 @@ function mountPatchPager(container, {endpoint,params,isCurrent,area,review,onPag
           }
         };
         container.querySelector('button').focus();
-      } else if (status) status.textContent=error.message;
+      } else if (search&&searchStatus) searchStatus.textContent=error.message;
+      else if (status) status.textContent=error.message;
       else container.innerHTML='<div class="empty">'+esc(error.message)+'</div>';
     } finally {
       pending=false;
     }
   }
+  function findText(step) {
+    if (!current||s.busy||pending) return;
+    const input=container.querySelector('[data-patch-find] input');
+    if (!find.text.trim()) {
+      input?.focus();
+      return;
+    }
+    void load(current.page,'find',{text:find.text,step});
+  }
+  container.addEventListener('toggle',event=>{
+    if (!event.target.matches('[data-patch-find]')) return;
+    find.open=event.target.open;
+    if (find.open&&document.activeElement===event.target.querySelector('summary')) event.target.querySelector('input').focus();
+    if (!find.open) {
+      event.target.querySelector('[data-find-status]').textContent=find.status;
+      highlight('');
+    }
+  },true);
+  container.addEventListener('input',event=>{
+    if (!event.target.matches('[data-patch-find] input')) return;
+    find.text=event.target.value;
+    find.status=container.querySelector('[data-find-status]').textContent='';
+    highlight('');
+  });
+  container.addEventListener('submit',event=>{
+    if (!event.target.closest('[data-patch-find]')) return;
+    event.preventDefault();
+    findText(0);
+  });
   function jump() {
     const input=container.querySelector('[data-patch-jump]');
     if (!current||s.busy||!input?.reportValidity()) return;
@@ -902,12 +1214,21 @@ function mountPatchPager(container, {endpoint,params,isCurrent,area,review,onPag
     if (page!==current.page) void load(page,'jump');
   }
   container.addEventListener('keydown',event=>{
+    if (event.key==='Escape'&&event.target.closest('[data-patch-find]')?.open) {
+      const details=event.target.closest('[data-patch-find]');
+      event.preventDefault();
+      details.open=false;
+      details.querySelector('summary').focus();
+      return;
+    }
     if (event.key==='Enter'&&event.target.matches('[data-patch-jump]')) {
       event.preventDefault();
       jump();
     }
   });
   container.addEventListener('click',event=>{
+    const match=event.target.closest('[data-find-step]');
+    if (match) { findText(Number(match.dataset.findStep));return; }
     if (event.target.closest('[data-patch-go]')) { jump();return; }
     const button=event.target.closest('[data-patch-page]');
     if (!button||button.disabled||!current||s.busy) return;
@@ -977,33 +1298,41 @@ async function reviewPatchFiles(container, {endpoint,params,patchParams,empty,re
   const pager=container.querySelector('[data-review-file-pages]');
   const list=container.querySelector('[data-review-file-list]');
   const selected=container.querySelector('[data-review-file-patch]');
-  const statuses={A:'Added',C:'Copied',D:'Deleted',M:'Modified',R:'Renamed',T:'Type changed',U:'Unmerged','?':'Untracked'};
-  let page=0, activeRow, visibleFiles;
+  let page=0, activeFile, visibleFiles;
   let fileRequest=0, searchTimer, loadingFiles=false;
 
+  function selectedRow() {
+    return list.querySelector('[data-review-file][aria-pressed="true"]');
+  }
+
+  function isSelected(file) {
+    return activeFile?.path===file.path&&activeFile.oldPath===file.oldPath&&activeFile.source===file.source;
+  }
+
   function clear() {
-    activeRow?.setAttribute('aria-pressed','false');
-    activeRow=null;
+    selectedRow()?.setAttribute('aria-pressed','false');
+    activeFile=null;
     message(selected,'Select a file to view its patch.');
   }
 
   function renderFiles(result,all) {
-    clear();
     visibleFiles=result.files;
     page=result.page;
+    const selectedIndex=visibleFiles.findIndex(isSelected);
     pager.innerHTML=filePagerMarkup(result,'Changed file pages');
     list.innerHTML=visibleFiles.map((file,index)=>{
-      const status=statuses[file.status?.[0]]||file.status||'';
+      const status=fileStatuses[file.status?.[0]]||file.status||'';
       const source=file.source==='untracked'?'Untracked':file.source==='tracked'?'Tracked':'';
       const detail=[status,source===status?'':source].filter(Boolean).join(' · ');
       const pathLabel=file.oldPath?file.oldPath+' → '+file.path:file.path;
-      return '<button type="button" class="file" data-review-file="'+index+'" aria-pressed="false" tabindex="'+
-        (index===0?'0':'-1')+'">'+ic('file')+'<span class="name"><span>'+esc(pathLabel)+'</span>'+
+      return '<button type="button" class="file" data-review-file="'+index+'" aria-pressed="'+(index===selectedIndex)+'" tabindex="'+
+        (index===Math.max(selectedIndex,0)?'0':'-1')+'">'+ic('file')+'<span class="name"><span>'+esc(pathLabel)+'</span>'+
         (detail?'<small>'+esc(detail)+'</small>':'')+'</span></button>';
     }).join('');
     if (!result.total) message(list,'No changed files match this filter.');
     count.textContent=(result.total===all?String(all):result.total+' of '+all)+
       (all===1?' changed file':' changed files');
+    if(activeFile) selected.querySelector('[data-patch-outside-results]').hidden=selectedIndex!==-1;
     list.scrollTop=0;
   }
 
@@ -1039,17 +1368,21 @@ async function reviewPatchFiles(container, {endpoint,params,patchParams,empty,re
   }
 
   function select(row) {
-    activeRow?.setAttribute('aria-pressed','false');
-    activeRow=row;
+    selectedRow()?.setAttribute('aria-pressed','false');
     row.setAttribute('aria-pressed','true');
     const file=visibleFiles[Number(row.dataset.reviewFile)];
+    activeFile=file;
     const pathLabel=file.oldPath?file.oldPath+' → '+file.path:file.path;
     const label=pathLabel+(file.source?' · '+(file.source==='untracked'?'Untracked':'Tracked'):'');
     selected.innerHTML='<header class="patchhead">'+ic('file')+'<strong class="truncate">'+esc(label)+'</strong><span class="grow"></span>'+
-      '<button class="action" type="button">Close patch</button></header><div class="patch-review-patch"></div>';
+      '<button class="action" type="button">Close patch</button></header>'+
+      '<p class="sub patch-review-outside" data-patch-outside-results role="status" hidden>This file is outside the visible results.</p>'+
+      '<div class="patch-review-patch"></div>';
     selected.querySelector('button').onclick=()=>{
+      const current=selectedRow();
       clear();
-      focusRow(row);
+      if(current) focusRow(current);
+      else search.focus();
     };
     const patch=selected.lastElementChild;
     message(patch,'Loading patch…');
@@ -1104,7 +1437,7 @@ async function reviewPatchFiles(container, {endpoint,params,patchParams,empty,re
     const row=event.target.closest('[data-review-file]');
     if (!row) return;
     focusRow(row);
-    if (row!==activeRow) select(row);
+    if(row.getAttribute('aria-pressed')!=='true') select(row);
   };
   list.onkeydown=event=>{
     const row=event.target.closest('[data-review-file]');
@@ -1118,6 +1451,7 @@ async function reviewPatchFiles(container, {endpoint,params,patchParams,empty,re
     if (destination===search) search.focus();
     else focusRow(destination);
   };
+  clear();
   search.value=query;
   if (serverPaging) renderFiles(result,result.all);
   else filterLocal(0);
@@ -1143,7 +1477,7 @@ async function showDiff(index, restore=false, files=commitFileResults) {
   $('overlay').innerHTML='<section class="overlay" role="dialog" aria-label="Commit diff"><div class="diffnav">'+
     ic('file')+'<strong class="truncate">'+esc(oldPath?oldPath+' → '+file:file)+'</strong>'+
     '<button class="action" type="button" data-file-context="commit" aria-haspopup="menu" aria-expanded="false">File actions</button>'+
-    parentControl('diffParent')+'<span class="grow"></span><span>'+(position+1)+' / '+files.total+'</span>'+
+    parentControl('diffParent')+'<span class="grow"></span><span title="'+esc(files.directory||'All folders')+'">'+(position+1)+' / '+files.total+'</span>'+
     '<button class="iconbtn" id="prev" title="Previous file (←)" aria-label="Previous file" '+(position?'':'disabled')+'>'+ic('left')+'</button>'+
     '<button class="iconbtn" id="next" title="Next file (→)" aria-label="Next file" '+(position+1<files.total?'':'disabled')+'>'+ic('right')+'</button>'+
     '<button class="action" id="switchDiffRepo" type="button">Switch repository</button>'+
@@ -1185,14 +1519,14 @@ async function showCommitFile(file,restore=false) {
   if (!commitFileResults || !file) return false;
   const selection=s.fileToken;
   const preview=s.preview;
-  const query=commitFileResults.query;
+  const {query,directory}=commitFileResults;
   let files=commitFileResults;
   let index=files.files.findIndex(row=>row.path===file||row.oldPath===file);
   if (index<0) {
-    files=await readCommitFilePage(commitFileReads,s.id,commitParent,0,query,file);
+    files=await readCommitFilePage(commitFileReads,s.id,commitParent,0,query,directory,file);
     if (!files) return false;
-    if (files.located===null && query && selection===s.fileToken && preview===s.preview) {
-      files=await readCommitFilePage(commitFileReads,s.id,commitParent,0,'',file);
+    if (files.located===null && (query||directory) && selection===s.fileToken && preview===s.preview) {
+      files=await readCommitFilePage(commitFileReads,s.id,commitParent,0,'','',file);
     }
     if (!files || files.located===null || selection!==s.fileToken || preview!==s.preview) return false;
     index=files.located-files.start;
@@ -1209,7 +1543,7 @@ async function moveCommitDiff(step) {
   if (next<files.start || next>=files.end) {
     const token=s.preview;
     const selection=s.fileToken;
-    files=await readCommitFilePage(commitFileReads,s.id,commitParent,files.page+step,files.query);
+    files=await readCommitFilePage(commitFileReads,s.id,commitParent,files.page+step,files.query,files.directory);
     if (!files || token!==s.preview || selection!==s.fileToken) return;
   }
   return showDiff(next-files.start,false,files);
@@ -1224,12 +1558,14 @@ function closeDiff() {
   openCommitDiff=null;
   s.preview++;
   $('overlay').innerHTML='';
-  if (review?.id===s.id && review.parent===commitParent && files?.query===commitFiles.query && files!==commitFileResults) {
+  if (review?.id===s.id && review.parent===commitParent && files?.query===commitFiles.query &&
+      files.directory===commitFiles.directory && files!==commitFileResults) {
     commitFileResults=files;
     commitFiles.page=files.page;
     renderCommitFiles();
   }
   const index=review?.id===s.id ? commitFileResults?.files.findIndex(row=>row.path===review.file)??-1 : -1;
+  if(compactWindow.matches&&index>=0) compactDetail(true);
   const selected=document.querySelector('[data-diff="'+index+'"]');
   (selected || $('inspectorParent') || $('commitFileSearch') ||
     document.querySelector('.row.sel'))?.focus({preventScroll:true});
@@ -1275,20 +1611,31 @@ function renderChangedFiles(conflicts) {
   const panel=$('changesFiles');
   const scroll=panel.scrollTop;
   panel.innerHTML=window.branchworkBatch.fileControls(s.status,conflicts);
-  window.branchworkBatch.mountFiles(panel,s.status,conflicts);
+  panel.fileView=window.branchworkBatch.mountFiles(panel,s.status,conflicts);
   panel.scrollTop=scroll;
   window.branchworkBatch.updateFileControls();
 }
 
 function worktreePatch() {
   const active=s.active;
+  const other=active?.area==='staged'?'unstaged':'staged';
+  const area=active?.area==='staged'?'Staged':'Unstaged';
+  const code=active&&s.status[active.area+'Codes']?.[s.status[active.area].indexOf(active.file)];
+  const peer=active&&!s.operation&&s.status[other].includes(active.file)
+    ?'<button id="otherFileDiff" type="button" class="action" data-area="'+other+'">View '+other+' diff</button>':'';
+  const isUntracked=Boolean(active&&s.status.untracked?.includes(active.file));
+  const canDiscard=active&&!s.operation&&active.area==='unstaged'&&!isUntracked;
+  const canDeleteUntracked=active&&!s.operation&&active.area==='unstaged'&&isUntracked;
   const header=active?'<div class="patchhead">'+ic('file')+'<strong class="truncate">'+esc(active.file)+
-    '</strong><span class="chip">'+(active.area==='staged'?'Staged':'Unstaged')+
-    '</span><span class="grow"></span><button class="action" type="button" data-file-context="worktree" aria-haspopup="menu" aria-expanded="false">File actions</button>'+
+    '</strong><span class="chip">'+area+(fileStatuses[code]?' · '+fileStatuses[code]:'')+
+    '</span>'+peer+'<span class="grow"></span><button class="action" type="button" data-file-context="worktree" aria-haspopup="menu" aria-expanded="false">File actions</button>'+
+    (canDiscard?'<button id="discardFile" type="button" class="action" aria-haspopup="dialog" disabled>Discard…</button>':'')+
+    (canDeleteUntracked?'<button id="deleteUntrackedFile" type="button" class="action" aria-haspopup="dialog">Delete…</button>':'')+
     (s.operation?'':'<button id="indexFile" class="action" disabled>'+
       (active.area==='staged'?'Unstage file':'Stage file')+'</button>')+'</div>':'';
   return header+'<div class="patcharea" id="workPatch"><div class="empty">'+(active?'Loading diff…':
-    s.operation?'Select a conflict to resolve it or review the changes already staged.':'Working tree clean')+
+    s.conflicts?.length?'Select a conflicted file or review the staged changes.':
+    s.operation?'No file changes to review. See the operation controls above.':'Working tree clean')+
     '</div></div>';
 }
 
@@ -1300,8 +1647,8 @@ function openChangedFile(button,area,file) {
   const previous=$('changesFiles').querySelector('button.file.sel');
   previous?.classList.remove('sel');
   previous?.removeAttribute('aria-current');
-  button.classList.add('sel');
-  button.setAttribute('aria-current','true');
+  button?.classList.add('sel');
+  button?.setAttribute('aria-current','true');
   const header=patch.previousElementSibling;
   if (header?.matches('.patchhead')) header.remove();
   patch.outerHTML=worktreePatch();
@@ -1321,16 +1668,29 @@ function changes() {
     s.active=file?{area,file}:null;
   }
   const result=s.lastCommit?'<div class="commit-result"><span role="status">'+
-    (s.lastCommit.currentRef===null?'Commit created.':s.lastCommit.currentRef===''?
+    (s.lastCommit.previousTip?('Latest commit amended'+(s.lastCommit.branch?' on '+esc(s.lastCommit.branch):'')+'.'):
+      s.lastCommit.currentRef===null?'Commit created.':s.lastCommit.currentRef===''?
       'Commit created on detached HEAD.':'Committed to '+esc(s.lastCommit.branch)+'.')+
     '</span>'+(s.lastCommit.id?'<button id="viewCommit" class="action">View commit</button>':'')+
-    (s.lastCommit.tracking&&s.lastCommit.branch===s.status.branch
-      ? '<button id="reviewOutgoing" class="action">Review outgoing commits</button>':'')+'</div>':'';
+    (s.lastCommit.previousTip?'<button id="viewPreviousTip" class="action">View previous tip</button>':'')+
+    '<button id="reviewOutgoing" type="button" class="action" hidden>Review outgoing commits</button>'+
+    '<button id="pushCommitted" type="button" class="action" aria-haspopup="dialog" hidden>Push…</button></div>':'';
+  const workingPaths=staged.length?new Set(unstaged):null;
+  const splitPaths=workingPaths?staged.filter(path=>workingPaths.has(path)).length:0;
+  const commitDescription='commitHelp'+(splitPaths?' commitScope':'');
   const composer=conflicts?'':'<div class="commitbox">'+result+'<p class="commit-help" id="commitHelp"></p>'+
+    (splitPaths?'<p class="commit-help" id="commitScope">'+splitPaths.toLocaleString()+
+      (splitPaths===1?' staged file also has':' staged files also have')+' unstaged changes.'+
+      (s.operation?'':' <button id="reviewPartiallyStaged" type="button" class="action">Review partially staged</button>')+'</p>':'')+
     '<p class="commit-error form-error" id="commitError" role="alert" tabindex="-1"'+(commitError?'':' hidden')+'>'+esc(commitError)+'</p>'+
-    '<div class="commit-input"><textarea id="msg" aria-label="Commit message" aria-describedby="commitHelp" placeholder="Commit message">'+
-    esc(s.message)+'</textarea><button id="commit" class="action primary" aria-describedby="commitHelp">Commit staged'+
-    (staged.length?' ('+staged.length+')':'')+'</button></div></div>';
+    '<div class="commit-input"><textarea id="msg" aria-label="Commit message" aria-describedby="'+commitDescription+'" placeholder="Commit message">'+
+    esc(s.message)+'</textarea><div class="commit-actions"><button id="commit" class="action primary" aria-describedby="'+commitDescription+'">Commit staged'+
+    (staged.length?' ('+staged.length+')':'')+'</button>'+
+    (staged.length&&!s.operation?'<button id="reviewStaged" type="button" class="action">Review staged</button>':'')+
+    (s.status.head&&!s.operation?
+      '<button id="amendCommit" type="button" class="action" aria-haspopup="dialog">'+
+      (staged.length?'Amend latest…':'Edit latest message…')+'</button>':'')+
+    '</div></div></div>';
   $('content').innerHTML='<div class="changes-stack" id="changesStack"><aside class="changes" id="changesFiles"></aside>'+
     composer+'</div><section class="editor">'+worktreePatch()+'</section>';
   renderChangedFiles(conflicts);
@@ -1343,12 +1703,19 @@ function changes() {
 function commitState() {
   const button=$('commit');
   if (!button) return;
+  const files=$('changesFiles');
+  const busy=String(s.busy);
+  if(files.dataset.indexBusy!==busy) {
+    files.dataset.indexBusy=busy;
+    for(const action of files.querySelectorAll('[data-file-index-action]')) action.disabled=s.busy;
+  }
   const count=s.status.stagedCount;
   button.disabled=s.busy||!s.message.trim()||!count||!s.status.tree;
-  for (const id of ['viewCommit','reviewOutgoing']) {
+  for (const id of ['viewCommit','viewPreviousTip','reviewStaged','reviewPartiallyStaged','amendCommit']) {
     const review=$(id);
     if (review) review.disabled=s.busy;
   }
+  window.refreshSyncActions?.();
   const destination=s.status.branch==='Detached HEAD'?'detached HEAD':s.status.branch;
   const context=desktop.native?' in '+s.status.repo:'';
   $('commitHelp').textContent=count
@@ -1385,6 +1752,7 @@ async function loadPatch() {
       if (area) {
         window.bindIndexLineSelection(content,active,tree,result.token);
         $('indexFile').disabled=false;
+        if ($('discardFile')) $('discardFile').disabled=false;
       }
       if (moved) {
         patch.scrollTop=0;
@@ -1453,6 +1821,7 @@ function updateHistoryPagination(message='', pending=false) {
     ('Page '+(historyPage+1)+(scope?' · '+scope:''));
   if(s.view==='history') $('content').setAttribute('aria-busy',String(pending));
   else $('content').removeAttribute('aria-busy');
+  window.branchworkBatch.updateCommitControls();
 }
 function clearHistoryScroll() {
   s.cacheScroll=0;
@@ -1630,13 +1999,30 @@ window.applyAuthorFilter = name=>{
     return applyFilters();
 };
 
-async function refresh({locate=''}={}) {
+function canRefreshOnFocus() {
+  return checkoutReady&&!s.busy&&!historyRequest&&!historySearchTimer&&s.diff===-1&&
+    !document.querySelector('dialog[open], .context-menu');
+}
+
+async function unchangedWorkPatch() {
+  if(!s.active) return true;
+  if(!s.patchToken) return false;
+  const active=s.active, previous=s.patchToken;
+  const latest=await req('patch',{...active,patchPage:0}).catch(()=>null);
+  // A file selected during the check already requested its own patch.
+  return s.active!==active||latest?.token===previous;
+}
+
+async function refresh({locate='',onFocus=false}={}) {
   invalidateHistoryRequest();
   const token=++s.loading;
   const statusParams=s.view==='history'?{summary:'1'}:{};
   const [status,snapshot]=await Promise.all([req('status',statusParams),
     req('action',{op:'state',branchVersion,recovery:'availability'})]);
-  if(token!==s.loading) return;
+  if(token!==s.loading||(onFocus&&!canRefreshOnFocus())) return;
+  const keepChanges=onFocus&&s.view==='changes'&&$('changesFiles')&&!s.operation&&!snapshot.operation&&
+    JSON.stringify(status)===JSON.stringify(s.status)&&await unchangedWorkPatch();
+  if(token!==s.loading||(onFocus&&!canRefreshOnFocus())) return;
   const rememberedBranch=s.branch&&(s.branch===savedView.branch||
     branchesByName.has(s.branch)||branchesByRef.has(s.branch));
   if (snapshot.branches) {
@@ -1699,10 +2085,28 @@ async function refresh({locate=''}={}) {
     $('stashChanges').disabled=!status.changedCount||!snapshot.head;
     $('stashChanges').title=!snapshot.head?'Create a commit before stashing changes':
       status.changedCount?'':'No changes to stash';
-    await changes();
+    if(keepChanges) return;
+    const focused=document.activeElement;
+    const edited=focused?.id==='msg'||(onFocus&&focused?.id==='changedFileSearch')?focused:null;
+    const ready=changes();
+    if(edited) {
+      const input=$(edited.id);
+      input?.focus({preventScroll:true});
+      input?.setSelectionRange(edited.selectionStart,edited.selectionEnd,edited.selectionDirection);
+    }
+    await ready;
   }
 }
-async function switchView(view){if(s.view==='history'&&$('log'))s.cacheScroll=$('log').scrollTop;commitFileReads.cancel();s.view=view;s.preview++;s.fileToken++;await refresh()}
+async function switchView(view) {
+  if(s.view==='history'&&$('log')?.clientHeight) s.cacheScroll=$('log').scrollTop;
+  commitFileReads.cancel();
+  compactDetail(false);
+  s.view=view;
+  compactNavigation(false,navigationToggle.getAttribute('aria-expanded')==='true');
+  s.preview++;
+  s.fileToken++;
+  await refresh();
+}
 function viewBranchHistory(branch) {
   rememberBranch(branch);
   s.branch=branch;
@@ -1711,27 +2115,139 @@ function viewBranchHistory(branch) {
   historyPage=0;
   clearHistoryScroll();
   s.view='history';
+  compactDetail(false);
+  compactNavigation(false,navigationToggle.getAttribute('aria-expanded')==='true');
   return refresh();
 }
 async function commit() {
   if(s.busy||!s.status.stagedCount||!s.status.tree||!s.message.trim()) return;
   const {tree,currentRef,head}=s.status;
+  const message=s.message;
+  const submittedFromButton=document.activeElement===$('commit');
+  let committed=false;
   s.busy=true;
   commitState();
   try {
-    const result=await req('commit',{tree,currentRef,head},s.message);
-    const committedRef=result.currentRef;
-    const branch=committedRef?.replace(/^refs\/heads\//,'')||'';
-    const tracking=committedRef?.startsWith('refs/heads/')?
-      await req('network',{ref:committedRef}).catch(()=>null):null;
-    s.lastCommit={branch,currentRef:committedRef,id:result.id,tracking:!!tracking?.remote};
-    s.message='';
-    saveCommitDraft('');
+    const result=await req('commit',{tree,currentRef,head},message);
+    if(s.message===message) {
+      s.message='';
+      saveCommitDraft('');
+      const draft=$('msg');
+      if(draft) draft.value='';
+    }
+    rememberCommitResult(result);
     clearNotification();
     await refresh();
+    committed=true;
   } finally {
     s.busy=false;
     commitState();
+    if(committed&&submittedFromButton&&s.view==='changes'&&document.activeElement===document.body) {
+      ($('viewCommit')||$('msg'))?.focus({preventScroll:true});
+    }
+  }
+}
+
+function rememberCommitResult(result,previousTip='') {
+  const currentRef=result.currentRef;
+  const branch=currentRef?.replace(/^refs\/heads\//,'')||'';
+  s.lastCommit={branch,currentRef,id:result.id,previousTip};
+}
+
+async function reviewAmend(button) {
+  if (s.operation||s.busy||document.querySelector('dialog[open]')) return;
+  const {tree,head,currentRef,repo,branch}=s.status;
+  const includesFiles=s.status.stagedCount>0;
+  const params={amend:1,tree,head,currentRef};
+  const dialog=document.createElement('dialog');
+  dialog.className='branch-form operation-form';
+  dialog.setAttribute('aria-labelledby','amendTitle');
+  dialog.innerHTML='<form><h2 id="amendTitle">'+(includesFiles?'Amend latest commit':'Edit latest commit message')+
+    '</h2><p class="sub" data-target></p><p>'+
+    (includesFiles?'Choose whether to include the staged changes. ':'The commit keeps the same file contents. ')+
+    'Git will give it a new ID. Branchwork saves the previous commit as a backup.</p>'+
+    '<label hidden><input name="includeStaged" type="checkbox" style="width:auto" checked disabled> Include staged changes</label>'+
+    '<p role="status">Loading commit…</p><ul class="file-patch-selection" aria-label="Staged files" tabindex="0" hidden></ul>'+
+    '<label for="amendMessage">Commit message</label><textarea id="amendMessage" rows="5" required disabled></textarea>'+
+    '<p class="form-error" role="alert" hidden></p><nav><button type="button" class="action" autofocus>Cancel</button>'+
+    '<button type="submit" class="action primary" disabled>'+(includesFiles?'Amend commit':'Save message')+'</button></nav></form>';
+  dialog.querySelector('[data-target]').textContent=repo+' · '+branch+' · '+head.slice(0,10);
+  const form=dialog.querySelector('form');
+  const status=form.querySelector('[role=status]');
+  const list=form.querySelector('ul');
+  const error=form.querySelector('[role=alert]');
+  const message=form.querySelector('textarea');
+  const includeStaged=form.elements.includeStaged;
+  const cancel=form.querySelector('[type=button]');
+  const submit=form.querySelector('[type=submit]');
+  const showError=failure=>{
+    error.hidden=false;
+    error.textContent=failure.message;
+  };
+  cancel.onclick=()=>dialog.close();
+  dialog.oncancel=event=>{if(cancel.disabled) event.preventDefault();};
+  dialog.onclose=()=>{
+    dialog.remove();
+    if (button.isConnected) button.focus({preventScroll:true});
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+  try {
+    const review=await req('commit',params);
+    if (!dialog.open) return;
+    message.value=review.message;
+    message.disabled=false;
+    includeStaged.closest('label').hidden=!review.count;
+    includeStaged.checked=Boolean(review.count);
+    includeStaged.disabled=false;
+    for (const path of review.paths) {
+      const row=document.createElement('li');
+      row.textContent=path;
+      list.append(row);
+    }
+    list.hidden=!review.count;
+    const updateSubmit=()=>{
+      const text=message.value.trim();
+      submit.disabled=!text||(!includeStaged.checked&&text===review.message.trim());
+    };
+    const updateScope=()=>{
+      const files=review.count.toLocaleString()+(review.count===1?' staged file':' staged files');
+      const effect=review.count?(includeStaged.checked?' will be included':' will stay staged'):'';
+      status.textContent=files+effect+
+        (review.count>review.paths.length?' · Showing the first '+review.paths.length:'');
+      submit.textContent=includeStaged.checked?'Amend commit':'Save message';
+      updateSubmit();
+    };
+    updateScope();
+    includeStaged.onchange=updateScope;
+    message.oninput=updateSubmit;
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if (s.busy||submit.disabled) return;
+      s.busy=cancel.disabled=message.disabled=includeStaged.disabled=submit.disabled=true;
+      error.hidden=true;
+      commitState();
+      try {
+        const result=await req('commit',{...params,amend:includeStaged.checked?1:'message'},message.value);
+        dialog.close();
+        rememberCommitResult(result,head);
+        clearNotification();
+        await refresh();
+      } catch(failure) {
+        if (dialog.open) showError(failure);
+        else fail(failure);
+      } finally {
+        s.busy=cancel.disabled=message.disabled=includeStaged.disabled=false;
+        updateSubmit();
+        commitState();
+        if (!dialog.open&&document.activeElement===document.body) ($('viewCommit')||$('msg'))?.focus({preventScroll:true});
+      }
+    };
+  } catch(failure) {
+    if (dialog.open) {
+      status.hidden=true;
+      showError(failure);
+    }
   }
 }
 async function click(event) {
@@ -1745,20 +2261,38 @@ async function click(event) {
   }
   if ('branch' in data) return viewBranchHistory(data.branch);
   if ('id' in data) {
-    if (!window.branchworkBatch.selectCommit(button)) return select(data.id);
+    if (!window.branchworkBatch.selectCommit(button,event.shiftKey)) {
+      compactDetail(true,true);
+      return select(data.id);
+    }
     return;
   }
   if ('diff' in data) return showDiff(Number(data.diff));
   if ('indexHunk' in data) return editIndex(Number(data.indexHunk));
+  if ('discardHunk' in data) {
+    if ($('workPatch')?.dataset.loaded!=='true'||!s.active||s.active.area!=='unstaged') return;
+    return window.branchworkDiscard?.reviewHunk({
+      file:s.active.file,
+      hunk:Number(data.discardHunk),
+      snapshot:s.patchToken||''
+    },button);
+  }
   for (const area of ['staged','unstaged']) {
     if (!(area in data)) continue;
     const file=s.status[area][Number(data[area])];
+    compactDetail(true,true);
     return openChangedFile(button,area,file);
   }
   switch(button.id) {
     case 'historyNav': return switchView('history');
     case 'changesNav': return switchView('changes');
+    case 'compactViewSwitch':
+      if(button.dataset.view!==s.view) return switchView(button.dataset.view);
+      return;
     case 'toggleCommitSelection': return window.branchworkBatch.beginCommitToggle();
+    case 'selectCommitPage': return window.branchworkBatch.selectCommitPage();
+    case 'clearCommitSelection': return window.branchworkBatch.clearCommitSelection();
+    case 'deselectOffPageCommits': return window.branchworkBatch.deselectOffPageCommits();
     case 'batchCherryPick': return window.branchworkBatch.reviewSeries('cherry-pick-series');
     case 'batchPickBranch': return window.branchworkBatch.pickBranch();
     case 'batchRevert': return window.branchworkBatch.reviewSeries('revert-series');
@@ -1767,18 +2301,48 @@ async function click(event) {
     case 'toggleFileSelection': return window.branchworkBatch.beginFileToggle();
     case 'batchStage': return window.branchworkBatch.applyFiles('unstaged');
     case 'batchUnstage': return window.branchworkBatch.applyFiles('staged');
+    case 'batchDiscard': return window.branchworkBatch.discardSelected(button);
+    case 'batchDeleteUntracked': return window.branchworkBatch.deleteSelectedUntracked(button);
     case 'batchFilePatch': return window.branchworkBatch.exportFilePatch();
     case 'networkSettings': return window.openNetworkSettings?.();
     case 'worktreesNav': return window.openWorktreeManager?.();
+    case 'historyBackupsNav': return window.openHistoryBackups(button);
+    case 'keyboardHelp': return showKeyboardShortcuts(button);
     case 'reviewOutgoing': return window.branchworkInspection.inspect(undefined,'tracking',{side:'left'});
+    case 'pushCommitted': return window.reviewCommitPush?.();
+    case 'viewPreviousTip': return window.openBackupCommit(s.lastCommit.previousTip);
     case 'refresh':
-      if ($('log')) s.cacheScroll=$('log').scrollTop;
+      if ($('log')?.clientHeight) s.cacheScroll=$('log').scrollTop;
       return refresh();
     case 'prev': return moveCommitDiff(-1);
     case 'next': return moveCommitDiff(1);
     case 'closeDiff': return closeDiff();
+    case 'otherFileDiff': {
+      const {file}=s.active;
+      const area=button.dataset.area;
+      const row=$('changesFiles').fileView.revealFile(area,file);
+      const loaded=openChangedFile(row,area,file);
+      $('otherFileDiff')?.focus({preventScroll:true});
+      return loaded;
+    }
     case 'indexFile': return editIndex();
+    case 'discardFile': {
+      if ($('workPatch')?.dataset.loaded!=='true'||!s.active||s.active.area!=='unstaged') return;
+      return window.branchworkDiscard?.review({
+        files:[s.active.file],
+        snapshot:s.patchToken||''
+      },button);
+    }
+    case 'deleteUntrackedFile': {
+      if (!s.active||s.active.area!=='unstaged') return;
+      return window.branchworkDiscard?.reviewDeleteUntracked({
+        files:[s.active.file]
+      },button);
+    }
     case 'stashChanges': return window.saveWorkStash();
+    case 'reviewStaged': return $('changesFiles').fileView.reviewStaged();
+    case 'reviewPartiallyStaged': return $('changesFiles').fileView.reviewPartiallyStaged();
+    case 'amendCommit': return reviewAmend(button);
     case 'viewCommit': {
       const {id,branch}=s.lastCommit;
       await window.openHistoryContext({id,branch:branch==='Detached HEAD'?'':branch});
@@ -1838,17 +2402,16 @@ $('branchSearch').addEventListener('input',()=>{
   renderBranches();
 });
 $('branchSearch').addEventListener('keydown',event=>{
-  const query=event.currentTarget.value.trim().toLowerCase();
+  if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey) return;
+  const query=event.currentTarget.value.trim();
   if(event.key==='Escape'&&query) {
     event.currentTarget.value='';
     branchOffset=0;
     renderBranches();
   } else if(event.key==='ArrowDown') {
-    $('branches').querySelector('[data-branch]:not([data-branch=""])')?.focus();
+    $('branches').querySelector('[data-group],[data-branch]:not([data-branch=""])')?.focus();
   } else if(event.key==='Enter'&&query) {
-    const branch=visibleBranches.find(name=>name.toLowerCase()===query)||
-      (visibleBranches.length===1?visibleBranches[0]:null);
-    if(branch) viewBranchHistory(branch).catch(fail);
+    if(branchSearchTarget) viewBranchHistory(branchSearchTarget).catch(fail);
   } else return;
   event.preventDefault();
 });
@@ -1874,20 +2437,88 @@ document.addEventListener('input',event=>{
   saveCommitDraft(s.message);
   commitState();
 });
+function showKeyboardShortcuts(opener=document.activeElement) {
+  if (document.querySelector('dialog[open],.context-menu')) return;
+  const dialog=document.createElement('dialog');
+  dialog.className='branch-form operation-form shortcut-guide';
+  dialog.setAttribute('aria-labelledby','shortcutTitle');
+  const sections=[
+    ['Navigation',[
+      ['Show keyboard shortcuts','?'],
+      ['Focus commit or changed-file search','/'],
+      ['Open the focused item’s context menu','Shift+F10'],
+      ...(desktop.native?[['Switch repository',navigator.platform.includes('Mac')?'⌘+K':'Ctrl+K']]:[]),
+    ]],
+    ['Commit history',[
+      ['Move between commits in the log','↑','↓'],
+      ['Select the focused Log page',navigator.platform.includes('Mac')?'⌘+A':'Ctrl+A'],
+      ['Add a range from the last selected commit','Shift+click','Shift+Enter'],
+      ['Previous or next file in an open commit diff','←','→'],
+      ['Close the commit diff','Esc'],
+    ]],
+    ['Local Changes',[
+      ['Move between changed-file rows','↑','↓'],
+      ['Open the focused file’s diff','Enter'],
+      ['Select matching files in the focused staging area',navigator.platform.includes('Mac')?'⌘+A':'Ctrl+A'],
+      ['Fold a folder or move to its parent in Tree view','←'],
+      ['Unfold a folder or move to its first child in Tree view','→'],
+    ]],
+  ];
+  dialog.innerHTML='<h2 id="shortcutTitle">Keyboard shortcuts</h2>'+sections.map(([section,rows])=>
+    '<section><h3>'+esc(section)+'</h3><dl>'+rows.map(([label,...keys])=>'<div><dt>'+esc(label)+
+    '</dt><dd>'+keys.map(key=>'<kbd>'+esc(key)+'</kbd>').join(' ')+'</dd></div>').join('')+'</dl></section>').join('')+
+    '<nav><button type="button" class="action" autofocus>Close</button></nav>';
+  dialog.querySelector('button').onclick=()=>dialog.close();
+  dialog.onclose=()=>{
+    dialog.remove();
+    if (opener?.isConnected) opener.focus({preventScroll:true});
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
 document.addEventListener('keydown',event=>{
-  if (event.defaultPrevented||event.metaKey||event.ctrlKey||event.altKey||document.querySelector('dialog[open]')) return;
+  if (event.defaultPrevented||event.isComposing||event.altKey||document.querySelector('dialog[open], .context-menu')) return;
   const key=event.key;
+  if ((event.metaKey||event.ctrlKey)&&!event.shiftKey&&key.toLowerCase()==='a'&&s.diff===-1&&
+      event.target.matches('#log .row')) {
+    event.preventDefault();
+    window.branchworkBatch.selectCommitPage(false);
+    return;
+  }
+  if (event.metaKey||event.ctrlKey) return;
+  const editing=event.target.matches('input, textarea, select')||event.target.isContentEditable;
+  if (key==='?'&&!editing&&!event.repeat) {
+    event.preventDefault();
+    showKeyboardShortcuts();
+    return;
+  }
   if (s.diff!==-1) {
     if (key==='Escape') {
       event.preventDefault();
       closeDiff();
-    } else if (event.target.tagName!=='SELECT'&&['ArrowLeft','ArrowRight','j','k'].includes(key)) {
+    } else if (!editing&&['ArrowLeft','ArrowRight','j','k'].includes(key)) {
       event.preventDefault();
       moveCommitDiff(['ArrowLeft','k'].includes(key)?-1:1)?.catch(fail);
     }
     return;
   }
-  if (['INPUT','TEXTAREA','SELECT'].includes(event.target.tagName)) return;
+  if(key==='Escape'&&navigationToggle.getAttribute('aria-expanded')==='true') {
+    event.preventDefault();
+    compactNavigation(false,true);
+    return;
+  }
+  if (editing) return;
+  if(compactWindow.matches&&$('content').hasAttribute('data-compact-detail')) {
+    if(key==='Escape') {
+      event.preventDefault();
+      compactDetail(false,true);
+    } else if(key==='/') {
+      event.preventDefault();
+      compactDetail(false);
+      (s.view==='changes'?$('changedFileSearch'):$('query'))?.focus();
+    }
+    return;
+  }
   if (key==='/'&&s.view==='changes') {
     event.preventDefault();
     $('changedFileSearch')?.focus();
@@ -1895,25 +2526,34 @@ document.addEventListener('keydown',event=>{
   }
   if (s.view!=='history') return;
   const row=document.activeElement;
+  const logRow=row?.closest('.row');
   const selecting=row?.matches('.row[aria-pressed]');
+  if (key==='Enter'&&event.shiftKey&&selecting) {
+    event.preventDefault();
+    window.branchworkBatch.selectCommit(row,true);
+    return;
+  }
   if (key==='/') {
     event.preventDefault();
     $('query').focus();
   }
-  if (['ArrowUp','ArrowDown'].includes(key)&&s.list.length) {
+  if (['ArrowUp','ArrowDown'].includes(key)&&s.list.length&&(logRow||row===document.body||row===$('log'))) {
     event.preventDefault();
-    const down=key==='ArrowDown';
+    const step=key==='ArrowDown'?1:-1;
     if (selecting) {
-      const next=down?row.nextElementSibling:row.previousElementSibling;
+      const next=step>0?row.nextElementSibling:row.previousElementSibling;
       if (next?.matches('.row')) next.focus();
     } else {
-      const index=s.list.findIndex(commit=>commit.id===s.id);
-      const commit=s.list[Math.max(0,Math.min(s.list.length-1,index+(down?1:-1)))];
-      select(commit.id).catch(fail);
-      document.querySelector('.row.sel')?.scrollIntoView({block:'nearest'});
+      const index=s.list.findIndex(commit=>commit.id===(logRow?.dataset.id||s.id));
+      const commit=s.list[Math.max(0,Math.min(s.list.length-1,index+step))];
+      const destination=$('log')?.querySelector('[data-id="'+commit.id+'"]');
+      destination?.focus({preventScroll:true});
+      destination?.scrollIntoView({block:'nearest'});
+      if (commit.id!==s.id) select(commit.id).catch(fail);
     }
   }
   if (key==='Enter'&&!selecting&&row?.classList.contains('row')&&commitFileResults?.files.length) {
+    if(compactWindow.matches) return;
     event.preventDefault();
     showDiff(0).catch(fail);
   }
@@ -2039,7 +2679,7 @@ async function loadCheckout() {
   if (entryView==='outgoing'||entryView==='incoming') {
     await window.branchworkInspection.inspect(undefined,'tracking',{side:entryView==='outgoing'?'left':'right'});
   }
-  if (entryView==='remotes') await window.openNetworkSettings();
+  if (entryView==='remotes') await window.openNetworkSettings({setup:true});
   restorePane('navigation');
   if (desktop.native) await desktop.rememberCheckout(checkoutId).catch(fail);
   if (!entryView && s.view==='history' && savedView.diff?.id===s.id && (savedView.diff.parent||'')===commitParent) {
@@ -2126,7 +2766,9 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
 .sequence-position select{max-width:min(32em,100%)}
 .sequence-position input{width:6em}
 .branch-form.branch-picker{width:min(680px,94vw);max-height:88dvh;overflow:auto}
-.branch-picker-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(108px,auto);gap:8px}
+.branch-picker-filters{display:flex;gap:8px}
+.branch-picker-create{margin-bottom:8px}
+.branch-picker-filters input{flex:1;min-width:0}
 .branch-form.branch-picker .branch-picker-filters select{margin:0;max-width:100%}
 .branch-picker-results{max-height:min(48dvh,420px);overflow:auto}
 .branch-picker-result{display:block;width:100%;padding:8px;text-align:left;overflow-wrap:anywhere}
@@ -2153,6 +2795,7 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
 .patch-review-search .sub{display:block;margin:0 6px 4px}
 .patch-review-search select,.patch-review-search button{margin:0 6px 6px}
 .patch-review-search select{color:var(--text);background:var(--bg);border:1px solid var(--line);padding:4px}
+.patch-review-outside{margin:0;padding:5px 12px;border-bottom:1px solid var(--line)}
 .patch-review-list,.patch-review-patch{min-height:0;overflow:auto;flex:1}
 .patch-review-list .file[aria-pressed=true]{background:var(--selection)}
 .patch-review-list .file small{font-size:var(--fs-meta)}
@@ -2228,11 +2871,12 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
       ? '<p class="sub">'+esc(s.status.repo)+' · '+esc(s.status.branch||'Detached HEAD')+'</p>'
       : '';
   }
-  function branchForm(target) {
+  function branchForm(target,{switchAfterCreate=false}={}) {
     const dlg = makeDialog('branch-form','Create branch',
       '<form><h2>Create branch</h2>'+checkoutDescription()+'<div class="sub">Starting at '+esc(target.label)+'</div>'+
       '<label for="newBranchName">Branch name</label><input id="newBranchName" autocomplete="off" required autofocus>'+
-      '<label><input type="checkbox" name="switchAfterCreate" style="width:auto"> Switch after creating</label>'+
+      '<label><input type="checkbox" name="switchAfterCreate" style="width:auto"'+
+      (switchAfterCreate?' checked':'')+'> Switch after creating</label>'+
       '<div role="alert" class="form-error"></div><nav><button type="button" class="action">Cancel</button>'+
       '<button class="action primary" type="submit">Create branch</button></nav></form>');
     const form = dlg.querySelector('form');
@@ -2279,7 +2923,6 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
     const baseSelect=dlg.querySelector('select');
     const baseLabel=dlg.querySelector('[data-merge-base]');
     const revisionButtons=[...dlg.querySelectorAll('[data-revision-side]')];
-    const statuses={A:'Added',C:'Copied',D:'Deleted',M:'Modified',R:'Renamed',T:'Type changed'};
     const pager=document.createElement('div');
     const empty=message('');
     const mountedFiles=new Map();
@@ -2429,7 +3072,7 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
       const details=panel.querySelector('details'), summary=panel.querySelector('summary');
       const patchBody=panel.querySelector('[data-patch]'), button=panel.querySelector('button');
       const pathLabel=file.oldPath?file.oldPath+' → '+file.path:file.path;
-      panel.querySelector('.file-status').textContent=statuses[file.status[0]]||file.status;
+      panel.querySelector('.file-status').textContent=fileStatuses[file.status[0]]||file.status;
       panel.querySelector('[data-path]').textContent=pathLabel;
       button.setAttribute('aria-label','Actions for '+file.path);
       const parameters={mode:'file',from:fromOid,to:toOid,file:file.path,oldPath:file.oldPath??''};
@@ -2530,6 +3173,42 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
   let repositoryState = null, recoveryPause;
   let stateSequence = 0;
   const switchButton = $('switchBranch');
+  const checkoutBranchButton = $('current');
+  const newBranchButton = document.createElement('button');
+  newBranchButton.type = 'button';
+  newBranchButton.id = 'newBranch';
+  newBranchButton.className = 'action';
+  newBranchButton.textContent = 'New branch…';
+  newBranchButton.setAttribute('aria-haspopup','dialog');
+  newBranchButton.hidden = true;
+  checkoutBranchButton.after(newBranchButton);
+  function createFromCheckout(state,branch,trigger) {
+    if(!state?.head||state.operation||s.busy||document.querySelector('dialog[open]')) return;
+    dismiss(false);
+    opener=trigger;
+    branchForm({ref:'HEAD',label:branch+' · '+state.head.slice(0,8),expectedOid:state.head},
+      {switchAfterCreate:true});
+  }
+  newBranchButton.onclick=()=>createFromCheckout(repositoryState,s.status.branch||'Detached HEAD',newBranchButton);
+  checkoutBranchButton.onclick=()=>{
+    if(s.busy||modal?.open||checkoutBranchButton.getAttribute('aria-disabled')==='true') return;
+    const state=repositoryState;
+    const branches=branchCatalog.filter(branch=>branch.kind==='local'&&branch.ref!==state.currentRef);
+    const branch=s.status.branch||'Detached HEAD';
+    dismiss(false);
+    window.openBranchPicker({
+      title:'Switch local branch',
+      context:'Checked out: '+branch+(state.head?'':' · No commit at HEAD'),
+      source:branches,
+      localOnly:true,
+      focusFrom:checkoutBranchButton,
+      onChoose:branch=>{
+        opener=checkoutBranchButton;
+        return switchBranch(namedTarget(branch,branch.oid));
+      },
+      onCreate:state.head?()=>createFromCheckout(state,branch,checkoutBranchButton):undefined
+    });
+  };
   let blockedSwitch;
   const retrySwitch=document.createElement('button');
   retrySwitch.type='button';
@@ -2538,17 +3217,23 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
   $('stashChanges').after(retrySwitch);
   retrySwitch.onclick=()=>{
     opener=retrySwitch;
-    if(blockedSwitch) switchBranch(blockedSwitch.target).catch(fail);
+    if(blockedSwitch) switchBranch(blockedSwitch.target,blockedSwitch).catch(fail);
   };
   switchButton.onclick = ()=>{
     opener=switchButton;
     const target=getTarget($('branchActions'));
-    if (target) switchBranch(target).catch(fail);
+    if (target) switchBranch({...target,expectedOid:target.oid}).catch(fail);
   };
-  const recovery = document.createElement('div');
+  const recovery = document.createElement('section');
   recovery.className = 'operation-banner';
+  recovery.setAttribute('aria-label','Git operation');
   recovery.hidden = true;
   document.querySelector('.mainhead').after(recovery);
+  const detachedBanner = document.createElement('section');
+  detachedBanner.className = 'operation-banner detached-banner';
+  detachedBanner.setAttribute('aria-label','Detached HEAD');
+  detachedBanner.hidden = true;
+  recovery.after(detachedBanner);
   window.announceRecoveryPause=()=>{
     recoveryPause=repositoryState?.recovery?.stamp;
     const notice=recovery.querySelector('[data-recovery-pause]');
@@ -2560,14 +3245,36 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
     const next = snapshot ?? await req('action',{op:'state',scope:'operation',recovery:'availability'});
     if (sequence !== stateSequence) return next;
     repositoryState = next;
+    checkoutBranchButton.disabled=false;
+    checkoutBranchButton.setAttribute('aria-disabled',String(Boolean(next.operation)));
+    checkoutBranchButton.title=branchActionUnavailable(next)||'Checked out: '+(s.status.branch||'Detached HEAD');
+    newBranchButton.hidden=!next.head||Boolean(next.operation);
     s.operation=next.operation;
     s.conflicts=next.conflicts;
     switchButton.hidden=s.view!=='history'||s.branch===s.status.branch||
       !!next.operation||branchKinds.get(s.branch)!=='local';
     if(!switchButton.hidden) switchButton.textContent='Switch to '+s.branch;
     if(blockedSwitch&&blockedSwitch.from!==next.currentRef) blockedSwitch=undefined;
-    retrySwitch.hidden=s.view!=='changes'||!!next.operation||!blockedSwitch;
-    if(!retrySwitch.hidden) retrySwitch.textContent='Retry switch to '+blockedSwitch.target.label;
+    updateSwitchRetry();
+    detachedBanner.hidden = !(next.head && !next.currentRef && !next.operation);
+    detachedBanner.replaceChildren();
+    if (!detachedBanner.hidden) {
+      const heading = document.createElement('strong');
+      heading.textContent = 'Detached HEAD';
+      const note = document.createElement('span');
+      note.textContent = 'Checked out at '+next.head.slice(0,8)+'. New commits will not belong to a branch until you create one.';
+      const createBtn = document.createElement('button');
+      createBtn.type = 'button';
+      createBtn.className = 'action primary';
+      createBtn.textContent = 'Create branch here…';
+      createBtn.onclick = () => createFromCheckout(next, 'Detached HEAD', createBtn);
+      const switchBtn = document.createElement('button');
+      switchBtn.type = 'button';
+      switchBtn.className = 'action';
+      switchBtn.textContent = 'Switch branch…';
+      switchBtn.onclick = () => checkoutBranchButton.click();
+      detachedBanner.append(heading, note, createBtn, switchBtn);
+    }
     recovery.hidden = !next.operation;
     recovery.replaceChildren();
     if (next.operation) {
@@ -2576,10 +3283,12 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
       recovery.append(label);
       const help = document.createElement('span');
       const controls=next.recovery;
+      const canReviewStaged=controls?.continue&&!next.conflicts.length&&s.status.stagedCount>0;
       help.textContent = next.conflicts.length
         ? 'Git stopped on '+next.conflicts.length+' conflicted '+(next.conflicts.length===1?'file':'files')+
           '. Review the conflicts to continue.'
-        : 'Review the operation before continuing.';
+        : canReviewStaged ? 'No conflicted files remain. Review the staged changes before continuing.' :
+          'No conflicted files remain. Review the operation before continuing.';
       recovery.append(help);
       if (next.conflicts.length) {
         const review=document.createElement('button');
@@ -2589,6 +3298,20 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
         review.onclick=()=>{
           const ready=s.view==='changes'?Promise.resolve():switchView('changes');
           ready.then(()=>window.branchworkBatch.focusConflictFiles(true)).catch(fail);
+        };
+        recovery.append(review);
+      }
+      if(canReviewStaged) {
+        const review=document.createElement('button');
+        review.type='button';
+        review.className='action primary';
+        review.id='reviewRecoveryStaged';
+        review.textContent='Review staged ('+s.status.stagedCount+')';
+        review.onclick=async()=>{
+          try {
+            if(s.view!=='changes') await switchView('changes');
+            await $('changesFiles')?.fileView.reviewStaged();
+          } catch(error) { fail(error); }
         };
         recovery.append(review);
       }
@@ -2618,38 +3341,91 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
     return next;
   }
   window.syncActionState = syncActionState;
-  window.addEventListener('focus',()=>{if(!s.busy)refresh().catch(fail)});
+  window.addEventListener('focus',()=>{
+    if(canRefreshOnFocus()) refresh({onFocus:true}).catch(fail);
+  });
 
-  function showSwitchError(branch,error) {
-    const hasChanges=s.status.changedCount>0;
-    const title='Couldn’t switch to '+branch;
-    const message=error.message.includes('would be overwritten by checkout')
+  function updateSwitchRetry() {
+    retrySwitch.hidden=s.view!=='changes'||!!s.operation||!blockedSwitch;
+    if(!retrySwitch.hidden) retrySwitch.textContent='Retry switch to '+blockedSwitch.target.label;
+  }
+
+  function showChangedSwitchTarget(target,latest,checkoutChanged) {
+    blockedSwitch=undefined;
+    updateSwitchRetry();
+    opener=checkoutBranchButton;
+    const canReview=latest&&!checkoutChanged;
+    const detail=checkoutChanged?'The checked-out branch changed. Choose a destination from the current checkout.':
+      latest?target.label+' moved from '+target.expectedOid.slice(0,10)+' to '+latest.oid.slice(0,10)+
+        '. Review the new tip before switching.':target.label+' is no longer available as a local branch.';
+    const dlg=makeDialog('branch-form operation-form','Branch switch needs review',
+      '<h2>Branch switch needs review</h2><p>'+esc(detail)+'</p><nav>'+
+      '<button type="button" class="action" data-close>Close</button>'+
+      '<button type="button" class="action primary" data-review autofocus>'+
+      (canReview?'Review branch history':'Choose a branch…')+'</button></nav>');
+    dlg.querySelector('[data-close]').onclick=()=>dlg.close();
+    dlg.querySelector('[data-review]').onclick=async()=>{
+      dlg.close();
+      try {
+        if(canReview) await window.openHistoryContext({branch:latest.name,id:latest.oid});
+        else {
+          await refresh();
+          checkoutBranchButton.click();
+        }
+      } catch(error) { fail(error); }
+    };
+  }
+
+  function showSwitchError(target,error,state,status) {
+    const hasChanges=status.changedCount>0;
+    const wouldOverwrite=error.message.includes('would be overwritten by checkout');
+    const canStash=hasChanges&&wouldOverwrite&&state.head&&!state.operation;
+    const title='Couldn’t switch to '+target.label;
+    const message=wouldOverwrite
       ? 'Git kept your local changes because switching branches would overwrite them.'
-      : 'Your checkout is still '+s.status.branch+'.';
+      : 'Could not switch from '+status.branch+'.';
     const dlg=makeDialog('branch-form operation-form','Branch switch blocked',
       '<h2>'+esc(title)+'</h2><p>'+esc(message)+'</p><details '+(hasChanges?'':'open')+
       '><summary>Git details</summary><pre class="switch-error">'+esc(error.message)+'</pre></details>'+
       '<nav><button type="button" class="action" data-close>Close</button>'+
+      (canStash?'<button type="button" class="action" data-stash-blocked-switch>Stash changes…</button>':'')+
       (hasChanges?'<button type="button" class="action primary" data-review-changes autofocus>Review local changes</button>':'')+
       '</nav>');
     dlg.querySelector('[data-close]').onclick=()=>dlg.close();
     const review=dlg.querySelector('[data-review-changes]');
     if(review) review.onclick=()=>{dlg.close();switchView('changes').catch(fail)};
+    const stash=dlg.querySelector('[data-stash-blocked-switch]');
+    if(stash) stash.onclick=async()=>{
+      dlg.close();
+      try {
+        await switchView('changes');
+        if(retrySwitch.hidden) throw Error('The checkout changed. Review the current branch before stashing.');
+        await window.saveWorkStash({expectedBranch:status.branch,focusFrom:retrySwitch});
+      } catch(error) { fail(error); }
+    };
   }
 
-  async function switchBranch(target) {
+  async function switchBranch(target,retry) {
     if (s.busy||modal?.open) return;
     s.busy=true;
+    commitState();
     try {
-      const [state,revision]=await Promise.all([req('action',{op:'state',scope:'operation',recovery:'availability'}),
-        req('action',{op:'resolve',ref:target.ref})]);
+      const [state,resolved]=await Promise.all([req('action',{op:'state',recovery:'availability',
+        ...(retry?{branchVersion}:{scope:'operation'})}),retry?null:req('action',{op:'resolve',ref:target.ref})]);
+      const revision=retry?(state.branches??branchCatalog).find(branch=>branch.ref===target.ref):resolved;
+      if (retry&&(state.currentRef!==retry.from||revision?.oid!==target.expectedOid)) {
+        showChangedSwitchTarget(target,revision,state.currentRef!==retry.from);
+        return;
+      }
       checkExpectedTip(target,revision);
       if (target.ref===state.currentRef) return;
       const carried=s.status.changedCount>0;
       const switched=await req('action',{op:'switch',ref:target.ref,oid:revision.oid,
-        head:state.head,currentRef:state.currentRef},'').catch(error=>{
-          if(s.status.changedCount) blockedSwitch={target,from:state.currentRef};
-          showSwitchError(target.label,error);
+        head:state.head,currentRef:state.currentRef},'').catch(async error=>{
+          const status=await req('status',{summary:'1'}).catch(()=>s.status);
+          if(status.changedCount) blockedSwitch={target:{...target,expectedOid:revision.oid},from:state.currentRef};
+          updateSwitchRetry();
+          showSwitchError(target,error,state,status);
         });
       if (!switched) return;
       blockedSwitch=undefined;
@@ -3026,7 +3802,7 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
   document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target)&&!opener?.contains(e.target))dismiss(false)},true);
   window.addEventListener('resize',()=>dismiss());
   document.addEventListener('keydown',e=>{
-    if (e.target.closest('.branch-picker,[data-patch-jump]')) return;
+    if (e.target.closest('.branch-picker,[data-patch-jump],[data-patch-find]')) return;
     const contextKey=(e.shiftKey&&e.key==='F10') || e.key==='ContextMenu';
     if (modal && !menu && !contextKey) {
       // Native dialogs handle Tab, form submission, and Escape.
