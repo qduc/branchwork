@@ -62,7 +62,7 @@ export interface HistoryPageResponse {
 export interface ChangedFile { path: string; old_path?: string; oldPath?: string; status?: string; staged?: boolean; untracked?: boolean; conflicts?: boolean }
 export interface PagedFilesResponse { files: ChangedFile[]; total: number; page: number; pages: number; folders?: FolderCount[] }
 export interface FolderCount { path: string; count: number }
-export interface PatchPageResponse { text: string; offset: number; total: number; next?: number | null; previous?: number | null; token?: string }
+export interface PatchPageResponse { text: string; page: number; pages: number; next: boolean; token: string }
 export interface TagItem { name: string; target: string; subject?: string; annotated?: boolean; date?: string }
 export interface TagsPageResponse { tags: TagItem[]; next?: string | null }
 export interface StashEntry { id: string; slot: string; title: string }

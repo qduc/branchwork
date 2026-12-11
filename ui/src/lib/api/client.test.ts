@@ -30,3 +30,17 @@ it('sends the selected files in bulk discard apply mode', async () => {
   expect(fetcher).toHaveBeenCalledWith('/r/checkout/api/discard-unstaged?token=review-token&mode=apply',
     expect.objectContaining({ method: 'POST', body: 'one.txt\0two.txt' }));
 });
+
+it('advances patch pages using a boolean next flag and stops at the last page', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ text: 'first page\n', page: 0, next: true, token: 'patch' })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ text: 'last page\n', page: 1, next: false, token: 'patch' })));
+  vi.stubGlobal('fetch', fetcher);
+  const text = await new BranchworkClient('checkout').compareFile({ from: 'base', to: 'head', file: 'notes.txt' });
+
+  expect(text).toBe('first page\nlast page\n');
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  const lastQuery = new URL(fetcher.mock.calls[1][0], window.location.href).searchParams;
+  expect(lastQuery.get('patchPage')).toBe('1');
+  expect(lastQuery.get('expectedPatch')).toBe('patch');
+});

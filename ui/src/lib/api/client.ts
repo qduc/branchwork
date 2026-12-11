@@ -103,15 +103,8 @@ export class BranchworkClient {
   deleteUntracked(paths: string[], token: string) { return this.post('delete-untracked', { token }, JSON.stringify(paths)); }
   filePatch(params: Record<string, unknown>, patch?: string) { return this.post<unknown>('file-patch', params, patch); }
   compare(params: Record<string, unknown>) { return this.get<Record<string, unknown>>('compare', params); }
-  async compareFile(params: Record<string, unknown>) {
-    let page: number | null = 0;
-    let text = '';
-    while (page !== null) {
-      const pageResult: PatchPageResponse = await this.get<PatchPageResponse>('compare', { ...params, mode: 'file', patchPage: page });
-      text += pageResult.text;
-      page = pageResult.next ?? null;
-    }
-    return text;
+  compareFile(params: Record<string, unknown>) {
+    return this.readPatchPages('compare', { ...params, mode: 'file' });
   }
   inspect(params: Record<string, unknown>) { return this.get<Record<string, unknown>>('inspect', params); }
   async inspectPatch(params: Record<string, unknown>) {
@@ -125,15 +118,8 @@ export class BranchworkClient {
   stashes(params: Record<string, unknown> = {}, body?: unknown) { return body === undefined ? this.get<StashEntry[]>('stashes', params) : this.post<{ok: true}>('stashes', params, body); }
   reviewStash(op: string, id = '', slot = '', includeUntracked = false) { return this.get<StashReview>('stashes', { op, id, slot, includeUntracked: includeUntracked ? '1' : undefined }); }
   stashFiles(id: string) { return this.get<{ files: Array<{path: string; status: string; source?: string}> }>('stashes', { op: 'show', id, mode: 'files' }); }
-  async stashFilePatch(id: string, file: string, source: string) {
-    let page: number | null = 0;
-    let text = '';
-    while (page !== null) {
-      const pageResult: PatchPageResponse = await this.get<PatchPageResponse>('stashes', { op: 'show', id, mode: 'file', file, source, patchPage: page });
-      text += pageResult.text;
-      page = pageResult.next ?? null;
-    }
-    return text;
+  stashFilePatch(id: string, file: string, source: string) {
+    return this.readPatchPages('stashes', { op: 'show', id, mode: 'file', file, source });
   }
   worktrees(params?: Record<string, unknown>): Promise<WorktreeEntry[]>;
   worktrees(params: Record<string, unknown>, body: unknown): Promise<Record<string, unknown>>;
@@ -160,6 +146,16 @@ export class BranchworkClient {
   patchPage(params: Record<string, unknown>) { return this.get<PatchPageResponse>('patch', { ...params, preview: '1' }); }
   downloadBinary(path: string, query: Record<string, unknown>, body?: unknown) {
     return transportFetch(this.base(path, query), { method: body === undefined ? 'GET' : 'POST', headers: clientHeaders, body: postBody(body) });
+  }
+  private async readPatchPages(path: string, query: Record<string, unknown>): Promise<string> {
+    let expectedPatch: string | undefined;
+    const chunks: string[] = [];
+    for (let patchPage = 0; ; patchPage++) {
+      const result = await this.get<PatchPageResponse>(path, { ...query, patchPage, expectedPatch });
+      chunks.push(result.text);
+      if (!result.next) return chunks.join('');
+      expectedPatch = result.token;
+    }
   }
   private async getText(path: string, query: Record<string, unknown>): Promise<string> {
     const response = await transportFetch(this.base(path, query));
