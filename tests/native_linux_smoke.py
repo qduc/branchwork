@@ -322,6 +322,9 @@ def verify_workflow(app, checkouts, binary):
     """)
     app.expect("!!document.querySelector('[role=dialog][aria-label=\"Compare revisions\"]')",
                "Branch comparison did not open")
+    app.expect("[...document.querySelectorAll('[role=dialog] button')].some("
+               "button => button.textContent.trim() === 'Load changed files' && !button.disabled)",
+               "The initial revision comparison did not finish")
     app.js("""
         const dialog = document.querySelector('[role=dialog][aria-label="Compare revisions"]');
         const labels = [...dialog.querySelectorAll('label')];
@@ -537,6 +540,8 @@ def verify_workflow(app, checkouts, binary):
     size = (1080, 720)
     app.xdo("windowsize", window, *map(str, size))
     wait(lambda: app.dimensions(window) == size, "Native resize did not apply")
+    app.expect("innerWidth === arguments[0]", "The WebKit viewport did not resize", size[0])
+    resized_pane_width = app.js("return " + pane_width, history_pane)
     close_window(app.env["DISPLAY"], window)
     wait(lambda: not app.xdo("search", "--onlyvisible", "--name", MAIN_WINDOW, check=False),
          "Native window did not close")
@@ -547,7 +552,7 @@ def verify_workflow(app, checkouts, binary):
     wait(lambda: app.dimensions(relaunched) == size, "Window size was not restored")
     app.js("document.querySelector('#historyNav').click()")
     app.expect(pane_width + " === arguments[1]", "History pane width was not restored",
-               history_pane, width)
+               history_pane, resized_pane_width)
     app.xdo("windowsize", relaunched, "760", "620")
     app.expect("innerWidth <= 880 && !!document.querySelector('.commit-table')",
                "Compact history did not remain visible")
@@ -574,7 +579,7 @@ def verify_workflow(app, checkouts, binary):
     app.xdo("windowsize", relaunched, *map(str, size))
     wait(lambda: app.dimensions(relaunched) == size, "Native resize did not restore wide layout")
     app.expect(pane_width + " === arguments[1]", "History pane width changed after resizing",
-               history_pane, width)
+               history_pane, resized_pane_width)
     print("Escape restored focus. Native relaunch restored checkout, window and pane size.", flush=True)
 
     verify_destination_pickers(app, checkouts)
