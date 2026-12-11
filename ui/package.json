@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@internationalized/date": "^3.8.1",
-    "@lucide/svelte": "^1.90.0",
+    "@lucide/svelte": "1.89.0",
     "bits-ui": "^2.24.0",
     "paneforge": "^1.0.2"
   },
