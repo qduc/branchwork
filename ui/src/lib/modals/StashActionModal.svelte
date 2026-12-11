@@ -1,0 +1,39 @@
+<script lang="ts">
+  import Modal from '../components/ui/Modal.svelte';
+  import Button from '../components/ui/Button.svelte';
+  import { BranchworkClient } from '../api/client';
+  import { checkoutStore } from '../stores/checkout.svelte';
+  import { toasts } from '../stores/toast.svelte';
+  import type { StashEntry, StashReview } from '../types/git';
+  let { open = $bindable(false), entry, action = 'apply', onapplied = () => {} }: { open?: boolean; entry?: StashEntry; action?: 'save' | 'apply' | 'pop' | 'drop'; onapplied?: () => void | Promise<void> } = $props();
+  let review = $state<StashReview | null>(null);
+  let message = $state('');
+  let includeUntracked = $state(false);
+  let loading = $state(false);
+  let busy = $state(false);
+  let error = $state('');
+  const client = $derived(new BranchworkClient(checkoutStore.id));
+  const label = $derived(action === 'apply' ? 'Apply and keep stash' : action === 'pop' ? 'Apply and remove on success' : action === 'drop' ? 'Drop stash' : 'Save stash');
+  $effect(() => { if (open) void load(); });
+  async function load() {
+    loading = true; error = '';
+    try { review = await client.reviewStash(action, entry?.id, entry?.slot, includeUntracked); }
+    catch (cause) { error = cause instanceof Error ? cause.message : String(cause); review = null; }
+    finally { loading = false; }
+  }
+  async function run() {
+    if (!review) return;
+    busy = true; error = '';
+    try {
+      await client.stashes({ op: action, id: entry?.id, slot: entry?.slot, token: review.token, ...(includeUntracked ? { includeUntracked: '1' } : {}) }, action === 'save' ? message : '');
+      open = false; await checkoutStore.refresh(); await onapplied(); toasts.notify(`${label} completed.`, 'success');
+    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
+    finally { busy = false; }
+  }
+</script>
+<Modal title={label} subtitle={`${checkoutStore.status?.repo ?? ''}${review ? ` · ${review.branch}` : ''}`} bind:open busy={busy || loading} {error}>
+  <p>{action === 'drop' ? `Remove ${entry?.slot} from the stash list.` : action === 'pop' ? 'Apply the stash with its index, then remove it only after success.' : action === 'apply' ? 'Apply the stash with its index and keep it in the stash list.' : 'Save current staged and unstaged changes.'}</p>
+  {#if action === 'save'}<label>Stash message<input bind:value={message} /></label><label><input type="checkbox" bind:checked={includeUntracked} onchange={() => void load()} /> Include untracked files</label>{/if}
+  {#if review}<details open><summary>{review.files.length} changed {review.files.length === 1 ? 'file' : 'files'}</summary><ul>{#each review.files as file}<li><code>{file}</code></li>{/each}</ul></details>{/if}
+  {#snippet footer()}<Button onclick={() => open = false} disabled={busy}>Cancel</Button><Button onclick={run} variant={action === 'drop' ? 'danger' : 'primary'} disabled={busy || loading || !review || (action === 'save' && !review.files.length)}>{busy ? 'Working…' : label}</Button>{/snippet}
+</Modal>

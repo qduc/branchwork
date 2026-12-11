@@ -40,8 +40,12 @@ Use **⌘O** on macOS or **Ctrl+O** on Windows and Linux to open repositories. U
 
 ## Build from source
 
-Install stable Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. From the checkout, build the desktop app:
+Install stable Rust, Node.js 24 or newer with npm, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. Install, verify, and build the frontend, then build the desktop app:
 
+    npm --prefix ui ci
+    npm --prefix ui run check
+    npm --prefix ui test
+    npm --prefix ui run build
     cargo build --manifest-path src-tauri/Cargo.toml --features custom-protocol
 
 Run `src-tauri/target/debug/branchwork` (`branchwork.exe` on Windows). For an installer or application bundle, install the Tauri CLI and run:
@@ -49,9 +53,11 @@ Run `src-tauri/target/debug/branchwork` (`branchwork.exe` on Windows). For an in
     cargo install tauri-cli --version "^2" --locked
     cargo tauri build
 
+For frontend development, `npm --prefix ui run dev` starts Vite with API proxying to the browser server. Production bundles are written to `ui/dist/`; the Rust browser server and Tauri desktop app consume that same self-contained bundle.
+
 ### Desktop validation
 
-The Desktop validation workflow builds Branchwork and runs the Git backend tests on Linux, macOS, and Windows. Its Linux job also drives the WebKitGTK app, including the OS folder picker and keyboard shortcuts. To run that check locally on Linux, install WebKitWebDriver, Xvfb, xdotool, and `dbus-run-session`.
+The Desktop validation workflow installs the locked frontend dependencies, checks and tests the frontend, builds `ui/dist/`, and runs the Git backend tests on Linux, macOS, and Windows. Its Linux job also drives the WebKitGTK app, including the OS folder picker and keyboard shortcuts. To run that check locally on Linux, install WebKitWebDriver, Xvfb, xdotool, and `dbus-run-session`.
 
     cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
     dbus-run-session -- python3 tests/native_linux_smoke.py

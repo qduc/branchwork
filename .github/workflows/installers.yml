@@ -61,6 +61,13 @@ jobs:
             libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
             librsvg2-dev libxdo-dev webkit2gtk-driver xvfb xdotool dbus-x11
 
+      - name: Install and verify frontend
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run check
+          npm --prefix ui test
+          npm --prefix ui run build
+
       - name: Set Branchwork version
         id: app
         shell: bash

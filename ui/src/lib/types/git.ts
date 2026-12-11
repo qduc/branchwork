@@ -1,0 +1,87 @@
+export interface TransferProgress {
+  operation?: string;
+  remote?: string;
+  branch?: string;
+  state: 'active' | 'done' | 'error';
+  message: string;
+}
+export interface RepoStatus {
+  root: string;
+  repo: string;
+  branch: string;
+  changedCount: number;
+  stagedCount: number;
+  trackedChanges: number;
+  tree?: string;
+  currentRef?: string;
+  head?: string;
+  staged?: string[];
+  unstaged?: string[];
+  untracked?: string[];
+  stagedCodes?: Record<string, string>;
+  unstagedCodes?: Record<string, string>;
+  operation?: string;
+  upstream?: string;
+  ahead?: number;
+  behind?: number;
+  action?: ActionSnapshot;
+}
+export interface WorkspaceEntry extends Partial<RepoStatus> {
+  id: string;
+  name: string;
+  path: string;
+  changed?: number;
+  error?: string;
+  summaryError?: string;
+  tracking?: 'available' | 'unavailable';
+  progress?: TransferProgress;
+  lastOpened?: number;
+}
+export interface WorkspaceResponse { repos: WorkspaceEntry[]; default?: string; candidates?: WorkspaceEntry[] }
+export interface DirectorySelection { path: string; separator: '/' | '\\' }
+export interface ActionSnapshot { operation?: string; head?: string; details?: string[]; [key: string]: unknown }
+export interface BranchInfo { name: string; ref: string; head?: string; current?: boolean; worktree?: string; remote?: boolean }
+export interface OperationRecovery { operation: string; message?: string; actions?: string[] }
+export interface CommitRow {
+  id: string;
+  parents: string[];
+  subject: string;
+  author: string;
+  date: string;
+  refs: string;
+  hiddenRefs?: number;
+}
+export interface HistoryPageResponse {
+  rows: CommitRow[];
+  nextCursor: string | null;
+  previousCursor?: string | null;
+  found?: boolean;
+  page?: number;
+  cursor?: string | null;
+}
+export interface ChangedFile { path: string; old_path?: string; oldPath?: string; status?: string; staged?: boolean; untracked?: boolean; conflicts?: boolean }
+export interface PagedFilesResponse { files: ChangedFile[]; total: number; page: number; pages: number; folders?: FolderCount[] }
+export interface FolderCount { path: string; count: number }
+export interface PatchPageResponse { text: string; offset: number; total: number; next?: number | null; previous?: number | null; token?: string }
+export interface TagItem { name: string; target: string; subject?: string; annotated?: boolean; date?: string }
+export interface TagsPageResponse { tags: TagItem[]; next?: string | null }
+export interface StashEntry { id: string; slot: string; title: string }
+export interface WorktreeEntry { path: string; branch: string | null; head: string | null; current: boolean; main: boolean; bare: boolean; locked: boolean; prunable: boolean; missing: boolean; openable: boolean; removable: boolean }
+export interface NetworkBranchState { branch: string; upstream?: string; ahead: number; behind: number; error?: string; [key: string]: unknown }
+export interface RemoteSettings { name: string; fetch: string; push: string; [key: string]: unknown }
+export interface StaleTrackingSnapshot { remote: string; ticket: string; refs: Array<{ ref: string; oid: string; trackedBy: string[] }> }
+export interface ConflictDetails { path: string; stage2?: string; stage3?: string; base?: string; ours?: string; theirs?: string }
+export interface ConflictBlock { start: number; end: number; ours: string; base?: string; theirs: string; marker: string }
+export interface RewriteInfo { eligible: boolean; reason?: string; head?: string; branch?: string; count?: number; canDrop?: boolean; message?: string; token?: string; rows?: Array<{ id: string; subject: string; action: string; target?: string }>; previous?: string; [key: string]: unknown }
+export type AutosquashPlan = RewriteInfo;
+export interface SequencePlan { entries: Array<{ id: string; command: string; subject?: string }>; [key: string]: unknown }
+export interface ResetPlan { head: string; branch: string; target: string; token: string; changed: string[]; count: number; local: string[]; localCount: number; staged: number; unstaged: number; stagedAfter: number }
+export interface BackupListResponse { backups: Array<{ id: string; subject: string }>; total?: number; page?: number; pages?: number; start?: number; end?: number }
+export interface CompareSummary { from: string; to: string; fromLabel: string; toLabel: string; leftCount: number; rightCount: number; pageSize: number }
+export interface CompareCommitPage { from: string; to: string; rows: Array<{ side: 'left' | 'right'; id: string; subject: string }>; nextOffset: number | null }
+export interface TreePage { revision: string; entries: Array<{ path: string; kind: string }>; nextCursor: string | null }
+export interface NetworkReview { kind: string; checkout: boolean; fetch: boolean; update: boolean; current: boolean; worktree: string; 'switch-update': boolean; 'switch-rebase': boolean; 'pull-rebase': boolean; 'pull-merge': boolean; push: boolean; 'push-lease': boolean; publish: boolean; 'delete-remote': boolean; head: string; oid: string; upstreamOid: string; remote: string; branch: string; ticket: string; counts: { ahead: number; behind: number } | null }
+export interface NetworkSettings { remotes: Array<{ name: string; fetch: string[]; push: string[] }>; localBranches: Array<{ name: string; ref: string; upstream: string; missingUpstream: boolean }>; remoteBranches: string[]; head: string; ticket: string }
+export interface StashReview { branch: string; token: string; files: string[] }
+export interface MergeRelationship { kind: 'unrelated' | 'fast-forward' | 'diverged' | 'ancestor'; ahead: number; behind: number; base?: string }
+export type ToastTone = 'info' | 'success' | 'warning' | 'error';

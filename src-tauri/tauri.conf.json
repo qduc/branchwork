@@ -4,18 +4,19 @@
   "version": "0.1.0",
   "identifier": "com.branchwork.desktop",
   "build": {
-    "frontendDist": "frontend"
+    "beforeBuildCommand": "npm --prefix ../ui run build",
+    "frontendDist": "../ui/dist"
   },
   "app": {
     "withGlobalTauri": true,
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'"
+      "csp": "default-src 'self'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'"
     },
     "windows": [
       {
         "label": "main",
         "title": "Branchwork",
-        "url": "workspace.html",
+        "url": "index.html",
         "create": false,
         "width": 1260,
         "height": 820,

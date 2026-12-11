@@ -17,6 +17,8 @@ mod reset;
 mod pick_branch;
 mod tags;
 
+include!(concat!(env!("OUT_DIR"), "/frontend_assets.rs"));
+
 use std::{
     collections::{HashMap, HashSet},
     env, fs,
@@ -824,48 +826,51 @@ fn not_found() -> Response {
     Response { kind: TEXT, data: b"Not found.".to_vec(), code: "404 Not Found" }
 }
 
+fn frontend_response(path: &str) -> Option<Response> {
+    let (kind, data) = get_asset(path)?;
+    Some(Response { kind, data: data.to_vec(), code: "200 OK" })
+}
+
+fn immutable_asset(path: &str) -> bool {
+    let Some(file) = path.strip_prefix("/assets/").and_then(|path| path.rsplit('/').next()) else {
+        return false;
+    };
+    let stem = file.split('.').next().unwrap_or(file);
+    let Some((_, hash)) = stem.rsplit_once('-') else { return false; };
+    hash.len() >= 8 && hash.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
 fn route(workspace: &workspace::Workspace, mut request: Request) -> Result<Response> {
-    const HTML: &str = "text/html; charset=utf-8";
-    const JS: &str = "text/javascript; charset=utf-8";
     if request.path == "/api/workspace" {
         return workspace.api(&request);
     }
     if request.method == "GET" {
-        let asset = match request.path.as_str() {
-            "/" | "/index.html" => return Ok(answer(HTML, include_str!("../workspace.html").to_owned())),
+        match request.path.as_str() {
+            "/" | "/index.html" | "/workspace.html" => {
+                if let Some(response) = frontend_response("/index.html") {
+                    return Ok(response);
+                }
+                return Ok(not_found());
+            }
             "/actions.txt" => return Ok(answer(TEXT, include_str!("../ACTIONS.md").to_owned())),
             "/download.zip" => {
                 let Some(path) = env::var_os("BRANCHWORK_DOWNLOAD") else { return Ok(not_found()); };
                 let data = fs::read(path).map_err(|e| e.to_string())?;
                 return Ok(Response { kind: "application/zip", data, code: "200 OK" });
             }
-            "/rewrite.js" => Some(include_str!("../rewrite.js")),
-            "/network.js" => Some(include_str!("../network.js")),
-            "/objects.js" => Some(include_str!("../objects.js")),
-            "/tags.js" => Some(include_str!("../tags.js")),
-            "/stashes.js" => Some(include_str!("../stashes.js")),
-            "/recovery.js" => Some(include_str!("../recovery.js")),
-            "/conflict-blocks.js" => Some(include_str!("../conflict-blocks.js")),
-            "/worktrees.js" => Some(include_str!("../worktrees.js")),
-            "/branch-cleanup.js" => Some(include_str!("../branch-cleanup.js")),
-            "/branch-picker.js" => Some(include_str!("../branch-picker.js")),
-            "/batch.js" => Some(include_str!("../batch.js")),
-            "/workspace.js" => Some(include_str!("../workspace.js")),
-            "/inspect.js" => Some(include_str!("../inspect.js")),
-            "/icons.js" => Some(include_str!("../icons.js")),
-            "/desktop.js" => Some(include_str!("../desktop.js")),
-            "/desktop.css" => return Ok(answer("text/css; charset=utf-8", include_str!("../desktop.css").to_owned())),
-            "/ui.css" => return Ok(answer("text/css; charset=utf-8", include_str!("../ui.css").to_owned())),
-            _ => None,
-        };
-        if let Some(asset) = asset { return Ok(answer(JS, asset.to_owned())); }
+            _ => {
+                if let Some(response) = frontend_response(&request.path) {
+                    return Ok(response);
+                }
+            }
+        }
     }
 
     if let Some(scoped) = request.path.strip_prefix("/r/") {
         let (id, suffix) = scoped.split_once('/').unwrap_or((scoped, ""));
         if request.method == "GET" && suffix.is_empty() {
             workspace.get(Some(id))?;
-            return Ok(answer(HTML, include_str!("../index.html").to_owned()));
+            return frontend_response("/index.html").ok_or_else(|| "Frontend bundle is not available.".into());
         }
         if !suffix.starts_with("api/") { return Ok(not_found()); }
         let checkout = workspace.get(Some(id))?;
@@ -887,14 +892,25 @@ fn route(workspace: &workspace::Workspace, mut request: Request) -> Result<Respo
 
 fn handle(mut stream: TcpStream, workspace: &workspace::Workspace, only_local: bool) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(15)))?;
-    let result = request(&stream, only_local).and_then(|r| route(workspace, r));
-    let res = result.unwrap_or_else(|e| Response {kind: TEXT, data:e.into_bytes(), code:"400 Bad Request"});
+    let (res, cache_control) = request(&stream, only_local).and_then(|r| {
+        let cache_control = if r.method == "GET"
+            && immutable_asset(&r.path)
+            && get_asset(&r.path).is_some()
+        {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-store"
+        };
+        route(workspace, r).map(|response| (response, cache_control))
+    }).unwrap_or_else(|e| {
+        (Response { kind: TEXT, data: e.into_bytes(), code: "400 Bad Request" }, "no-store")
+    });
     let disposition = match res.kind {
         "application/zip" => "Content-Disposition: attachment; filename=branchwork.zip\r\n",
         PATCH_SERIES => "Content-Disposition: attachment; filename=branchwork-series.mbox\r\n",
         _ => "",
     };
-    write!(stream,"HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{}Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",res.code,res.kind,res.data.len(),disposition)?;
+    write!(stream,"HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{}Cache-Control: {}\r\nContent-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",res.code,res.kind,res.data.len(),disposition,cache_control)?;
     stream.write_all(&res.data)
 }
 

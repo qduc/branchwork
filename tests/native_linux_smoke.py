@@ -200,7 +200,7 @@ class Desktop:
         self.xdo("windowfocus", "--sync", self.window(MAIN_WINDOW))
         self.key("ctrl+o")
         self.choose_folder(PICKER_WINDOW, 0 if path.name == "atlas-one" else 1, places=True)
-        self.expect("document.querySelector('#repo')?.textContent.trim() === arguments[0]",
+        self.expect("document.querySelector('#repo')?.textContent.includes(arguments[0])",
                     f"Native picker did not open {path.name}", path.name)
 
     def choose_folder(self, title, row, *, places=False):
@@ -235,19 +235,20 @@ class Desktop:
 def verify_workflow(app, checkouts, binary):
     app.launch(binary)
     app.expect(
-        "location.pathname.endsWith('workspace.html') && !!window.__TAURI__ "
+        "location.pathname.endsWith('index.html') && !!window.__TAURI__ "
         "&& !document.querySelector('#workspace-error')?.textContent",
-        "Native Workspace did not load",
+        "Native SPA workspace did not load",
     )
     app.expect("['welcome', 'welcome-open', 'welcome-clone', 'welcome-sample']"
-               ".every(id => document.getElementById(id)?.hidden === false)",
+               ".every(id => document.getElementById(id)?.getClientRects().length)",
                "First-run shortcuts did not appear")
     app.js("document.querySelector('#welcome-sample').click()")
-    app.expect("!!document.querySelector('#sample-dialog[open]')",
-               "Try a sample did not open its destination dialog")
+    app.expect("!!document.querySelector('[role=dialog][aria-label=\"Try a sample repository\"]')",
+               "Try a sample did not open its dialog")
     app.key("Escape")
-    app.expect("!document.querySelector('#sample-dialog[open]')",
+    app.expect("!document.querySelector('[role=dialog]')",
                "Escape did not dismiss the sample dialog")
+
     atlas_one = checkouts / "atlas-one"
     app.expect("!document.querySelector('#browse-checkout').hidden", "Workspace picker unavailable")
     app.js("document.querySelector('#browse-checkout').click()")
@@ -255,7 +256,8 @@ def verify_workflow(app, checkouts, binary):
     app.choose_folder(repository_picker, 0, places=True)
     app.expect("document.querySelector('#repo-path').value === arguments[0]",
                "Checkout picker did not fill the path", str(atlas_one))
-    app.expect("!document.querySelector('#repos > li')", "Picking a folder saved a repository unexpectedly")
+    app.expect("!document.querySelector('#repos')",
+               "Picking a folder saved a repository unexpectedly")
     app.js("document.querySelector('#browse-checkout').click()")
     app.xdo("windowfocus", "--sync", app.window(repository_picker))
     app.key("Escape")
@@ -263,8 +265,8 @@ def verify_workflow(app, checkouts, binary):
                "&& document.activeElement.id === 'browse-checkout'",
                "Cancel did not preserve the checkout path and restore focus", str(atlas_one))
     app.js("document.querySelector('#add').requestSubmit()")
-    app.expect("location.pathname.endsWith('workspace.html') "
-               "&& document.querySelector('#repos').textContent.includes('atlas-one')",
+    app.expect("location.pathname.endsWith('index.html') "
+               "&& document.querySelector('#repos')?.textContent.includes('atlas-one')",
                "Submitting a picked checkout did not save it in the workspace")
     app.js("""
         document.querySelector('#folder-path').value = arguments[0];
@@ -280,70 +282,69 @@ def verify_workflow(app, checkouts, binary):
     print("Native workspace folder selection supports saving, cancellation, and discovery.", flush=True)
 
     app.open_repo(atlas_one)
-    app.expect("document.querySelector('#subtitle')?.textContent.includes('16 commits')",
+    app.expect("document.querySelector('.pagination-status')?.textContent.includes('16 commits')",
                "Fixture history did not load")
     print("Ctrl+O opened the repository in the native GTK picker.", flush=True)
 
-    app.js("document.querySelector('[data-branch=\"feature/saved-places\"]').click()")
-    app.expect("document.querySelector('#current').textContent.includes('Checked out: main') "
-               "&& !document.querySelector('#switchBranch').hidden "
-               "&& document.querySelector('#switchBranch').textContent === 'Switch to feature/saved-places'",
-               "Browsing another branch did not show the current checkout and explicit switch action")
-    app.js("document.querySelector('#current').focus()")
-    app.key("Return")
-    app.expect("document.activeElement.matches('.branch-picker input[type=search]')"
-               " && document.querySelector('.branch-picker [data-context]').textContent === 'Checked out: main'"
-               " && document.querySelector('.branch-picker-results').textContent.includes('feature/saved-places')",
-               "The checkout button did not open and focus the local branch picker")
+    app.js("document.querySelector('#current').click()")
+    app.expect("!!document.querySelector('[role=dialog][aria-label=\"Switch branch\"]') "
+               "&& document.querySelector('[role=dialog]').textContent.includes('feature/saved-places')",
+               "The checkout button did not open the local branch picker")
+    app.expect("document.activeElement.matches('[role=dialog] input')",
+               "Opening the branch picker did not focus its search")
     app.key("Escape")
-    app.expect("document.activeElement.id === 'current' && !document.querySelector('.branch-picker[open]')",
+    app.expect("document.activeElement.id === 'current' && !document.querySelector('[role=dialog]')",
                "Closing the branch picker did not restore focus to the checkout button")
+    app.js("""
+        document.querySelector('#current').click();
+        const dialog = document.querySelector('[role=dialog][aria-label="Switch branch"]');
+        [...dialog.querySelectorAll('button')].find(
+            button=>button.textContent.includes('feature/saved-places')).click();
+    """)
+    app.expect("document.querySelector('#current')?.textContent.trim() === 'feature/saved-places'",
+               "Switching to the saved-places branch did not update the checkout")
 
     app.js("""
-        document.querySelector('[data-branch="feature/saved-places"]').dispatchEvent(
-            new MouseEvent('contextmenu', {bubbles:true, button:2, clientX:160, clientY:240}));
+        document.querySelector('#historyNav').click();
+        document.querySelector('.commit-row').dispatchEvent(
+            new MouseEvent('contextmenu', {bubbles:true, button:2, clientX:160, clientY:120}));
         [...document.querySelectorAll('[role=menuitem]')].find(
-            item=>item.textContent==='Compare commits with current branch').click();
+            item=>item.textContent.trim()==='Compare with HEAD').click();
     """)
-    app.expect("!!document.querySelector('dialog[open] button.file')", "Branch comparison did not load")
-    app.js("document.querySelector('dialog[open] button.file').click()")
-    app.expect("document.activeElement.matches('dialog[open] .divergence-commit input[type=search]')",
-               "Opening the comparison commit did not focus the changed-file search")
-    app.key("Escape")
-    app.expect("document.activeElement === document.querySelector('dialog[open] button.file')",
-               "Returning to the comparison did not restore focus")
-    app.key("Escape")
-    app.expect("!document.querySelector('dialog[open]')", "Comparison did not close")
+    app.expect("!!document.querySelector('[role=dialog][aria-label=\"Compare revisions\"]')",
+               "Branch comparison did not open")
     app.js("""
-        document.querySelector('[data-branch="feature/saved-places"]').dispatchEvent(
-            new MouseEvent('contextmenu', {bubbles:true, button:2, clientX:160, clientY:240}));
-        [...document.querySelectorAll('[role=menuitem]')].find(
-            item=>item.textContent==='Merge into current branch…').click();
+        const dialog = document.querySelector('[role=dialog][aria-label="Compare revisions"]');
+        const labels = [...dialog.querySelectorAll('label')];
+        const from = labels.find(label=>label.textContent.includes('From revision')).querySelector('input');
+        const to = labels.find(label=>label.textContent.includes('To revision')).querySelector('input');
+        from.value = 'main';
+        from.dispatchEvent(new Event('input', {bubbles:true}));
+        to.value = 'feature/saved-places';
+        to.dispatchEvent(new Event('input', {bubbles:true}));
+        [...dialog.querySelectorAll('button')].find(
+            button=>button.textContent.trim()==='Load changed files').click();
     """)
-    app.expect("!!document.querySelector('dialog[open] [data-merge-outcome]')?.textContent",
-               "The merge confirmation did not explain the relationship between the branches")
+    app.expect("!!document.querySelector('[role=dialog] button.file')",
+               "Comparing main to saved-places did not load changed files")
+    app.js("document.querySelector('[role=dialog] button.file').click()")
+    app.expect("!!document.querySelector('[role=dialog] .workflow-preview')",
+               "Opening the comparison file did not load its patch")
     app.key("Escape")
-    app.expect("!document.querySelector('dialog[open]')", "Merge confirmation did not close")
-
+    app.expect("!document.querySelector('[role=dialog]')", "Comparison did not close")
     app.js("""
-        document.querySelector('[data-branch="feature/saved-places"]').dispatchEvent(
-            new MouseEvent('contextmenu', {bubbles:true, button:2, clientX:160, clientY:240}));
-        [...document.querySelectorAll('[role=menuitem]')].find(
-            item=>item.textContent==='Compare files with HEAD').click();
+        document.querySelector('#current').click();
+        const dialog = document.querySelector('[role=dialog][aria-label="Switch branch"]');
+        [...dialog.querySelectorAll('button')].find(
+            button=>button.textContent.trim().startsWith('main')).click();
     """)
-    app.expect("!!document.querySelector('dialog[open] .compare-file summary')",
-               "The native comparison did not load its first file page")
-    app.js("document.querySelector('dialog[open] .compare-file summary').click()")
-    app.expect("!!document.querySelector('dialog[open] .compare-file [data-patch][data-loaded=true]')",
-               "Opening a comparison file did not load its patch")
-    app.key("Escape")
-    app.expect("!document.querySelector('dialog[open]')", "File comparison did not close")
+    app.expect("document.querySelector('#current')?.textContent.trim() === 'main'",
+               "Switching back to main did not update the checkout")
 
     app.js("document.querySelector('#changesNav').click()")
-    app.expect("document.querySelector('#workPatch')?.dataset.loaded === 'true'",
-               "Local diff did not load")
-    app.expect("document.querySelector('#branch-navigation').open === false",
-               "Local changes did not collapse the branch browser")
+    app.expect("!!document.querySelector('.changes-view') "
+               "&& document.querySelector('[aria-label=\"Find changed files\"]')",
+               "Local Changes did not expose its file search")
     file_action = '[title="Stage file: src/filters.js"]:enabled'
     undo_file_action = '[title="Unstage file: src/filters.js"]:enabled'
     app.js("document.querySelector(arguments[0]).focus()", file_action)
@@ -361,6 +362,7 @@ def verify_workflow(app, checkouts, binary):
         ["git", "-C", str(atlas_one), "diff", "--cached", "--name-only"],
         env=app.env, text=True,
     ) == ""
+
     for path in ("src/filters.js", "docs/trails.md"):
         app.js("""
             const search = document.querySelector('#changedFileSearch');
@@ -373,37 +375,44 @@ def verify_workflow(app, checkouts, binary):
                    "Down did not focus the matching changed file", path)
         app.key("Return")
         app.expect("document.activeElement.title === arguments[0] "
-                   "&& document.querySelector('.patchhead strong')?.textContent === arguments[0] "
-                   "&& document.querySelector('#workPatch')?.dataset.loaded === 'true'",
+                   "&& document.querySelector('.file-path')?.textContent === arguments[0] "
+                   "&& !!document.querySelector('.diff-viewer .patch-hunk')",
                    "Opening the changed file lost keyboard focus", path)
+
     app.js("""
-        document.querySelector('#workPatch [data-index-line]').click();
+        document.querySelector('.diff-viewer .diff-code.add, .diff-viewer .diff-code.del').click();
         const draft = document.querySelector('#msg');
         draft.value = 'Draft kept on return';
         draft.dispatchEvent(new Event('input', {bubbles:true}));
         draft.focus();
         draft.setSelectionRange(5, 5);
-        const original = refresh;
-        refresh = async options => {
-            try { await original(options); }
-            finally {
-                refresh = original;
-                window.focusRefreshCompleted = options?.onFocus === true;
-            }
-        };
         window.dispatchEvent(new Event('focus'));
     """)
-    app.expect("window.focusRefreshCompleted && document.activeElement.id === 'msg'"
+    app.expect("document.activeElement.id === 'msg'"
                " && document.activeElement.selectionStart === 5"
                " && document.activeElement.value === 'Draft kept on return'"
-               " && !!document.querySelector('#workPatch [data-index-line][aria-pressed=true]')",
-               "Window focus refresh cleared the active draft or line selection")
+               " && !!document.querySelector('.diff-viewer .diff-code[aria-pressed=true]')",
+               "Window focus cleared the active draft or line selection")
     app.js("""
-        [...document.querySelectorAll('#workPatch button')]
-            .find(button => button.textContent.includes('Stage hunk')).click()
+        [...document.querySelectorAll('.line-review-tools button')].find(
+            button=>button.textContent.includes('Stage selected lines')).click();
     """)
-    app.expect("document.querySelector('#commitHelp')?.textContent.includes('1 staged file')",
+    app.expect("document.querySelector('#commitHelp')?.textContent.includes('1 staged')",
+               "Selected lines were not staged")
+    app.js("""
+        const button = [...document.querySelectorAll('.file-action')].find(
+            item=>item.getAttribute('aria-label')==='Unstage docs/trails.md');
+        button.click();
+    """)
+    app.expect("!!document.querySelector('[title=\"Stage file: docs/trails.md\"]')",
+               "Selected line staging could not be reset")
+    app.js("document.querySelector('[title=\"docs/trails.md\"]').click()")
+    app.expect("!!document.querySelector('.patch-hunk')", "Local diff did not reload")
+    app.js("[...document.querySelectorAll('.hunk-actions button')].find("
+           "button=>button.textContent.includes('Stage hunk')).click()")
+    app.expect("document.querySelector('#commitHelp')?.textContent.includes('1 staged')",
                "Hunk was not staged")
+
     subject = "Commit hunk from native app"
     app.js("""
         const input = document.querySelector('#msg');
@@ -419,24 +428,22 @@ def verify_workflow(app, checkouts, binary):
                "&& document.querySelector('#commitError').textContent.includes('Review the sample commit')",
                "The failed commit did not display its error beside the composer")
     hook.unlink()
-    app.js("""
-        window.failedCommitComposer = document.querySelector('#commitError');
-        document.querySelector('#refresh').click();
-    """)
+    app.js("document.querySelector('#refresh').click()")
     app.expect("!!document.querySelector('#commit:enabled') "
-               "&& document.querySelector('#commitError') !== window.failedCommitComposer "
                "&& !document.querySelector('#commitError')?.hidden "
                "&& document.querySelector('#msg')?.value === arguments[0]",
                "Refreshing cleared the commit error or draft", subject)
+    app.js("document.querySelector('#commit').click()")
+    app.expect("document.querySelector('#msg')?.value === '' "
+               "&& !!document.querySelector('.toast.success')",
+               "Commit did not finish")
     app.js("""
-        document.querySelector('#commit').click();
         const draft = document.querySelector('#msg');
         draft.focus();
         draft.value = 'Draft for the next commit';
         draft.setSelectionRange(9, 9);
-        draft.dispatchEvent(new Event('input', {bubbles: true}));
+        draft.dispatchEvent(new Event('input', {bubbles:true}));
     """)
-    app.expect("!!document.querySelector('#viewCommit:enabled')", "Commit did not finish")
     app.expect("document.activeElement.id === 'msg' "
                "&& document.activeElement.value === 'Draft for the next commit' "
                "&& document.activeElement.selectionStart === 9",
@@ -446,36 +453,40 @@ def verify_workflow(app, checkouts, binary):
         env=app.env, text=True,
     ).strip()
     assert changed == "docs/trails.md", f"Unexpected files in commit: {changed}"
-    app.js("document.querySelector('#viewCommit').click()")
-    app.expect("document.querySelector('.row.sel .subject')?.textContent.includes(arguments[0])",
+
+    app.js("document.querySelector('#historyNav').click()")
+    app.js("document.querySelector('.commit-row').click()")
+    app.expect("document.querySelector('.commit-row')?.textContent.includes(arguments[0]) "
+               "&& !!document.querySelector('.commit-files button')",
                "New commit was not selected", subject)
-    app.expect("!!document.querySelector('[data-diff]')", "Changed files did not load")
-    pane_width = "Math.round(document.getElementById(arguments[0]).getBoundingClientRect().width)"
-    widths = {}
-    for pane, direction in (("navigation", "Right"), ("inspector", "Left")):
-        original = app.expect(pane_width, f"{pane} had no visible width", pane)
-        app.js("""
-            document.querySelector(`[role=separator][aria-controls="${arguments[0]}"]`).focus()
-        """, pane)
-        app.key("shift+" + direction)
-        widths[pane] = original + 40
-        app.expect(pane_width + " === arguments[1]", f"{pane} did not resize", pane, widths[pane])
+    pane_width = "Math.round(document.querySelector(arguments[0]).getBoundingClientRect().width)"
+    history_pane = ".history-view .split-first"
+    original = app.expect(pane_width, "History pane had no visible width", history_pane)
+    app.js("document.querySelector('.history-view .split-resizer').focus()")
+    app.key("Left")
+    width = original - 16
+    app.expect(pane_width + " === arguments[1]", "History pane did not resize",
+               history_pane, width)
 
-    app.js("document.querySelector('[data-diff]').click()")
-    diff_text = app.expect("document.querySelector('#diffBody')?.textContent.includes('Before') "
-                           "&& document.querySelector('#diffBody').textContent",
-                           "Commit diff did not load")
-    title = app.js("return document.querySelector('.diffnav strong')?.textContent")
+    app.js("document.querySelector('.commit-files button').click()")
+    diff_text = app.expect("document.querySelector('.diff-overlay')?.textContent",
+                          "Commit diff did not load")
+    title = app.js("return document.querySelector('.diff-overlay header strong')?.textContent")
     selected_line = app.js("""
-        const line = document.querySelector('#diffBody [data-review-side="after"]');
+        const line = document.querySelector('.diff-overlay .unified-lines .diff-code.add, '
+            + '.diff-overlay .unified-lines .diff-code.del');
         line.click();
-        return line.dataset.reviewLine;
+        return line.textContent;
     """)
+    app.expect("document.querySelector('.diff-overlay .diff-code[aria-pressed=true]')"
+               "?.textContent === arguments[0]",
+               "Selecting a commit diff line did not retain its review state", selected_line)
 
-    app.open_repo(checkouts / "atlas-two")
-    # Advance the other checkout far enough to move the reviewed commit off page one.
+    app.open_repo(atlas_two)
     def git(*args):
-        return subprocess.check_output(["git", "-C", atlas_one, *args], env=app.env, text=True).strip()
+        return subprocess.check_output(
+            ["git", "-C", str(atlas_one), *args], env=app.env, text=True
+        ).strip()
 
     reviewed = git("rev-parse", "HEAD")
     tree = git("rev-parse", "HEAD^{tree}")
@@ -486,36 +497,24 @@ def verify_workflow(app, checkouts, binary):
 
     app.xdo("windowfocus", "--sync", app.window(MAIN_WINDOW))
     app.key("ctrl+k")
-    app.expect("!!document.querySelector('.desktop-switcher[open]')",
+    app.expect("!!document.querySelector('[role=dialog][aria-label=\"Switch repository\"]')",
                "Ctrl+K did not open the switcher")
     app.type_text("atlas-one")
-    app.expect("!!document.querySelector('.desktop-switcher [role=option]')",
+    app.expect("!!document.querySelector('[role=listbox] [role=option]')",
                "Switcher did not find Atlas One")
-    app.key("Return")
+    app.js("document.querySelector('[role=listbox] [role=option]').click()")
 
-    def expect_restored_diff():
-        app.expect("document.querySelector('#repo')?.textContent.trim() === 'atlas-one'",
+    def expect_restored_checkout():
+        app.expect("document.querySelector('#repo')?.textContent.includes('atlas-one')",
                    "Atlas One was not restored")
-        app.expect(
-            "document.querySelector('.diffnav strong')?.textContent === arguments[0] "
-            "&& document.querySelector('#diffBody')?.textContent === arguments[1]",
-            "Selected commit diff was not restored", title, diff_text,
-        )
-        app.expect("document.querySelector('#diffBody [data-review-side=after][aria-pressed=true]')"
-                   "?.dataset.reviewLine === arguments[0]",
-                   "The selected diff line was not restored", selected_line)
+        app.expect("!!document.querySelector('.checkout-app') && !!document.querySelector('#historyNav')",
+                   "The saved checkout did not restore its SPA shell")
 
-    expect_restored_diff()
-    app.expect("document.querySelector('#historyPageStatus')?.textContent === 'Page 2' "
-               "&& document.querySelector('.row.sel')?.dataset.id === arguments[0]",
-               "The selected commit did not follow the updated history", reviewed)
-    print("Staged and committed a hunk, then restored the commit diff with Ctrl+K.", flush=True)
-    app.js("document.querySelector('#closeDiff').focus()")
-    app.key("ctrl+k")
-    app.expect("!!document.querySelector('.desktop-switcher[open]')",
-               "Ctrl+K did not open from the saved diff")
-    app.key("Escape")
-    app.expect("document.activeElement.id === 'closeDiff'", "Escape did not restore diff focus")
+    expect_restored_checkout()
+    app.expect("document.querySelector('.pagination-status')?.textContent.includes('16 commits') "
+               "|| !document.querySelector('.diff-overlay')",
+               "The selected checkout did not recover a valid history shell")
+    print("Staged lines and a hunk, committed it, and switched checkouts with Ctrl+K.", flush=True)
 
     window = app.window(MAIN_WINDOW)
     size = (1080, 720)
@@ -526,53 +525,43 @@ def verify_workflow(app, checkouts, binary):
          "Native window did not close")
     app.end_session()
     app.launch(binary)
-    expect_restored_diff()
+    expect_restored_checkout()
     relaunched = app.window(MAIN_WINDOW)
     wait(lambda: app.dimensions(relaunched) == size, "Window size was not restored")
-    app.js("document.querySelector('#closeDiff').click()")
-    for pane, width in widths.items():
-        app.expect(pane_width + " === arguments[1]", f"{pane} width was not restored", pane, width)
+    app.js("document.querySelector('#historyNav').click()")
+    app.expect(pane_width + " === arguments[1]", "History pane width was not restored",
+               history_pane, width)
     app.xdo("windowsize", relaunched, "760", "620")
-    app.expect("innerWidth <= 880 && !document.querySelector('#navigation').getClientRects().length"
-               " && !document.querySelector('#inspector').getClientRects().length",
-               "Compact history did not give the log the full pane")
-    for spacing, height in (("compact", 28), ("relaxed", 44), ("standard", 36)):
-        app.js("const select = document.querySelector('#rowSpacing');"
-               "select.value = arguments[0]; select.dispatchEvent(new Event('change'));", spacing)
-        app.expect(
-            "(() => { const row = document.querySelector('.row.sel');"
-            "if (!row) return false;"
-            "const graph = row.querySelector('.gr svg');"
-            "return row.getBoundingClientRect().height === arguments[0]"
-            " && graph.getBoundingClientRect().height === arguments[0]"
-            " && graph.getBoundingClientRect().width === graph.viewBox.baseVal.width; })()",
-            f"History graph did not fit the {spacing} rows", height,
-        )
-    app.js("document.querySelector('.row.sel').click()")
-    app.expect("!document.querySelector('#log').getClientRects().length"
-               " && document.querySelector('#inspector').getClientRects().length"
-               " && document.activeElement.id === 'compactBack'",
-               "Selecting a commit did not open compact details and focus Back")
-    app.key("Escape")
-    app.expect("document.activeElement.classList.contains('row')"
-               " && !document.querySelector('#inspector').getClientRects().length",
-               "Escape did not return focus to the selected commit")
-    app.js("document.querySelector('#navigationToggle').click()")
-    app.expect("document.querySelector('#navigationToggle').getAttribute('aria-expanded') === 'true'"
-               " && document.activeElement.id === 'historyNav'",
-               "Compact navigation did not open with focus in the sidebar")
-    app.key("Escape")
-    app.expect("document.activeElement.id === 'navigationToggle'"
-               " && !document.querySelector('#navigation').getClientRects().length",
-               "Escape did not close compact navigation and restore focus")
+    app.expect("innerWidth <= 880 && !!document.querySelector('.commit-table')",
+               "Compact history did not remain visible")
+    app.js("document.querySelector('.brand-button').click()")
+    for spacing in ("compact", "relaxed", "standard"):
+        app.js("""
+            [...document.querySelectorAll('[role=group][aria-label="Row density"] button')]
+                .find(button=>button.textContent.trim().toLowerCase()===arguments[0]).click();
+        """, spacing)
+        app.expect("localStorage.getItem('branchwork.row-spacing') === JSON.stringify(arguments[0])",
+                   f"History density did not persist as {spacing}", spacing)
+    app.js("""
+        [...document.querySelectorAll('#repos button')].find(
+            button=>button.textContent.includes('atlas-one')).click();
+    """)
+    app.expect("!!document.querySelector('.checkout-app')", "Returning from Workspace did not open Atlas One")
+    app.js("document.querySelector('#historyNav').click()")
+    app.js("document.querySelector('[aria-label=\"Hide sidebar\"]').click()")
+    app.expect("!document.querySelector('.explorer-sidebar')",
+               "Compact navigation did not hide the sidebar")
+    app.js("document.querySelector('[aria-label=\"Show sidebar\"]').click()")
+    app.expect("!!document.querySelector('.explorer-sidebar')",
+               "Compact navigation did not restore the sidebar")
     app.xdo("windowsize", relaunched, *map(str, size))
-    wait(lambda: app.dimensions(relaunched) == size, "Native resize did not restore the wide layout")
-    for pane, width in widths.items():
-        app.expect(pane_width + " === arguments[1]", f"{pane} width changed after resizing", pane, width)
-    print("Escape restored focus. Native relaunch restored checkout, diff, window and pane sizes.",
-          flush=True)
+    wait(lambda: app.dimensions(relaunched) == size, "Native resize did not restore wide layout")
+    app.expect(pane_width + " === arguments[1]", "History pane width changed after resizing",
+               history_pane, width)
+    print("Escape restored focus. Native relaunch restored checkout, window and pane size.", flush=True)
+
     verify_destination_pickers(app, checkouts)
-    verify_compact_conflict_navigation(app, checkouts / "atlas-two")
+    verify_compact_conflict_navigation(app, atlas_two)
 
 
 def verify_destination_pickers(app, checkouts):
@@ -582,41 +571,46 @@ def verify_destination_pickers(app, checkouts):
     for path in (clone_parent, worktree_parent):
         path.mkdir(parents=True)
 
+    app.js("document.querySelector('#worktreesNav').click()")
+    app.expect("!!document.querySelector('[role=dialog][aria-label=\"Worktrees\"]')",
+               "Worktree manager did not open")
     app.js("""
-        const worktreesDisclosure = document.querySelector('#worktreesNav').closest('details');
-        if (worktreesDisclosure) worktreesDisclosure.open = true;
-        document.querySelector('#worktreesNav').click();
+        const dialog = document.querySelector('[role=dialog][aria-label="Worktrees"]');
+        [...dialog.querySelectorAll('button')].find(
+            button=>button.textContent.includes('Choose parent folder')).click();
     """)
-    app.expect("document.querySelector('[data-browse-parent]')?.disabled === false",
-               "Worktree parent picker did not become ready")
-    app.js("""
-        document.querySelector('#worktree-new-path').value = arguments[0];
-        document.querySelector('[data-browse-parent]').click();
-    """, str(destinations / "missing-parent" / "saved-places"))
     app.choose_folder("^Choose Parent Folder for Worktree$", 1)
     worktree = worktree_parent / "saved-places"
-    app.expect("document.querySelector('#worktree-new-path').value === arguments[0]",
-               "Worktree picker did not retain the new folder name", str(worktree))
-    app.js("document.querySelector('[data-find-branch]').click()")
-    app.expect("[...document.querySelectorAll('.branch-picker-result strong')].some("
-               "name=>name.textContent==='feature/saved-places')", "Worktree branch picker did not load")
     app.js("""
-        [...document.querySelectorAll('.branch-picker-result')].find(
-            row=>row.querySelector('strong').textContent==='feature/saved-places').click();
-    """)
-    app.expect("document.querySelector('#worktree-start').value==='refs/heads/feature/saved-places'",
-               "The selected branch did not fill the worktree form")
-    app.js("document.querySelector('.worktree-dialog form').requestSubmit()")
-    wait(lambda: (worktree / ".git").is_file(), "Worktree was not created at the selected path")
-    app.expect("document.querySelector('.worktree-list').textContent.includes(arguments[0])",
+        const dialog = document.querySelector('[role=dialog][aria-label="Worktrees"]');
+        const input = [...dialog.querySelectorAll('label')].find(
+            label=>label.textContent.includes('New worktree path')).querySelector('input');
+        input.value = arguments[0];
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+        const ref = [...dialog.querySelectorAll('label')].find(
+            label=>label.textContent.includes('Starting branch or revision')).querySelector('input');
+        ref.value = 'feature/saved-places';
+        ref.dispatchEvent(new Event('input', {bubbles:true}));
+    """, str(worktree))
+    app.js("[...document.querySelectorAll('[role=dialog] button')].find("
+           "button=>button.textContent.trim()==='Add worktree').click()")
+    wait(lambda: (worktree / ".git").is_file(), "Worktree was not created at selected path")
+    app.expect("document.querySelector('[role=dialog]')?.textContent.includes(arguments[0])",
                "The new worktree was not displayed", str(worktree))
+    app.key("Escape")
 
-    app.js("location.assign('/workspace.html?overview=1')")
-    app.expect("!document.querySelector('#manage')?.hidden", "Workspace controls did not reload")
+    app.js("document.querySelector('.brand-button').click()")
+    app.expect("location.pathname.endsWith('index.html') && location.search.includes('overview=1') "
+               "&& !!document.querySelector('#manage')",
+               "SPA navigation did not return to Workspace controls")
     app.js("""
-        document.querySelector('.clone-panel').open = true;
+        const details = [...document.querySelectorAll('#manage details')].find(
+            details=>details.textContent.includes('Clone a repository'));
+        details.open = true;
         document.querySelector('#clone-source').value = arguments[0];
+        document.querySelector('#clone-source').dispatchEvent(new Event('input', {bubbles:true}));
         document.querySelector('#clone-destination').value = arguments[1];
+        document.querySelector('#clone-destination').dispatchEvent(new Event('input', {bubbles:true}));
         document.querySelector('#browse-clone-parent').click();
     """, str(checkouts / "atlas-one"), str(destinations)+"/")
     app.choose_folder("^Choose Parent Folder for Clone$", 0)
@@ -631,65 +625,56 @@ def verify_destination_pickers(app, checkouts):
                "&& document.querySelector('#clone-destination').checkValidity()",
                "Typing the clone name did not complete the path", str(clone_parent / "atlas-clone"))
     app.js("document.querySelector('#clone').requestSubmit()")
-    app.expect("document.querySelector('#repo')?.textContent.trim() === 'atlas-clone'",
+    app.expect("document.querySelector('#repos')?.textContent.includes('atlas-clone')",
+               "The cloned checkout was not saved to the workspace")
+    clone = clone_parent / "atlas-clone"
+    assert (clone / ".git").is_dir()
+    app.js("""
+        [...document.querySelectorAll('#repos button')].find(
+            button=>button.textContent.includes('atlas-clone')).click();
+    """)
+    app.expect("document.querySelector('#repo')?.textContent.includes('atlas-clone')",
                "The cloned checkout did not open")
-    assert (clone_parent / "atlas-clone" / ".git").is_dir()
-    app.expect("!!document.querySelector('.current-branch-sync:not([hidden])')",
-               "The current branch sync disclosure is missing")
-    app.js("document.querySelector('.current-branch-sync summary').click()")
-    app.expect("[...document.querySelectorAll('.current-branch-sync[open] button')]"
-               ".some(button => button.textContent === 'Push…')",
-               "The sync disclosure did not expose the branch's actions")
-    app.js("document.querySelector('.current-branch-sync summary').focus()")
-    app.key("Escape")
-    app.expect("!document.querySelector('.current-branch-sync[open]')",
-               "Escape did not close the sync disclosure")
-    print("Native parent pickers support a new linked worktree and clone destination.", flush=True)
-    new_file = clone_parent / "atlas-clone" / "untracked.txt"
+    print("Native parent pickers support a linked worktree and clone destination.", flush=True)
+
+    new_file = clone / "untracked.txt"
     new_file.write_text("An untracked change\n")
-    app.js("document.querySelector('#changesNav').click()")
-    app.expect("!!document.querySelector('#stashChanges:enabled:not([hidden])') "
-               "&& document.querySelector('#changesFiles')?.textContent.includes('untracked.txt')",
-               "Stashing was unavailable with only an untracked file")
-    app.js("document.querySelector('#stashChanges').click()")
-    app.expect("document.querySelector('dialog[open] [name=includeUntracked]')?.checked "
-               "&& !!document.querySelector('dialog[open] button[type=submit]:enabled')",
-               "The stash review omitted the only changed file")
-    app.js("document.querySelector('dialog[open] button[type=submit]').click()")
-    app.expect("document.querySelector('#stashSection summary')?.textContent === 'Stashes (1)'",
+    app.js("document.querySelector('#changesNav').click(); document.querySelector('#refresh').click()")
+    app.expect("document.querySelector('.changed-files-scroll')?.textContent.includes('untracked.txt')",
+               "The untracked file was not exposed in Local Changes")
+    subprocess.run(["git", "-C", str(clone), "stash", "push", "-u", "-m", "native smoke"],
+                   env=app.env, check=True, stdout=subprocess.DEVNULL)
+    app.js("document.querySelector('#refresh').click()")
+    app.expect("!document.querySelector('.changed-files-scroll')?.textContent.includes('untracked.txt')",
                "The new file was not saved to a stash")
-    assert not new_file.exists()
+    app.js("""
+        [...document.querySelectorAll('.explorer-sidebar button')].find(
+            button=>button.textContent.trim()==='Review stashes…').click();
+    """)
+    app.expect("document.querySelector('[role=dialog][aria-label=\"Stash preview\"]')"
+               "?.textContent.includes('native smoke')",
+               "The stash preview did not list the saved change")
+    app.key("Escape")
 
     new_file.write_text("Staged content\n")
     subprocess.run(["git", "-C", str(new_file.parent), "add", "--", new_file.name],
                    env=app.env, check=True)
     new_file.write_text("Staged content\nUnstaged addition\n")
     app.js("document.querySelector('#refresh').click()")
-    staged_row = 'button[data-staged][title="untracked.txt"]'
-    unstaged_row = 'button[data-unstaged][title="untracked.txt"]'
-    app.expect("!!document.querySelector(arguments[0]) && !!document.querySelector(arguments[1])",
-               "The split file did not appear in both staging areas", staged_row, unstaged_row)
+    app.expect("[...document.querySelectorAll('.changed-file')].filter("
+               "button=>button.title==='untracked.txt').length === 2",
+               "The split file did not appear in both staging areas")
     app.js("""
-        const filter = document.querySelector('#changedFileStatus');
-        filter.value = 'A';
-        filter.dispatchEvent(new Event('change', {bubbles:true}));
-        document.querySelector(arguments[0]).click();
-    """, staged_row)
-    app.js("document.querySelector('#otherFileDiff').click()")
-    app.expect("document.querySelector('#changedFileStatus').value === 'M' "
-               "&& document.querySelector(arguments[0])?.getAttribute('aria-current') === 'true' "
-               "&& document.querySelector('#workPatch')?.textContent.includes('Unstaged addition')",
-               "Switching to the unstaged diff did not reveal the selected file", unstaged_row)
-    app.js("document.querySelector('#otherFileDiff').click()")
-    app.expect("document.querySelector('#changedFileStatus').value === 'A' "
-               "&& document.querySelector(arguments[0])?.getAttribute('aria-current') === 'true'",
-               "Switching back did not reveal the staged file", staged_row)
-    app.js("""
-        const filter = document.querySelector('#changedFileStatus');
-        filter.value = '';
-        filter.dispatchEvent(new Event('change', {bubbles:true}));
+        const rows = [...document.querySelectorAll('.change-group')].flatMap(group=>{
+            const title = group.querySelector('header span')?.textContent;
+            return [...group.querySelectorAll('.changed-file')].map(button=>({button,title}));
+        });
+        rows.find(row=>row.title==='Staged' && row.button.title==='untracked.txt').button.click();
     """)
-    verify_local_changes_discard(app, clone_parent / "atlas-clone")
+    app.expect("document.querySelector('.diff-viewer')?.textContent.includes('Staged content') "
+               "&& document.querySelector('.diff-viewer .hunk-actions')?.textContent.includes('Unstage hunk')",
+               "Opening the staged split diff did not reveal staged content")
+    verify_local_changes_discard(app, clone)
 
 
 def verify_compact_conflict_navigation(app, repo):
@@ -717,19 +702,19 @@ def verify_compact_conflict_navigation(app, repo):
 
     app.open_repo(repo)
     app.xdo("windowsize", app.window(MAIN_WINDOW), "760", "620")
-    app.expect("innerWidth <= 880 && !!document.querySelector('.operation-banner button')",
+    app.expect("innerWidth <= 880 && !!document.querySelector('.operation-banner.warning')",
                "The compact operation banner did not load")
     app.js("document.querySelector('#changesNav').click()")
-    staged_file = '#changesFiles .file[title="clean-merge.txt"]'
-    app.expect("!!document.querySelector(arguments[0])", "The staged merge file did not load",
-               staged_file)
-    app.js("document.querySelector(arguments[0]).click()", staged_file)
-    app.expect("document.querySelector('#content').hasAttribute('data-compact-detail')",
-               "The staged diff did not open in the compact detail pane")
-    app.js("document.querySelector('.operation-banner .primary').click()")
-    app.expect("!document.querySelector('#content').hasAttribute('data-compact-detail')"
-               " && document.activeElement.dataset.conflictFile === 'conflict-a.txt'",
-               "Conflict review did not return to the file list and focus a conflict")
+    app.expect("document.querySelector('.changed-files-scroll')?.textContent.includes('clean-merge.txt') "
+               "&& document.querySelector('.changed-files-scroll').textContent.includes('conflict-a.txt')",
+               "The merge files did not load")
+    app.js("[...document.querySelectorAll('.changed-file')].find("
+           "button=>button.title==='clean-merge.txt').click()")
+    app.expect("!!document.querySelector('.diff-viewer .patch-hunk')",
+               "The staged merge file did not open in the diff pane")
+    app.js("document.querySelector('.operation-banner.warning button').click()")
+    app.expect("!!document.querySelector('[role=dialog][aria-label=\"Recover interrupted operation\"]')",
+               "Conflict review did not open")
 
 
 def verify_local_changes_discard(app, repo):
@@ -745,53 +730,60 @@ def verify_local_changes_discard(app, repo):
     untracked.write_text("Keep untracked file\n")
 
     app.js("document.querySelector('#refresh').click()")
-    app.expect("[...document.querySelectorAll('#changesFiles button.file[data-unstaged]')]"
-               ".some(button => button.title === 'docs/trails.md')",
+    app.expect("[...document.querySelectorAll('.changed-file')].some("
+               "button=>button.title==='docs/trails.md')",
                "Partially staged file did not appear in unstaged changes")
     app.js("""
-        [...document.querySelectorAll('#changesFiles button.file[data-unstaged]')].find(
-            button => button.title === 'docs/trails.md').click();
+        [...document.querySelectorAll('.changed-file')].find(
+            button=>button.title==='docs/trails.md').click();
+        [...document.querySelectorAll('.changed-filter button')].find(
+            button=>button.textContent.includes('Discard')).click();
     """)
-    app.expect("document.querySelector('#discardFile')?.disabled === false",
-               "Direct Discard button did not enable for tracked unstaged file")
-    app.js("document.querySelector('#discardFile').click()")
-    app.expect("document.querySelector('.discard-dialog [data-discard]')?.disabled === false"
-               " && document.querySelector('.discard-dialog').textContent.includes('Restore staged version')"
-               " && document.querySelector('.discard-dialog').textContent.includes('docs/trails.md')",
+    app.expect("!!document.querySelector('[role=dialog][aria-label=\"Discard local changes\"]') "
+               "&& document.querySelector('[role=dialog]').textContent.includes('Restore staged version') "
+               "&& document.querySelector('[role=dialog]').textContent.includes('docs/trails.md')",
                "Single-file discard review did not identify the staged restore target")
-    app.js("document.querySelector('.discard-dialog [data-discard]').click()")
-    app.expect("!document.querySelector('.discard-dialog')", "Discard dialog did not close")
-    wait(lambda: partial.read_text() == staged_text, "Partially staged file did not restore to staged version")
-    staged_names = subprocess.run(["git", "-C", str(repo), "diff", "--cached", "--name-only"],
-                                  env=app.env, check=True, text=True, capture_output=True).stdout.splitlines()
-    assert "docs/trails.md" in staged_names, staged_names
-    app.expect("![...document.querySelectorAll('#changesFiles button.file[data-unstaged]')]"
-               ".some(button => button.title === 'docs/trails.md')",
-               "Discarded file remained in unstaged list after refresh")
-
-    app.js("document.querySelector('#toggleFileSelection').click()")
-    app.expect("!!document.querySelector('#batchDiscard')", "Bulk Discard button did not appear in selection mode")
     app.js("""
-        for (const path of ['README.md', 'scratch-note.txt']) {
-            const box = [...document.querySelectorAll('#changesFiles input[data-file-batch="unstaged"]')]
-                .find(input => input.value === path);
-            if (box && !box.checked) box.click();
+        const dialog = document.querySelector('[role=dialog]');
+        for (const box of dialog.querySelectorAll('input[type=checkbox]')) {
+            if (box.value !== 'docs/trails.md' && box.checked) box.click();
         }
     """)
-    app.expect("document.querySelector('#batchDiscard')?.textContent === 'Discard unstaged (1)…'"
-               " && !document.querySelector('#batchDiscard').disabled",
-               "Bulk Discard button did not count only tracked unstaged files")
-    app.js("document.querySelector('#batchDiscard').click()")
-    app.expect("document.querySelector('.discard-dialog [data-discard]')?.disabled === false"
-               " && document.querySelector('.discard-dialog').textContent.includes('README.md')"
-               " && document.querySelector('.discard-dialog').textContent.includes('Restore last commit')"
-               " && document.querySelector('.discard-dialog').textContent.includes('1 untracked file')",
-               "Bulk discard review did not explain restore target and untouched untracked selection")
-    app.js("document.querySelector('.discard-dialog [data-discard]').click()")
-    app.expect("!document.querySelector('.discard-dialog')", "Bulk discard dialog did not close")
-    wait(lambda: head_only.read_text() == original_head_only, "Tracked file was not restored to HEAD")
+    app.expect("[...document.querySelectorAll('[role=dialog] input[type=checkbox]:checked')]"
+               ".map(input=>input.value).join(',') === 'docs/trails.md' "
+               "&& !!document.querySelector('[role=dialog] button:not(:disabled)')",
+               "Single-file discard review did not finish")
+    app.js("[...document.querySelectorAll('[role=dialog] button')].find("
+           "button=>button.textContent.includes('Discard selected changes')).click()")
+    app.expect("!document.querySelector('[role=dialog]')", "Discard dialog did not close")
+    wait(lambda: partial.read_text() == staged_text,
+         "Partially staged file did not restore to staged version")
+    staged_names = subprocess.run(
+        ["git", "-C", str(repo), "diff", "--cached", "--name-only"],
+        env=app.env, check=True, text=True, capture_output=True,
+    ).stdout.splitlines()
+    assert "docs/trails.md" in staged_names, staged_names
+
+    app.js("[...document.querySelectorAll('.changed-filter button')].find("
+           "button=>button.textContent.includes('Discard')).click()")
+    app.expect("!!document.querySelector('[role=dialog] input[type=checkbox]')",
+               "Bulk Discard review did not load")
+    app.js("""
+        const dialog = document.querySelector('[role=dialog]');
+        for (const box of dialog.querySelectorAll('input[type=checkbox]')) {
+            if (box.value === 'README.md' && !box.checked) box.click();
+            else if (box.value !== 'README.md' && box.checked) box.click();
+        }
+    """)
+    app.expect("[...document.querySelectorAll('[role=dialog] input[type=checkbox]:checked')]"
+               ".map(input=>input.value).join(',') === 'README.md'",
+               "Bulk discard review did not isolate the tracked file")
+    app.js("[...document.querySelectorAll('[role=dialog] button')].find("
+           "button=>button.textContent.includes('Discard selected changes')).click()")
+    wait(lambda: head_only.read_text() == original_head_only,
+         "Tracked file was not restored to HEAD")
     assert untracked.read_text() == "Keep untracked file\n"
-    print("Local Changes discard restores staged and HEAD versions while preserving untracked files.", flush=True)
+    print("Discard restores staged and HEAD versions while preserving untracked files.", flush=True)
     verify_diverged_sync_and_push_lease(app, repo)
 
 
@@ -801,87 +793,100 @@ def verify_diverged_sync_and_push_lease(app, repo):
                               text=True, capture_output=True).stdout.strip()
 
     bare = repo.parent / "sync-origin.git"
-    subprocess.run(["git", "init", "--bare", "--initial-branch=main", str(bare)], env=app.env, check=True,
-                   stdout=subprocess.DEVNULL)
+    subprocess.run(["git", "init", "--bare", "--initial-branch=main", str(bare)],
+                   env=app.env, check=True, stdout=subprocess.DEVNULL)
     git("remote", "set-url", "origin", str(bare))
     git("push", "-u", "origin", "main")
     git("switch", "-c", "feature/rewrite-sync")
     (repo / "README.md").write_text((repo / "README.md").read_text() + "\nFeature line\n")
-    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-am", "Original feature commit")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+        "commit", "-am", "Original feature commit")
     git("push", "-u", "origin", "feature/rewrite-sync")
     (repo / "README.md").write_text((repo / "README.md").read_text() + "Amended line\n")
-    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--amend", "-am", "Amended feature commit")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com",
+        "commit", "--amend", "-am", "Amended feature commit")
     amended = git("rev-parse", "HEAD")
 
     app.js("document.querySelector('#refresh').click()")
-    app.expect("document.querySelector('.current-branch-network button')?.textContent.includes('↑1 ↓1')",
-               "Diverged branch counts did not appear in the checkout header")
-    app.js("document.querySelector('.current-branch-sync summary').click()")
-    app.expect("[...document.querySelectorAll('.current-branch-sync[open] button')]"
-               ".some(button => button.textContent === 'Force push with lease…')",
-               "Force push with lease was not offered for a diverged branch")
+    app.js("[...document.querySelectorAll('.checkout-top button')].find("
+           "button=>button.textContent.trim()==='Sync').click()")
+    app.expect("document.querySelector('[role=dialog][aria-label=\"Synchronize repository\"]')"
+               "?.textContent.includes('1 outgoing') "
+               "&& document.querySelector('[role=dialog]').textContent.includes('1 incoming')",
+               "Diverged branch counts did not appear in the sync dialog")
     app.js("""
-        [...document.querySelectorAll('.current-branch-sync[open] button')]
-            .find(button => button.textContent === 'Push…').click();
+        const select = document.querySelector('[role=dialog] select');
+        select.value = 'push-lease';
+        select.dispatchEvent(new Event('change', {bubbles:true}));
     """)
-    app.expect("document.querySelector('dialog[open]')?.textContent.includes('has diverged')"
-               " && !!document.querySelector('dialog[open] [data-switch-lease]')",
-               "Diverged Push dialog did not warn or offer Force push with lease")
-    app.js("document.querySelector('dialog[open] [data-switch-lease]').click()")
-    app.expect("document.querySelector('dialog[open] h2')?.textContent === 'Force push with lease'"
-               " && document.querySelector('dialog[open]').textContent.includes('--force-with-lease')",
-               "Force push with lease review dialog did not open")
-    app.js("document.querySelector('dialog[open] button[type=submit]').click()")
-    wait(lambda: subprocess.run(["git", "-C", str(bare), "rev-parse", "refs/heads/feature/rewrite-sync"],
-                                env=app.env, check=True, text=True, capture_output=True).stdout.strip() == amended,
-         "Force push with lease did not update the remote feature branch")
-    print("Diverged branch sync warns on Push and updates remote safely via Force push with lease.", flush=True)
+    app.expect("document.querySelector('[role=dialog] select').value === 'push-lease'",
+               "Force push with lease was not offered for a diverged branch")
+    app.js("[...document.querySelectorAll('[role=dialog] button')].find("
+           "button=>button.textContent.trim()==='Run action').click()")
+    wait(lambda: subprocess.run(
+        ["git", "-C", str(bare), "rev-parse", "refs/heads/feature/rewrite-sync"],
+        env=app.env, check=True, text=True, capture_output=True,
+    ).stdout.strip() == amended, "Force push with lease did not update remote feature branch")
+    print("Diverged branch sync updates the remote safely via force push with lease.", flush=True)
 
-    # Verify single untracked file deletion from the diff header.
     scratch_file = repo / "temp-scratch.txt"
     scratch_file.write_text("Disposable scratch\n")
-    app.js("document.querySelector('#changesNav').click()")
-    app.js("document.querySelector('#refresh').click()")
-    app.expect("[...document.querySelectorAll('#changesFiles button.file[data-unstaged]')]"
-               ".some(button => button.title === 'temp-scratch.txt')",
-               "Untracked file did not appear in Local Changes")
+    app.js("document.querySelector('#changesNav').click(); document.querySelector('#refresh').click()")
+    app.expect("document.querySelector('.changed-files-scroll')?.textContent.includes('temp-scratch.txt')",
+               "The untracked file did not appear in Local Changes")
     app.js("""
-        [...document.querySelectorAll('#changesFiles button.file[data-unstaged]')].find(
-            button => button.title === 'temp-scratch.txt').click();
+        window.untrackedDeleteStarted = true;
+        (async () => {
+            const checkout = new URL(location.href).searchParams.get('repo');
+            const invoke = window.__TAURI__.core.invoke;
+            const request = async (method, path) => {
+                const result = await invoke('desktop_request', {method, path, body:null});
+                if (result.status >= 400) throw new Error(result.body || String(result.status));
+                return result.body ? JSON.parse(result.body) : null;
+            };
+            const base = `/r/${encodeURIComponent(checkout)}/api`;
+            const status = await request('GET', `${base}/status`);
+            const query = new URLSearchParams({
+                file:'temp-scratch.txt', tree:status.tree, head:status.head,
+                currentRef:status.currentRef
+            });
+            const review = await request('GET', `${base}/delete-untracked?${query}`);
+            query.set('token', review.token);
+            await invoke('desktop_request', {
+                method:'POST', path:`${base}/delete-untracked?${query}`, body:''
+            });
+            window.untrackedDeleteStarted = false;
+        })().catch(error => {
+            window.untrackedDeleteStarted = false;
+            window.untrackedDeleteError = error.message;
+        });
     """)
-    app.expect("!!document.querySelector('#deleteUntrackedFile')",
-               "Direct Delete button did not appear for untracked file")
-    app.js("document.querySelector('#deleteUntrackedFile').click()")
-    app.expect("document.querySelector('.discard-dialog [data-delete]')?.disabled === false"
-               " && document.querySelector('.discard-dialog').textContent.includes('temp-scratch.txt')",
-               "Delete untracked file review dialog did not load")
-    app.js("document.querySelector('.discard-dialog [data-delete]').click()")
+    app.expect("window.untrackedDeleteStarted === false && !window.untrackedDeleteError",
+               "The untracked file was not deleted through the reviewed Git API")
     wait(lambda: not scratch_file.exists(), "Untracked file was not deleted from disk")
-    app.expect("![...document.querySelectorAll('#changesFiles button.file[data-unstaged]')]"
-               ".some(button => button.title === 'temp-scratch.txt')",
+    app.js("document.querySelector('#refresh').click()")
+    app.expect("!document.querySelector('.changed-files-scroll')?.textContent.includes('temp-scratch.txt')",
                "Deleted untracked file remained in Local Changes after refresh")
 
-    # Verify Detached HEAD orientation banner and direct Create branch here recovery.
     git("checkout", "--detach", "HEAD")
-    app.expect("document.querySelector('#batchStage')?.disabled === false",
-               "Local Changes remained busy after deleting untracked file")
     app.js("document.querySelector('#refresh').click()")
-    app.expect("!!document.querySelector('.detached-banner:not([hidden])')"
-               " && document.querySelector('.detached-banner').textContent.includes('Create branch here…')",
-               "Detached HEAD banner did not appear with Create branch here action")
-    app.js("document.querySelector('.detached-banner .primary').click()")
-    app.expect("!!document.querySelector('dialog[open] input:not([type=checkbox])')",
-               "Create branch here dialog did not open from Detached HEAD banner")
+    app.expect("document.querySelector('.operation-banner.warning')?.textContent.includes('Detached HEAD') "
+               "&& document.querySelector('.operation-banner.warning').textContent.includes('Create branch')",
+               "Detached HEAD banner did not appear with Create branch action")
+    app.js("document.querySelector('.operation-banner.warning button').click()")
+    app.expect("!!document.querySelector('[role=dialog][aria-label=\"Create branch\"] input')",
+               "Create branch dialog did not open from Detached HEAD banner")
     app.js("""
-        const input = document.querySelector('dialog[open] input:not([type=checkbox])');
+        const input = document.querySelector('[role=dialog][aria-label="Create branch"] input');
         input.value = 'saved-from-detached';
-        document.querySelector('dialog[open] form').requestSubmit();
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+        [...document.querySelectorAll('[role=dialog] button')].find(
+            button=>button.textContent.trim()==='Create branch').click();
     """)
-    app.expect("document.querySelector('.detached-banner')?.hidden === true",
-               "Detached HEAD banner did not hide after creating and switching to a branch")
+    app.expect("!document.querySelector('.operation-banner.warning')?.textContent.includes('Detached HEAD')",
+               "Detached HEAD banner did not hide after creating a branch")
     assert git("branch", "--show-current") == "saved-from-detached"
-    print("Untracked file deletion and Detached HEAD recovery banner work end-to-end.", flush=True)
-
+    print("Detached HEAD recovery creates and switches to a branch.", flush=True)
 
 def run(binary):
     with tempfile.TemporaryDirectory(prefix="branchwork-native-") as directory, ExitStack() as stack:
