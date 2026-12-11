@@ -62,8 +62,25 @@
 <Modal title="Stash preview" subtitle={selected ? `${selected.slot} · ${selected.title}` : checkoutStore.status?.repo} size="xl" bind:open busy={loading} {error}>
   <SearchInput bind:value={query} label="Find stashes" />
   <div class="inline">{#each entries.filter(entry => `${entry.title} ${entry.slot} ${entry.id}`.toLowerCase().includes(query.toLowerCase())) as entry (entry.slot)}<Button onclick={() => choose(entry)} disabled={loading} variant={selected?.slot === entry.slot ? 'primary' : 'secondary'}>{entry.slot} · {entry.title}</Button>{/each}</div>
-  {#if selected}<div class="workflow-list">{#each files as file}<button class="file" disabled={loading} onclick={() => filePatch(file)}>{file.status} · <code>{file.path}</code>{#if file.source}<small>{file.source}</small>{/if}</button>{:else}<p class="empty-inline">{loading ? 'Loading stash files…' : 'No changes in this stash.'}</p>{/each}</div>{:else if !loading}<p>No saved stashes.</p>{/if}
+  {#if selected}<div class="workflow-list">{#each files as file}<button class="stash-file" disabled={loading} onclick={() => filePatch(file)}>
+    <span>{file.status}</span><code>{file.path}</code>{#if file.source}<small>{file.source}</small>{/if}
+  </button>{:else}<p class="empty-inline">{loading ? 'Loading stash files…' : 'No changes in this stash.'}</p>{/each}</div>{:else if !loading}<p>No saved stashes.</p>{/if}
   {#if patch}<pre class="workflow-preview">{patch}</pre>{/if}
   {#snippet footer()}<Button onclick={() => open = false}>Close</Button><Button onclick={() => act('save')} disabled={loading || !checkoutStore.status?.changedCount}>Stash changes…</Button><Button onclick={() => act('drop')} variant="danger" disabled={loading || !selected}>Drop…</Button><Button onclick={() => act('pop')} disabled={loading || !selected}>Apply and remove…</Button><Button onclick={() => act('apply')} variant="primary" disabled={loading || !selected}>Apply and keep…</Button>{/snippet}
 </Modal>
 {#if actionOpen && (actionEntry || action === 'save')}<StashActionModal bind:open={actionOpen} entry={actionEntry} {action} onapplied={load} />{/if}
+
+<style>
+  .stash-file {
+    display: grid;
+    grid-template-columns: 1.5em minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    text-align: left;
+  }
+  .stash-file:hover { background: var(--color-selection); }
+  .stash-file code { overflow-wrap: anywhere; }
+  .stash-file small { color: var(--color-muted); }
+</style>
