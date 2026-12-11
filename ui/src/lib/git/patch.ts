@@ -1,10 +1,11 @@
 export interface PatchLine {
-  kind: 'context' | 'add' | 'del' | 'void';
+  kind: 'context' | 'add' | 'del' | 'meta' | 'void';
   text: string;
   oldLine?: number;
   newLine?: number;
   raw: string;
   offset: number;
+  bodyIndex?: number;
 }
 export interface PatchRow { before: PatchLine; after: PatchLine }
 export interface PatchHunk { header: string; index: number; offset: number; rows: PatchRow[]; unified: PatchLine[] }
@@ -42,6 +43,7 @@ export function parsePatch(text: string): ParsedPatch {
   let hunk: PatchHunk | undefined;
   let oldLine = 0;
   let newLine = 0;
+  let bodyIndex = 0;
   let deleted: PatchLine[] = [];
   let added: PatchLine[] = [];
   for (const [start, end] of ranges) {
@@ -52,16 +54,20 @@ export function parsePatch(text: string): ParsedPatch {
       if (hunk) { pairDeleted(deleted, added, hunk.rows, start); hunks.push(hunk); }
       oldLine = Number(hunkMatch[1]);
       newLine = Number(hunkMatch[2]);
+      bodyIndex = 0;
       hunk = { header: line, index: hunks.length, offset: start, rows: [], unified: [] };
       continue;
     }
     if (!hunk) { header.push(line); continue; }
+    const index = bodyIndex++;
     const prefix = line[0];
-    if (prefix === '-' || prefix === '+' || prefix === ' ' || line === '\\') {
+    if (prefix === '-' || prefix === '+' || prefix === ' ' || prefix === '\\') {
+      const common = { text: line.slice(1), raw, offset: start, bodyIndex: index };
       let parsed: PatchLine;
-      if (prefix === '-') parsed = { kind: 'del', text: line.slice(1), raw, offset: start, oldLine: oldLine++ };
-      else if (prefix === '+') parsed = { kind: 'add', text: line.slice(1), raw, offset: start, newLine: newLine++ };
-      else parsed = { kind: 'context', text: line.slice(1), raw, offset: start, oldLine: oldLine++, newLine: newLine++ };
+      if (prefix === '-') parsed = { ...common, kind: 'del', oldLine: oldLine++ };
+      else if (prefix === '+') parsed = { ...common, kind: 'add', newLine: newLine++ };
+      else if (prefix === ' ') parsed = { ...common, kind: 'context', oldLine: oldLine++, newLine: newLine++ };
+      else parsed = { ...common, kind: 'meta', text: line };
       hunk.unified.push(parsed);
       if (parsed.kind === 'del') deleted.push(parsed);
       else if (parsed.kind === 'add') added.push(parsed);

@@ -1,39 +1,58 @@
 import type { CommitRow } from '../types/git';
 
-export interface GraphNode { x: number; y: number; id: string; color: number }
-export interface GraphPath { from: GraphNode; to: { x: number; y: number }; color: number }
-export interface CommitGraph { nodes: GraphNode[]; paths: GraphPath[]; width: number; rowHeight: number }
+interface Point { x: number; y: number }
+interface Lane { id: string; color: number }
+interface GraphPath { from: Point; to: Point; color: number }
+interface GraphRow { lane: number; color: number; paths: GraphPath[] }
+export interface CommitGraph { rows: GraphRow[]; width: number; rowHeight: number }
 
-const laneHeight = 36;
-export function computeCommitGraph(rows: CommitRow[]): CommitGraph {
-  const lanes: string[] = [];
-  const nodes: GraphNode[] = [];
-  const paths: GraphPath[] = [];
-  for (let index = 0; index < rows.length; index++) {
-    const row = rows[index];
-    let lane = lanes.indexOf(row.id);
-    if (lane < 0) { lane = 0; while (lanes[lane] && lanes[lane] !== row.id) lane++; lanes[lane] = row.id; }
-    const node: GraphNode = { x: lane, y: index * laneHeight, id: row.id, color: lane % 6 };
-    nodes.push(node);
-    const previous = new Set<string>();
-    for (const parent of row.parents) {
-      if (!previous.has(parent)) {
-        previous.add(parent);
-        let parentLane = lanes.indexOf(parent);
-        if (parentLane < 0) {
-          parentLane = lanes.length === 0 ? 0 : lane + previous.size;
-          while (lanes[parentLane] && lanes[parentLane] !== parent) parentLane++;
-          lanes[parentLane] = parent;
-        }
-        paths.push({ from: node, to: { x: parentLane, y: (index + 1) * laneHeight }, color: parentLane % 6 });
-      }
+const rowHeight = 36;
+const center = rowHeight / 2;
+const laneSpacing = 14;
+
+export function computeCommitGraph(commits: CommitRow[]): CommitGraph {
+  const remaining = new Set(commits.map(commit => commit.id));
+  const rows: GraphRow[] = [];
+  let lanes: Lane[] = [];
+  let nextColor = 0;
+  let maxLanes = 0;
+
+  for (const commit of commits) {
+    remaining.delete(commit.id);
+    const incomingLane = lanes.findIndex(lane => lane.id === commit.id);
+    const lane = incomingLane < 0 ? lanes.length : incomingLane;
+    const color = lanes[lane]?.color ?? nextColor++ % 6;
+    const nextLanes = lanes.filter((_, index) => index !== lane);
+    const paths: GraphPath[] = [];
+    const connect = (fromLane: number, fromY: number, toLane: number, toY: number, color: number) => {
+      paths.push({
+        from: { x: fromLane * laneSpacing + laneSpacing / 2, y: fromY },
+        to: { x: toLane * laneSpacing + laneSpacing / 2, y: toY },
+        color,
+      });
+    };
+
+    const parents = [...new Set(commit.parents)].filter(id => remaining.has(id));
+    const destinations = parents.map((id, index) => {
+      const active = nextLanes.find(lane => lane.id === id);
+      if (active) return active;
+      const parent = { id, color: index === 0 ? color : nextColor++ % 6 };
+      nextLanes.splice(lane + index, 0, parent);
+      return parent;
+    });
+
+    for (const [index, active] of lanes.entries()) {
+      if (index === lane) connect(index, 0, lane, center, color);
+      else connect(index, 0, nextLanes.indexOf(active), rowHeight, active.color);
     }
-    const firstParent = row.parents[0];
-    lanes.splice(lane, 1, firstParent);
-    for (let i = lane + 1; i < lanes.length;) {
-      if (previous.has(lanes[i])) lanes.splice(i, 1);
-      else i++;
+    for (const parent of destinations) {
+      connect(lane, center, nextLanes.indexOf(parent), rowHeight, parent.color);
     }
+
+    rows.push({ lane: lane * laneSpacing + laneSpacing / 2, color, paths });
+    maxLanes = Math.max(maxLanes, lane + 1, nextLanes.length);
+    lanes = nextLanes;
   }
-  return { nodes, paths, width: Math.max(1, ...nodes.map(node => node.x + 1)), rowHeight: laneHeight };
+
+  return { rows, width: Math.max(44, maxLanes * laneSpacing), rowHeight };
 }

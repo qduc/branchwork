@@ -12,7 +12,7 @@
   const graph = $derived(computeCommitGraph(rows));
   function refs(value: string) { return value.split(', ').filter(Boolean); }
 </script>
-<div class="commit-table" role="table" aria-label="Commit history">
+<div class="commit-table" style:--graph-width={`${graph.width}px`} role="table" aria-label="Commit history">
   <div class="commit-head" role="row"><span></span><span>Commit</span><span>Author</span><span>Date</span><span>SHA</span></div>
   {#each rows as row, index (row.id)}<ActionContextMenu items={[
     { label: 'Compare with HEAD', action: () => { onselect(row); onaction('compare'); } },

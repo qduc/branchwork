@@ -1,5 +1,5 @@
 import type {
-  ActionSnapshot, BackupListResponse, ConflictDetails, HistoryPageResponse, NetworkBranchState, NetworkReview, NetworkSettings,
+  ActionSnapshot, BackupListResponse, ConflictChoice, ConflictDetails, HistoryPageResponse, NetworkBranchState, NetworkReview, NetworkSettings,
   PagedFilesResponse, PatchPageResponse, RepoStatus, ResetPlan, RewriteInfo, StashEntry, StaleTrackingSnapshot, StashReview,
   TagItem, WorkspaceResponse, WorktreeEntry
 } from '../types/git';
@@ -7,11 +7,15 @@ import { createCancellableReadJob, requestJson, transportFetch } from './transpo
 
 const clientHeaders = { 'X-Client': 'workbench', 'Content-Type': 'text/plain;charset=UTF-8' };
 const qs = (values: Record<string, unknown> = {}) => new URLSearchParams(
-  Object.entries(values).filter(([, value]) => value !== undefined && value !== null && value !== '')
+  Object.entries(values).filter(([key, value]) =>
+    value !== undefined && value !== null && (value !== '' || key === 'head' || key === 'currentRef'))
     .map(([key, value]) => [key, String(value)])
 ).toString();
 
 export class ApiError extends Error {}
+
+export type CheckoutRevision = { tree: string; head: string; currentRef: string };
+export type DiscardHunkSnapshot = CheckoutRevision & { file: string; hunk: number; snapshot: string };
 
 function postBody(body: unknown): BodyInit | undefined {
   if (body === undefined || body === null) return undefined;
@@ -89,8 +93,13 @@ export class BranchworkClient {
       : this.post('discard-unstaged', params, body);
   }
   discardUnstagedFile(params: Record<string, unknown>) { return this.post('discard-unstaged', params, ''); }
-  discardUnstagedFiles(params: Record<string, unknown>, body: string) { return this.post('discard-unstaged', params, body); }
-  discardHunk(file: string, hunk: number, token: string) { return this.post('discard-hunk', { file, hunk, token }); }
+  discardUnstagedFiles(params: Record<string, unknown>, body: string) { return this.post('discard-unstaged', { ...params, mode: 'apply' }, body); }
+  reviewDiscardHunk(snapshot: DiscardHunkSnapshot) {
+    return this.get<{ token: string; staged: boolean; head: string; header: string }>('discard-hunk', snapshot);
+  }
+  discardHunk(snapshot: DiscardHunkSnapshot, token: string) {
+    return this.post<{ ok: true }>('discard-hunk', { ...snapshot, token }, '');
+  }
   deleteUntracked(paths: string[], token: string) { return this.post('delete-untracked', { token }, JSON.stringify(paths)); }
   filePatch(params: Record<string, unknown>, patch?: string) { return this.post<unknown>('file-patch', params, patch); }
   compare(params: Record<string, unknown>) { return this.get<Record<string, unknown>>('compare', params); }
@@ -144,7 +153,10 @@ export class BranchworkClient {
   }
   switchBranch(name: string, token?: string) { return this.post('switch', { token }, name); }
   getBackups(page = 0, q = '') { return this.get<BackupListResponse>('rewrite', { op: 'backups', page, q }); }
-  getConflict(path: string) { return this.get<ConflictDetails>('action', { op: 'conflict', path }); }
+  getConflict(file: string) { return this.get<ConflictDetails>('action', { op: 'conflict', file }); }
+  resolveConflict(review: ConflictDetails, choice: ConflictChoice, text: string) {
+    return this.runAction('resolve-conflict', { file: review.file, token: review.token, choice }, choice === 'edit' ? text : '');
+  }
   patchPage(params: Record<string, unknown>) { return this.get<PatchPageResponse>('patch', { ...params, preview: '1' }); }
   downloadBinary(path: string, query: Record<string, unknown>, body?: unknown) {
     return transportFetch(this.base(path, query), { method: body === undefined ? 'GET' : 'POST', headers: clientHeaders, body: postBody(body) });

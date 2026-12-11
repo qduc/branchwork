@@ -1,28 +1,15 @@
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
+#[path = "scripts/build_frontend.rs"]
+mod build_frontend;
+
 fn main() {
-    println!("cargo:rerun-if-env-changed=BRANCHWORK_SKIP_FRONTEND_BUILD");
-    println!("cargo:rerun-if-changed=ui/pnpm-lock.yaml");
-    println!("cargo:rerun-if-changed=ui/package.json");
-
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    build_frontend::prepare(&root, "");
     let dist = root.join("ui/dist");
-    if !dist.join("index.html").is_file() && env::var_os("BRANCHWORK_SKIP_FRONTEND_BUILD").is_none()
-    {
-        let pnpm = if cfg!(windows) { "pnpm.cmd" } else { "pnpm" };
-        let status = Command::new(pnpm)
-            .args(["-C", "ui", "run", "build"])
-            .current_dir(&root)
-            .status()
-            .expect("build frontend with pnpm");
-        assert!(status.success(), "frontend build failed with {status}");
-    }
-
-    println!("cargo:rerun-if-changed=ui/dist");
     let mut assets = Vec::new();
     if dist.is_dir() {
         collect_assets(&dist, &dist, &mut assets);

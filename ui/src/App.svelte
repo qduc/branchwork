@@ -39,9 +39,17 @@
   let action = $state('');
   let open = $state(false);
   let diff = $state<{ id: string; file: string } | null>(null);
+  let conflict = $state<{ checkoutId: string; file: string } | null>(null);
   let networkView = $state('sync');
   let operation = $state('merge');
   function dispatch(value: string) {
+    if (value.startsWith('conflict:')) {
+      if (router.route.page !== 'checkout') return;
+      conflict = { checkoutId: router.route.checkoutId, file: value.slice('conflict:'.length) };
+      action = 'conflict';
+      open = true;
+      return;
+    }
     if (value.startsWith('diff:')) {
       const [, id, ...fileParts] = value.split(':');
       diff = { id, file: fileParts.join(':') };
@@ -74,17 +82,19 @@
   if (event.key === '?') { event.preventDefault(); dispatch('shortcuts'); }
   if (event.key === 'Escape' && diff) closeDiff();
 }} />
-{#if router.route.page === 'workspace'}<WorkspaceView />{:else}<CheckoutShell checkoutId={router.route.checkoutId} initialView={router.route.initialView} onaction={dispatch} />{/if}
+{#if router.route.page === 'workspace'}<WorkspaceView onswitch={() => dispatch('repo-switcher')} />{:else}<CheckoutShell checkoutId={router.route.checkoutId} initialView={router.route.initialView} onaction={dispatch} />{/if}
 {#if open && action === 'repo-switcher'}<RepoSwitcherModal bind:open />{/if}
 {#if open && action === 'branch-picker'}<BranchPickerModal bind:open oncreate={() => { action = 'create-branch'; open = true; }} />{/if}
 {#if open && action === 'create-branch'}<CreateBranchModal bind:open />{/if}
 {#if open && action === 'operation'}<GitOperationModal bind:open {operation} title={operation[0]?.toUpperCase() + operation.slice(1)} />{/if}
-{#if open && action === 'recovery'}<RecoveryModal bind:open />{/if}
+{#if open && action === 'recovery'}<RecoveryModal bind:open onconflict={(file) => dispatch(`conflict:${file}`)} />{/if}
 {#if open && (action === 'amend' || action === 'staged-review')}<AmendCommitModal bind:open />{/if}
 {#if open && action === 'discard'}<DiscardConfirmModal bind:open />{/if}
 {#if open && action === 'file-patch'}<FilePatchExportModal bind:open />{/if}
 {#if open && action === 'batch'}<BatchSeriesModal bind:open />{/if}
-{#if open && action === 'conflict'}<ConflictEditorModal bind:open />{/if}
+{#if open && action === 'conflict' && conflict && router.route.page === 'checkout' && router.route.checkoutId === conflict.checkoutId}
+  {#key conflict}<ConflictEditorModal bind:open checkoutId={conflict.checkoutId} file={conflict.file} />{/key}
+{/if}
 {#if open && action === 'interactive-rebase'}<InteractiveRebaseModal bind:open />{/if}
 {#if open && action === 'autosquash'}<AutosquashModal bind:open />{/if}
 {#if open && (action === 'quick-rewrite' || action === 'commit-actions')}<QuickRewriteModal bind:open />{/if}

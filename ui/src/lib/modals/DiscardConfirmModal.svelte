@@ -1,34 +1,102 @@
 <script lang="ts">
-  import Modal from '../components/ui/Modal.svelte'; import Button from '../components/ui/Button.svelte';
-  import { BranchworkClient } from '../api/client'; import { checkoutStore } from '../stores/checkout.svelte'; import { toasts } from '../stores/toast.svelte';
-  type Review = {token:string; files:Array<{path:string; restoreFrom:string; status:string}>; head?:string};
+  import { onMount } from 'svelte';
+  import Modal from '../components/ui/Modal.svelte';
+  import Button from '../components/ui/Button.svelte';
+  import { BranchworkClient, type CheckoutRevision } from '../api/client';
+  import { checkoutStore } from '../stores/checkout.svelte';
+  import { toasts } from '../stores/toast.svelte';
+
+  type Review = { token: string; files: Array<{ path: string; restoreFrom: string; status: string }>; head?: string };
   let { open = $bindable(false) }: { open?: boolean } = $props();
-  let selected = $state<string[]>([]); let review = $state<Review | null>(null); let loading = $state(false); let busy = $state(false); let error = $state('');
-  const client = $derived(new BranchworkClient(checkoutStore.id));
-  $effect(() => { if (open) { selected = checkoutStore.changedFiles.filter(file => !file.staged && !file.untracked).map(file => file.path); void prepare(); } });
-  async function prepare() {
-    const status = checkoutStore.status; if (!status) return; loading = true; error = ''; review = null;
-    try {
-      review = selected.length === 1
-        ? await client.discardReview({ file: selected[0], tree: status.tree, head: status.head, currentRef: status.currentRef })
-        : await client.discardReview({ mode: 'review', tree: status.tree, head: status.head, currentRef: status.currentRef }, selected.join('\0'));
-    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
-    finally { loading = false; }
+  let client: BranchworkClient;
+  let revision: CheckoutRevision;
+  let subtitle = $state('');
+  let files = $state<string[]>([]);
+  let selected = $state<string[]>([]);
+  let review = $state<{ result: Review; paths: string[] }>();
+  let loading = $state(false);
+  let busy = $state(false);
+  let error = $state('');
+  let reviewRequest = 0;
+
+  onMount(() => {
+    const { id, status } = checkoutStore;
+    if (!status?.tree || status.head === undefined || status.currentRef === undefined) {
+      error = 'The checkout is still loading.';
+      return;
+    }
+    client = new BranchworkClient(id);
+    revision = { tree: status.tree, head: status.head, currentRef: status.currentRef };
+    subtitle = `${status.repo} · ${status.branch}`;
+    const untracked = new Set(status.untracked);
+    files = (status.unstaged ?? []).filter(file => !untracked.has(file));
+    selected = [...files];
+    void prepare(selected);
+  });
+
+  function toggle(path: string, checked: boolean) {
+    selected = checked ? files.filter(file => file === path || selected.includes(file)) : selected.filter(file => file !== path);
+    void prepare(selected);
   }
-  async function discard() {
-    if (!review || !checkoutStore.status) return; busy = true; error = '';
+
+  async function prepare(paths: string[]) {
+    const request = ++reviewRequest;
+    review = undefined;
+    error = '';
+    loading = paths.length > 0;
+    if (!loading) return;
     try {
-      const status = checkoutStore.status;
-      if (selected.length === 1) await client.discardUnstagedFile({file:selected[0],tree:status.tree,head:status.head,currentRef:status.currentRef,token:review.token});
-      else await client.discardUnstagedFiles({tree:status.tree,head:status.head,currentRef:status.currentRef,token:review.token}, selected.join('\0'));
-      open = false; await checkoutStore.refresh(); toasts.notify(`Discarded unstaged changes in ${selected.length} ${selected.length === 1 ? 'file' : 'files'}.`, 'success');
-    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); review = null; }
-    finally { busy = false; }
+      const result = paths.length === 1
+        ? await client.discardReview({ ...revision, file: paths[0] })
+        : await client.discardReview({ ...revision, mode: 'review' }, paths.join('\0'));
+      if (request === reviewRequest) review = { result, paths };
+    } catch (cause) {
+      if (request === reviewRequest) error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      if (request === reviewRequest) loading = false;
+    }
+  }
+
+  async function discard() {
+    if (!review || busy) return;
+    const { result: { token }, paths } = review;
+    busy = true;
+    error = '';
+    try {
+      if (paths.length === 1) await client.discardUnstagedFile({ ...revision, file: paths[0], token });
+      else await client.discardUnstagedFiles({ ...revision, token }, paths.join('\0'));
+      open = false;
+      await checkoutStore.refreshAfterDiscard(client.checkout ?? '', paths);
+      toasts.notify(`Discarded unstaged changes in ${paths.length} ${paths.length === 1 ? 'file' : 'files'}.`, 'success');
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+      review = undefined;
+    } finally { busy = false; }
   }
 </script>
-<Modal title="Discard local changes" subtitle={`${checkoutStore.status?.repo ?? ''} · ${checkoutStore.status?.branch ?? ''}`} size="lg" bind:open busy={busy || loading} {error}>
-  <p>Discard selected unstaged tracked changes. Staged changes are restored to the working copy when present; otherwise files are restored from the last commit.</p>
-  <div class="workflow-list">{#each checkoutStore.changedFiles.filter(file => !file.staged && !file.untracked) as file}<label><input type="checkbox" bind:group={selected} value={file.path} onchange={() => void prepare()} /><span><code>{file.path}</code></span></label>{/each}</div>
-  {#if review}<ul>{#each review.files as file}<li><code>{file.path}</code> · {file.status} · {file.restoreFrom === 'staged' ? 'Restore staged version' : `Restore ${review.head?.slice(0,10) || 'HEAD'}`}</li>{/each}</ul><p class="muted">This cannot be undone by Git. Save a stash first if you need a recovery copy.</p>{/if}
-  {#snippet footer()}<Button onclick={() => open = false} disabled={busy}>Cancel</Button><Button onclick={discard} variant="danger" disabled={busy || loading || !review || !selected.length}>Discard selected changes</Button>{/snippet}
+
+<Modal title="Discard local changes" {subtitle} size="lg" bind:open {busy} {error}>
+  <p>Discard selected unstaged tracked changes. Staged changes are restored to the working copy when present.</p>
+  {#if !files.length && !error}<p>No tracked files with unstaged changes.</p>{/if}
+  <div class="workflow-list">
+    {#each files as file (file)}
+      <label>
+        <input type="checkbox" value={file} checked={selected.includes(file)} disabled={busy} onchange={(event) => toggle(file, event.currentTarget.checked)} />
+        <span><code>{file}</code></span>
+      </label>
+    {/each}
+  </div>
+  {#if loading}<p>Reviewing selected files…</p>{/if}
+  {#if review}
+    <ul>
+      {#each review.result.files as file (file.path)}
+        <li><code>{file.path}</code> · {file.status} · {file.restoreFrom === 'staged' ? 'Restore staged version' : `Restore ${review.result.head || 'HEAD'}`}</li>
+      {/each}
+    </ul>
+    <p class="muted">Git cannot undo this discard. Save a stash first if you need a recovery copy.</p>
+  {/if}
+  {#snippet footer()}
+    <Button onclick={() => open = false} disabled={busy}>Cancel</Button>
+    <Button onclick={discard} variant="danger" disabled={busy || loading || !review}>Discard selected changes</Button>
+  {/snippet}
 </Modal>

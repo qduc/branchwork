@@ -40,12 +40,11 @@ Use **⌘O** on macOS or **Ctrl+O** on Windows and Linux to open repositories. U
 
 ## Build from source
 
-Install stable Rust, Node.js 24 or newer with pnpm (via Corepack or `npm i -g pnpm`), and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. Install, verify, and build the frontend, then build the desktop app:
+Install stable Rust, Node.js 24 or newer with pnpm (via Corepack or `npm i -g pnpm`), and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. Install and verify the frontend dependencies, then build the desktop app.
 
     pnpm -C ui install --frozen-lockfile
     pnpm -C ui run check
     pnpm -C ui test
-    pnpm -C ui run build
     cargo build --manifest-path src-tauri/Cargo.toml --features custom-protocol
 
 Run `src-tauri/target/debug/branchwork` (`branchwork.exe` on Windows). For an installer or application bundle, install the Tauri CLI and run:
@@ -53,7 +52,7 @@ Run `src-tauri/target/debug/branchwork` (`branchwork.exe` on Windows). For an in
     cargo install tauri-cli --version "^2" --locked
     cargo tauri build
 
-For frontend development, `pnpm -C ui run dev` starts Vite with API proxying to the browser server. Production bundles are written to `ui/dist/`; the Rust browser server and Tauri desktop app consume that same self-contained bundle.
+For frontend development, `pnpm -C ui run dev` starts Vite with API proxying to the browser server. Cargo and the Tauri CLI both prepare the production bundle in `ui/dist/` as part of their builds. They reuse it while the frontend inputs and bundle files match.
 
 ### Desktop validation
 
@@ -78,8 +77,9 @@ Install Git. From the extracted folder, create the sample repository with Python
 
     python3 demo.py atlas
 
-Install stable Rust and run:
+Install stable Rust and Node.js 24 or newer with pnpm, then run the following commands.
 
+    pnpm -C ui install --frozen-lockfile
     cargo run --release -- atlas
 
 Open the local address printed in the terminal. The workspace opens with Atlas in the repository list. Use **Add repository** to enter a checkout path, **Find repositories** to search a parent folder, or **Clone a repository** to create a checkout. Open a checkout from the workspace, or use **Repositories** in the checkout header to switch. Use a disposable clone for your first trial. Staging and committing update the real index and history, and Git uses the checkout’s configured identity and hooks.

@@ -5,7 +5,7 @@
   import { BranchworkClient } from '../api/client';
   import { toasts } from '../stores/toast.svelte';
   type Recovery = { operation: string; conflicts: string[]; recovery: { stamp: string; token: string | null; abort: boolean; continue: boolean; skip: boolean } | null; rebasing?: string; head: string; cherryPickHead?: string };
-  let { open = $bindable(false) }: { open?: boolean } = $props();
+  let { open = $bindable(false), onconflict }: { open?: boolean; onconflict: (file: string) => void } = $props();
   let operationState = $state<Recovery | null>(null);
   let loading = $state(false);
   let busy = $state('');
@@ -34,7 +34,11 @@
   <p>{operationState?.operation ? `Git is paused during a ${operationState.operation}.` : 'Checking the operation…'}</p>
   {#if operationState?.conflicts.length}
     <p><strong>{operationState.conflicts.length}</strong> conflicted {operationState.conflicts.length === 1 ? 'file remains' : 'files remain'}:</p>
-    <ul>{#each operationState.conflicts as file}<li><code>{file}</code></li>{/each}</ul>
+    <ul class="workflow-list">
+      {#each operationState.conflicts as file}
+        <li><Button onclick={() => onconflict(file)} disabled={Boolean(busy)}>Resolve <code>{file}</code></Button></li>
+      {/each}
+    </ul>
     <p class="muted">Resolve and stage each file before continuing.</p>
   {:else}
     <p>The index has no unresolved conflicts. Continue the reviewed operation when ready.</p>

@@ -33,7 +33,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 12.15.0
+          package_json_file: ui/package.json
 
       - name: Select stable Rust
         run: rustup default stable
@@ -51,7 +51,6 @@ jobs:
           pnpm -C ui install --frozen-lockfile
           pnpm -C ui run check
           pnpm -C ui test
-          pnpm -C ui run build
 
       - name: Cache compiled Rust dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

@@ -18,8 +18,8 @@ export interface RepoStatus {
   staged?: string[];
   unstaged?: string[];
   untracked?: string[];
-  stagedCodes?: Record<string, string>;
-  unstagedCodes?: Record<string, string>;
+  stagedCodes?: string;
+  unstagedCodes?: string;
   operation?: string;
   upstream?: string;
   ahead?: number;
@@ -39,7 +39,7 @@ export interface WorkspaceEntry extends Partial<RepoStatus> {
 }
 export interface WorkspaceResponse { repos: WorkspaceEntry[]; default?: string; candidates?: WorkspaceEntry[] }
 export interface DirectorySelection { path: string; separator: '/' | '\\' }
-export interface ActionSnapshot { operation?: string; head?: string; details?: string[]; [key: string]: unknown }
+export interface ActionSnapshot { operation?: string; head?: string; conflicts?: string[]; details?: string[]; [key: string]: unknown }
 export interface BranchInfo { name: string; ref: string; head?: string; current?: boolean; worktree?: string; remote?: boolean }
 export interface OperationRecovery { operation: string; message?: string; actions?: string[] }
 export interface CommitRow {
@@ -70,7 +70,17 @@ export interface WorktreeEntry { path: string; branch: string | null; head: stri
 export interface NetworkBranchState { branch: string; upstream?: string; ahead: number; behind: number; error?: string; [key: string]: unknown }
 export interface RemoteSettings { name: string; fetch: string; push: string; [key: string]: unknown }
 export interface StaleTrackingSnapshot { remote: string; ticket: string; refs: Array<{ ref: string; oid: string; trackedBy: string[] }> }
-export interface ConflictDetails { path: string; stage2?: string; stage3?: string; base?: string; ours?: string; theirs?: string }
+export type ConflictChoice = 'worktree' | 'edit' | 'ours' | 'theirs' | 'delete';
+export interface ConflictDetails {
+  file: string;
+  operation: string;
+  markerSize: number;
+  token: string;
+  sideNames: { ours: string; theirs: string };
+  sides: Array<{ stage: 1 | 2 | 3; oid: string; text: string | null; available: boolean }>;
+  worktree: { text: string | null };
+  choices: ConflictChoice[];
+}
 export interface ConflictBlock { start: number; end: number; ours: string; base?: string; theirs: string; marker: string }
 export interface RewriteInfo { eligible: boolean; reason?: string; head?: string; branch?: string; count?: number; canDrop?: boolean; message?: string; token?: string; rows?: Array<{ id: string; subject: string; action: string; target?: string }>; previous?: string; [key: string]: unknown }
 export type AutosquashPlan = RewriteInfo;

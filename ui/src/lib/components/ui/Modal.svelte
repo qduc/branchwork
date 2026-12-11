@@ -10,7 +10,13 @@
   $effect(() => {
     if (!open) return;
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    void tick().then(() => panel?.querySelector<HTMLElement>('[autofocus], input, textarea, select, button')?.focus());
+    void tick().then(() => {
+      const initial = panel?.querySelector<HTMLElement>('[autofocus]:not(:disabled)')
+        ?? panel?.querySelector<HTMLElement>('input:not([type=hidden]):not(:disabled), textarea:not(:disabled), select:not(:disabled)')
+        ?? panel?.querySelector<HTMLElement>('button:not(:disabled)')
+        ?? panel;
+      initial?.focus();
+    });
     return () => previousFocus?.isConnected && previousFocus.focus({ preventScroll: true });
   });
   function close() { if (!busy) { open = false; onclose?.(); } }

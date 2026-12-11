@@ -235,7 +235,7 @@ class Desktop:
 def verify_workflow(app, checkouts, binary):
     app.launch(binary)
     app.expect(
-        "location.pathname.endsWith('index.html') && !!window.__TAURI__ "
+        "['/', '/index.html'].includes(location.pathname) && !!window.__TAURI__ "
         "&& !document.querySelector('#workspace-error')?.textContent",
         "Native SPA workspace did not load",
     )
@@ -265,11 +265,13 @@ def verify_workflow(app, checkouts, binary):
                "&& document.activeElement.id === 'browse-checkout'",
                "Cancel did not preserve the checkout path and restore focus", str(atlas_one))
     app.js("document.querySelector('#add').requestSubmit()")
-    app.expect("location.pathname.endsWith('index.html') "
+    app.expect("['/', '/index.html'].includes(location.pathname) "
                "&& document.querySelector('#repos')?.textContent.includes('atlas-one')",
                "Submitting a picked checkout did not save it in the workspace")
     app.js("""
-        document.querySelector('#folder-path').value = arguments[0];
+        const input = document.querySelector('#folder-path');
+        input.value = arguments[0];
+        input.dispatchEvent(new Event('input', {bubbles: true}));
         document.querySelector('#browse-discover').click();
     """, str(checkouts / "missing-folder"))
     app.choose_folder("^Choose Folder to Search$", 1)
@@ -286,7 +288,8 @@ def verify_workflow(app, checkouts, binary):
                "Fixture history did not load")
     print("Ctrl+O opened the repository in the native GTK picker.", flush=True)
 
-    app.js("document.querySelector('#current').click()")
+    app.js("document.querySelector('#current').focus()")
+    app.key("Return")
     app.expect("!!document.querySelector('[role=dialog][aria-label=\"Switch branch\"]') "
                "&& document.querySelector('[role=dialog]').textContent.includes('feature/saved-places')",
                "The checkout button did not open the local branch picker")
@@ -295,6 +298,12 @@ def verify_workflow(app, checkouts, binary):
     app.key("Escape")
     app.expect("document.activeElement.id === 'current' && !document.querySelector('[role=dialog]')",
                "Closing the branch picker did not restore focus to the checkout button")
+    subprocess.run(["git", "-C", str(atlas_one), "stash", "push", "-m", "Branch picker fixture"],
+                   env=app.env, check=True, stdout=subprocess.DEVNULL)
+    app.js("document.querySelector('#refresh').click()")
+    app.expect("!document.querySelector('#changesNav .badge-dot')?.textContent.trim() "
+               "|| document.querySelector('#changesNav .badge-dot').textContent.trim() === '0'",
+               "The branch picker fixture did not clear its working changes")
     app.js("""
         document.querySelector('#current').click();
         const dialog = document.querySelector('[role=dialog][aria-label="Switch branch"]');
@@ -340,6 +349,9 @@ def verify_workflow(app, checkouts, binary):
     """)
     app.expect("document.querySelector('#current')?.textContent.trim() === 'main'",
                "Switching back to main did not update the checkout")
+    subprocess.run(["git", "-C", str(atlas_one), "stash", "pop"],
+                   env=app.env, check=True, stdout=subprocess.DEVNULL)
+    app.js("document.querySelector('#refresh').click()")
 
     app.js("document.querySelector('#changesNav').click()")
     app.expect("!!document.querySelector('.changes-view') "
@@ -562,6 +574,7 @@ def verify_workflow(app, checkouts, binary):
 
     verify_destination_pickers(app, checkouts)
     verify_compact_conflict_navigation(app, atlas_two)
+    verify_hunk_actions(app, atlas_two)
 
 
 def verify_destination_pickers(app, checkouts):
@@ -712,9 +725,115 @@ def verify_compact_conflict_navigation(app, repo):
            "button=>button.title==='clean-merge.txt').click()")
     app.expect("!!document.querySelector('.diff-viewer .patch-hunk')",
                "The staged merge file did not open in the diff pane")
+    app.expect("document.querySelectorAll('.changed-file[title=\"conflict-a.txt\"]').length === 1",
+               "The conflicted file appeared in multiple staging areas")
+    app.js("document.querySelector('.changed-file[title=\"conflict-a.txt\"]').click()")
+    app.expect("document.querySelector('[role=dialog][aria-label=\"Resolve conflict\"] textarea')"
+               "?.value.includes('<<<<<<<')", "The conflict editor did not show the working copy")
+    app.js("""
+        const dialog = document.querySelector('[role=dialog]');
+        [...dialog.querySelectorAll('button')].find(
+            button => button.textContent.trim() === 'Keep Theirs in conflict').click();
+    """)
+    app.expect("document.querySelector('[role=dialog] textarea')?.value === arguments[0]",
+               "Resolving the block did not keep the incoming text", "Incoming version\n")
+    app.js("""
+        const dialog = document.querySelector('[role=dialog]');
+        [...dialog.querySelectorAll('button')].find(
+            button => button.textContent.trim() === 'Stage resolution').click();
+    """)
+    wait(lambda: git("show", ":conflict-a.txt", check=False).stdout == b"Incoming version\n",
+         "The edited resolution did not stage")
+    app.expect("!document.querySelector('[role=dialog]')", "The conflict editor did not close")
     app.js("document.querySelector('.operation-banner.warning button').click()")
     app.expect("!!document.querySelector('[role=dialog][aria-label=\"Recover interrupted operation\"]')",
                "Conflict review did not open")
+    app.expect("document.querySelector('[role=dialog]')?.textContent.includes('conflict-b.txt')",
+               "Recovery review did not list the remaining conflict")
+    app.js("""
+        const dialog = document.querySelector('[role=dialog]');
+        [...dialog.querySelectorAll('button')].find(
+            button => button.textContent.includes('conflict-b.txt')).click();
+    """)
+    app.expect("document.querySelector('[role=dialog][aria-label=\"Resolve conflict\"] select')",
+               "Recovery review did not open the conflict editor")
+    app.js("""
+        const dialog = document.querySelector('[role=dialog]');
+        const select = dialog.querySelector('select');
+        select.value = 'ours';
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+        [...dialog.querySelectorAll('button')].find(
+            button => button.textContent.trim() === 'Stage resolution').click();
+    """)
+    wait(lambda: git("show", ":conflict-b.txt", check=False).stdout == b"Current version\n",
+         "The whole-file resolution did not stage")
+    app.expect("!document.querySelector('[role=dialog]')", "The conflict editor did not close")
+    assert not git("ls-files", "--unmerged").stdout
+    git("commit", "--no-edit")
+    print("Compact Local Changes and Recovery both stage the chosen conflict resolution.", flush=True)
+
+
+def verify_hunk_actions(app, repo):
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(repo), *args],
+                                       env=app.env, text=True)
+
+    patch_file = repo / "hunks.txt"
+    adjacent_file = repo / "other-edit.txt"
+    lines = [f"Original line {index}\n" for index in range(40)]
+    patch_file.write_text("".join(lines))
+    adjacent_file.write_text("Original other file\n")
+    git("add", "--", patch_file.name, adjacent_file.name)
+    git("commit", "-m", "Create separate hunk fixtures")
+    lines[5:7] = ["Picked addition\n", "Unpicked addition\n"]
+    lines[35] = "Keep second hunk\n"
+    patch_file.write_text("".join(lines))
+    adjacent_file.write_text("Keep unrelated edit\n")
+
+    app.js("document.querySelector('#changesNav').click(); document.querySelector('#refresh').click()")
+    app.expect("!!document.querySelector('.changed-file[title=\"hunks.txt\"]')",
+               "The two-hunk fixture did not load")
+    app.js("document.querySelector('.changed-file[title=\"hunks.txt\"]').click()")
+    app.expect("document.querySelectorAll('.worktree-diff .patch-hunk').length === 2",
+               "Expected two independently editable hunks")
+    app.js("""
+        const group = document.querySelector('[aria-label="Diff layout"]');
+        [...group.querySelectorAll('button')].find(button => button.textContent === 'Split').click();
+        const firstHunk = document.querySelector('.worktree-diff [data-hunk-index="0"]');
+        [...firstHunk.querySelectorAll('.split-lines button.add')].find(
+            button => button.textContent.includes('Picked addition')).click();
+        [...firstHunk.querySelectorAll('button')].find(
+            button => button.textContent.trim() === 'Stage selected lines').click();
+    """)
+    wait(lambda: "+Picked addition" in git("diff", "--cached", "--", patch_file.name),
+         "The line selected in Split view did not stage")
+    assert "Unpicked addition" not in git("diff", "--cached", "--", patch_file.name)
+
+    app.expect("document.querySelector('.worktree-diff [data-hunk-index=\"0\"]')"
+               "?.textContent.includes('Unpicked addition')", "The remaining unstaged patch did not load")
+    app.js("""
+        const firstHunk = document.querySelector('.worktree-diff [data-hunk-index="0"]');
+        [...firstHunk.querySelectorAll('.hunk-actions button')].find(
+            button => button.textContent.trim() === 'Discard hunk').click();
+    """)
+    app.expect("document.querySelector('[role=dialog][aria-label=\"Discard hunk\"]')"
+               "?.textContent.includes('Restore this hunk from the staged version')",
+               "The hunk review did not identify the staged restore source")
+    app.js("""
+        const dialog = document.querySelector('[role=dialog]');
+        [...dialog.querySelectorAll('button')].find(
+            button => button.textContent.trim() === 'Discard hunk').click();
+    """)
+    wait(lambda: "Unpicked addition" not in patch_file.read_text(),
+         "Discard did not remove the reviewed hunk")
+    app.expect("!document.querySelector('[role=dialog]') "
+               "&& !document.querySelector('.worktree-diff')?.textContent.includes('Unpicked addition')",
+               "The working diff did not update after discard")
+    assert "Picked addition" in patch_file.read_text()
+    assert "Keep second hunk" in patch_file.read_text()
+    assert adjacent_file.read_text() == "Keep unrelated edit\n"
+    assert "+Picked addition" in git("diff", "--cached", "--", patch_file.name)
+    print("Split-view line staging and hunk-only discard preserve the other edits.", flush=True)
 
 
 def verify_local_changes_discard(app, repo):

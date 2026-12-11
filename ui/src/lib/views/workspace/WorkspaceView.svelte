@@ -14,6 +14,7 @@
   import WelcomeCard from './WelcomeCard.svelte';
   import ManageReposSidebar from './ManageReposSidebar.svelte';
   import SampleRepoModal from '../../modals/SampleRepoModal.svelte';
+  let { onswitch }: { onswitch: () => void } = $props();
   let sampleOpen = $state(false);
   let showManage = $state(true);
   onMount(() => { void workspaceStore.load(); });
@@ -36,7 +37,7 @@
   <header class="workspace-top"><div class="brand"><span class="brand-mark">B</span>Branchwork</div>{#if workspaceStore.repos.length}<Button onclick={openFolder} variant="primary">{#snippet icon()}<FolderOpen size={15} />{/snippet}Open repository…</Button>{/if}</header>
   <main>
     <div class="workspace-heading"><div><h1>Workspace</h1><p class="muted">Repositories you have opened in Branchwork</p></div><div class="toolbar">
-      <Button onclick={() => router.checkout(workspaceStore.repos[0]?.id ?? '')} disabled={!workspaceStore.repos.length}><GitBranch size={15} /> Switch repository</Button>
+      <Button onclick={onswitch} disabled={!workspaceStore.repos.length}>{#snippet icon()}<GitBranch size={15} />{/snippet}Switch repository</Button>
       <IconButton label="Refresh repositories" onclick={() => workspaceStore.load(true)} disabled={workspaceStore.loading}><RefreshCw size={15} class={workspaceStore.loading ? 'spinning' : ''} /></IconButton>
     </div></div>
     {#if workspaceStore.error}<p id="workspace-error" class="error" role="alert">{workspaceStore.error}</p>{/if}

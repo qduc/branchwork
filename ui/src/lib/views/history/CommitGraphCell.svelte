@@ -1,10 +1,12 @@
 <script lang="ts">
   import type { CommitGraph } from '../../git/graph';
   let { graph, index }: { graph: CommitGraph; index: number } = $props();
-  const node = $derived(graph.nodes[index]);
-  const paths = $derived(graph.paths.filter(path => path.from.id === node?.id));
+  const row = $derived(graph.rows[index]);
 </script>
-<svg class="commit-graph" viewBox={`0 0 ${Math.max(64, graph.width * 14 + 8)} ${graph.rowHeight}`} aria-hidden="true">
-  {#each paths as path}<path d={`M ${path.from.x * 14 + 7} 18 C ${path.from.x * 14 + 7} 27, ${path.to.x * 14 + 7} 27, ${path.to.x * 14 + 7} 36`} class={`lane-${path.color + 1}`} />{/each}
-  {#if node}<circle cx={node.x * 14 + 7} cy="18" r="4" class={`lane-${node.color + 1}`} />{/if}
+<svg class="commit-graph" width={graph.width} height={graph.rowHeight} aria-hidden="true">
+  {#each row.paths as { from, to, color }}
+    {@const middle = (from.y + to.y) / 2}
+    <path d={`M ${from.x} ${from.y} C ${from.x} ${middle}, ${to.x} ${middle}, ${to.x} ${to.y}`} class={`lane-${color + 1}`} />
+  {/each}
+  <circle cx={row.lane} cy={graph.rowHeight / 2} r="4" class={`lane-${row.color + 1}`} />
 </svg>
