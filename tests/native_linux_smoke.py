@@ -678,6 +678,10 @@ def verify_destination_pickers(app, checkouts):
     app.expect("!document.querySelector('.explorer-sidebar .sidebar-bottom')?.textContent.includes('saved-places') "
                "&& !document.querySelector('[role=dialog]').textContent.includes(arguments[0])",
                "Removing the worktree left a stale registered checkout", str(worktree))
+    app.expect("document.querySelector('[role=dialog][aria-label=\"Worktrees\"] [role=status]')"
+               "?.textContent.includes('Worktree removed.') "
+               "&& !!document.querySelector('[role=dialog] button[aria-label=\"Close\"]:enabled')",
+               "The worktree manager did not finish refreshing after removal")
     app.key("Escape")
     app.expect("!document.querySelector('[role=dialog]')", "The worktree manager did not close")
 
@@ -773,7 +777,10 @@ def verify_destination_pickers(app, checkouts):
     app.js("(" + stash_file_button + ").click()")
     app.expect("document.querySelector('[role=dialog] .workflow-preview')?.textContent.includes('An untracked change')",
                "The saved untracked patch did not load")
+    app.expect("!!document.querySelector('[role=dialog] button[aria-label=\"Close\"]:enabled')",
+               "The stash preview was still busy after loading the file")
     app.key("Escape")
+    app.expect("!document.querySelector('[role=dialog]')", "The stash preview did not close")
 
     new_file.write_text("Staged content\n")
     subprocess.run(["git", "-C", str(new_file.parent), "add", "--", new_file.name],
@@ -1044,7 +1051,7 @@ def verify_diverged_sync_and_push_lease(app, repo):
                "?.placeholder === arguments[0]",
                "The Remotes control did not open the configured remote", str(bare))
     app.expect("""(() => {
-            const button = [...document.querySelectorAll('[role=dialog] footer button')]
+            const button = [...document.querySelectorAll('[role=dialog] footer button:enabled')]
                 .find(button => button.textContent.trim() === 'Close');
             if (!button) return false;
             const rect = button.getBoundingClientRect();
