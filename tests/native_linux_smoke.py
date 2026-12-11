@@ -242,6 +242,9 @@ def verify_workflow(app, checkouts, binary):
     app.expect("['welcome', 'welcome-open', 'welcome-clone', 'welcome-sample']"
                ".every(id => document.getElementById(id)?.getClientRects().length)",
                "First-run shortcuts did not appear")
+    app.js("document.querySelector('#welcome-clone').click()")
+    app.expect("document.activeElement.id === 'clone-source' && document.activeElement.closest('details')?.open",
+               "The first-run Clone shortcut did not open and focus the clone form")
     app.js("document.querySelector('#welcome-sample').click()")
     app.expect("!!document.querySelector('[role=dialog][aria-label=\"Try a sample repository\"]')",
                "Try a sample did not open its dialog")
@@ -488,14 +491,21 @@ def verify_workflow(app, checkouts, binary):
                           "Commit diff did not load")
     title = app.js("return document.querySelector('.diff-overlay header strong')?.textContent")
     selected_line = app.js("""
-        const line = document.querySelector('.diff-overlay .unified-lines .diff-code.add, '
-            + '.diff-overlay .unified-lines .diff-code.del');
+        const line = [...document.querySelectorAll('.diff-overlay .diff-code.add [data-review-side="after"]')]
+            .find(button => button.getClientRects().length);
         line.click();
-        return line.textContent;
+        return line.getAttribute('aria-label');
     """)
-    app.expect("document.querySelector('.diff-overlay .diff-code[aria-pressed=true]')"
-               "?.textContent === arguments[0]",
+    app.expect("document.querySelector('.diff-overlay .review-line[aria-pressed=true]')"
+               "?.getAttribute('aria-label') === arguments[0]",
                "Selecting a commit diff line did not retain its review state", selected_line)
+    app.js("[...document.querySelectorAll('.diff-overlay button')].find("
+           "button=>button.textContent.trim()==='Inspect lines').click()")
+    app.expect("document.querySelector('[role=dialog][aria-label=\"Line inspection\"]')?.textContent.includes(arguments[0])",
+               "The selected diff line did not open inspection for its file", title)
+    app.key("Escape")
+    app.expect("!document.querySelector('[role=dialog]') && !!document.querySelector('.diff-overlay')",
+               "Escape did not return from line inspection to the committed diff")
 
     app.open_repo(atlas_two)
     def git(*args):
@@ -576,6 +586,14 @@ def verify_workflow(app, checkouts, binary):
     app.js("document.querySelector('[aria-label=\"Hide sidebar\"]').click()")
     app.expect("!document.querySelector('.explorer-sidebar')",
                "Compact navigation did not hide the sidebar")
+    app.expect("""
+        (() => {
+            const inspector = document.querySelector('.commit-inspector');
+            const search = inspector?.querySelector('.search-input');
+            return search && inspector.scrollWidth === inspector.clientWidth
+                && search.getBoundingClientRect().right <= inspector.getBoundingClientRect().right;
+        })()
+    """, "The compact commit inspector clipped the changed-file search")
     app.js("document.querySelector('[aria-label=\"Show sidebar\"]').click()")
     app.expect("!!document.querySelector('.explorer-sidebar')",
                "Compact navigation did not restore the sidebar")
@@ -623,7 +641,46 @@ def verify_destination_pickers(app, checkouts):
     wait(lambda: (worktree / ".git").is_file(), "Worktree was not created at selected path")
     app.expect("document.querySelector('[role=dialog]')?.textContent.includes(arguments[0])",
                "The new worktree was not displayed", str(worktree))
+    app.js("""
+        const row = [...document.querySelectorAll('[role=dialog] .workflow-list section')].find(
+            section => section.textContent.includes(arguments[0]));
+        [...row.querySelectorAll('button')].find(button => button.textContent.trim() === 'Remove…').click();
+    """, str(worktree))
+    app.expect("document.querySelector('[role=dialog]')?.textContent.includes('Remove this worktree?')",
+               "Worktree removal did not request confirmation")
+    assert (worktree / ".git").is_file(), "The worktree was removed before confirmation"
+    app.js("[...document.querySelectorAll('[role=dialog] button')].find("
+           "button=>button.textContent.trim()==='Cancel').click()")
+    app.js("""
+        const row = [...document.querySelectorAll('[role=dialog] .workflow-list section')].find(
+            section => section.textContent.includes(arguments[0]));
+        [...row.querySelectorAll('button')].find(button => button.textContent.trim() === 'Open').click();
+    """, str(worktree))
+    app.expect("document.querySelector('#repo')?.textContent.includes('saved-places') "
+               "&& document.querySelector('.explorer-sidebar .sidebar-bottom')?.textContent.includes('saved-places')",
+               "Opening the worktree did not update the saved checkout list")
+    app.js("document.querySelector('#repo').click()")
+    app.expect("[...document.querySelectorAll('[role=option]')].some(row=>row.textContent.includes('atlas-one'))",
+               "The repository switcher did not include the original checkout")
+    app.js("[...document.querySelectorAll('[role=option]')].find(row=>row.textContent.includes('atlas-one')).click()")
+    app.expect("document.querySelector('#repo')?.textContent.includes('atlas-one')",
+               "The worktree could not switch back to its original checkout")
+    app.js("document.querySelector('#worktreesNav').click()")
+    app.expect("[...document.querySelectorAll('[role=dialog] .workflow-list section')].some("
+               "section=>section.textContent.includes(arguments[0]))", "The worktree list did not reload", str(worktree))
+    app.js("""
+        const row = [...document.querySelectorAll('[role=dialog] .workflow-list section')].find(
+            section => section.textContent.includes(arguments[0]));
+        [...row.querySelectorAll('button')].find(button => button.textContent.trim() === 'Remove…').click();
+    """, str(worktree))
+    app.js("[...document.querySelectorAll('[role=dialog] button')].find("
+           "button=>button.textContent.trim()==='Remove worktree').click()")
+    wait(lambda: not worktree.exists(), "The reviewed worktree was not removed")
+    app.expect("!document.querySelector('.explorer-sidebar .sidebar-bottom')?.textContent.includes('saved-places') "
+               "&& !document.querySelector('[role=dialog]').textContent.includes(arguments[0])",
+               "Removing the worktree left a stale registered checkout", str(worktree))
     app.key("Escape")
+    app.expect("!document.querySelector('[role=dialog]')", "The worktree manager did not close")
 
     app.js("document.querySelector('.brand-button').click()")
     app.expect("location.pathname.endsWith('index.html') && location.search.includes('overview=1') "
@@ -668,18 +725,50 @@ def verify_destination_pickers(app, checkouts):
     app.js("document.querySelector('#changesNav').click(); document.querySelector('#refresh').click()")
     app.expect("document.querySelector('.changed-files-scroll')?.textContent.includes('untracked.txt')",
                "The untracked file was not exposed in Local Changes")
-    subprocess.run(["git", "-C", str(clone), "stash", "push", "-u", "-m", "native smoke"],
-                   env=app.env, check=True, stdout=subprocess.DEVNULL)
-    app.js("document.querySelector('#refresh').click()")
-    app.expect("!document.querySelector('.changed-files-scroll')?.textContent.includes('untracked.txt')",
-               "The new file was not saved to a stash")
+    app.js("document.querySelector('[aria-label=\"Show sidebar\"]')?.click()")
+    app.expect("!!document.querySelector('.explorer-sidebar')", "The stash sidebar was unavailable")
+    app.js("""
+        const disclosure = [...document.querySelectorAll('.explorer-sidebar .disclosure-heading button')]
+            .find(button => button.textContent.trim().startsWith('Stashes'));
+        if (disclosure.getAttribute('aria-expanded') === 'false') disclosure.click();
+    """)
+    app.expect("[...document.querySelectorAll('.explorer-sidebar button')].some("
+               "button => button.textContent.trim() === 'Review stashes…')",
+               "The stash disclosure did not open")
     app.js("""
         [...document.querySelectorAll('.explorer-sidebar button')].find(
             button=>button.textContent.trim()==='Review stashes…').click();
     """)
     app.expect("document.querySelector('[role=dialog][aria-label=\"Stash preview\"]')"
+               "?.textContent.includes('No saved stashes')", "The stash list did not load")
+    app.js("""
+        const dialog = document.querySelector('[role=dialog][aria-label="Stash preview"]');
+        [...dialog.querySelectorAll('button')].find(button=>button.textContent.trim()==='Stash changes…').click();
+    """)
+    app.expect("!!document.querySelector('[role=dialog][aria-label=\"Save stash\"] input[type=checkbox]:enabled')",
+               "The stash review did not load")
+    app.js("""
+        const dialog = document.querySelector('[role=dialog][aria-label="Save stash"]');
+        const name = dialog.querySelector('input:not([type=checkbox])');
+        name.value = 'native smoke';
+        name.dispatchEvent(new Event('input', {bubbles: true}));
+        dialog.querySelector('input[type=checkbox]').click();
+    """)
+    app.expect("document.querySelector('[role=dialog][aria-label=\"Save stash\"]')"
+               "?.textContent.includes('untracked.txt')", "The stash review omitted the untracked file")
+    app.js("""
+        const dialog = document.querySelector('[role=dialog][aria-label="Save stash"]');
+        [...dialog.querySelectorAll('button')].find(button=>button.textContent.trim()==='Save stash').click();
+    """)
+    wait(lambda: not new_file.exists(), "The new file was not saved to a stash")
+    app.expect("document.querySelector('[role=dialog][aria-label=\"Stash preview\"]')"
                "?.textContent.includes('native smoke')",
                "The stash preview did not list the saved change")
+    app.expect("!!document.querySelector('[role=dialog][aria-label=\"Stash preview\"] button.file:enabled')",
+               "The stash preview did not list its files")
+    app.js("document.querySelector('[role=dialog][aria-label=\"Stash preview\"] button.file').click()")
+    app.expect("document.querySelector('[role=dialog] .workflow-preview')?.textContent.includes('An untracked change')",
+               "The saved untracked patch did not load")
     app.key("Escape")
 
     new_file.write_text("Staged content\n")
@@ -772,7 +861,8 @@ def verify_compact_conflict_navigation(app, repo):
                "Recovery review did not open the conflict editor")
     app.js("""
         const dialog = document.querySelector('[role=dialog]');
-        const select = dialog.querySelector('select');
+        const select = [...dialog.querySelectorAll('select')].find(
+            input => [...input.options].some(option => option.value === 'ours'));
         select.value = 'ours';
         select.dispatchEvent(new Event('change', {bubbles: true}));
         [...dialog.querySelectorAll('button')].find(
@@ -883,7 +973,8 @@ def verify_local_changes_discard(app, repo):
     """)
     app.expect("[...document.querySelectorAll('[role=dialog] input[type=checkbox]:checked')]"
                ".map(input=>input.value).join(',') === 'docs/trails.md' "
-               "&& !!document.querySelector('[role=dialog] button:not(:disabled)')",
+               "&& [...document.querySelectorAll('[role=dialog] button')].some("
+               "button=>button.textContent.trim()==='Discard selected changes' && !button.disabled)",
                "Single-file discard review did not finish")
     app.js("[...document.querySelectorAll('[role=dialog] button')].find("
            "button=>button.textContent.includes('Discard selected changes')).click()")
@@ -908,7 +999,9 @@ def verify_local_changes_discard(app, repo):
         }
     """)
     app.expect("[...document.querySelectorAll('[role=dialog] input[type=checkbox]:checked')]"
-               ".map(input=>input.value).join(',') === 'README.md'",
+               ".map(input=>input.value).join(',') === 'README.md' "
+               "&& [...document.querySelectorAll('[role=dialog] button')].some("
+               "button=>button.textContent.trim()==='Discard selected changes' && !button.disabled)",
                "Bulk discard review did not isolate the tracked file")
     app.js("[...document.querySelectorAll('[role=dialog] button')].find("
            "button=>button.textContent.includes('Discard selected changes')).click()")
@@ -940,6 +1033,27 @@ def verify_diverged_sync_and_push_lease(app, repo):
     amended = git("rev-parse", "HEAD")
 
     app.js("document.querySelector('#refresh').click()")
+    app.expect("document.querySelector('#current')?.textContent.trim() === 'feature/rewrite-sync'",
+               "The checkout did not refresh before reviewing its upstream")
+    app.js("document.querySelector('.activity-rail [aria-label=\"Remotes\"]').click()")
+    app.expect("document.querySelector('[role=dialog][aria-label=\"Remotes\"] input[placeholder]')"
+               "?.placeholder === arguments[0]",
+               "The Remotes control did not open the configured remote", str(bare))
+    app.expect("""
+        (() => {
+            const button = [...document.querySelectorAll('[role=dialog] footer button')]
+                .find(button => button.textContent.trim() === 'Close');
+            if (!button) return false;
+            const rect = button.getBoundingClientRect();
+            return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        })()
+    """, "Notifications covered the Remotes dialog footer")
+    app.key("Escape")
+    for direction, subject in (("Outgoing", "Amended feature commit"), ("Incoming", "Original feature commit")):
+        app.js("document.querySelector('[aria-label=\"' + arguments[0] + ' commits\"]').click()", direction)
+        app.expect("document.querySelector('[role=dialog][aria-label=\"Branch divergence\"] .workflow-list')"
+                   "?.textContent.includes(arguments[0])", f"{direction} history did not show the reviewed commit", subject)
+        app.key("Escape")
     app.js("[...document.querySelectorAll('.checkout-top button')].find("
            "button=>button.textContent.trim()==='Sync').click()")
     app.expect("document.querySelector('[role=dialog][aria-label=\"Synchronize repository\"]')"
@@ -966,35 +1080,15 @@ def verify_diverged_sync_and_push_lease(app, repo):
     app.js("document.querySelector('#changesNav').click(); document.querySelector('#refresh').click()")
     app.expect("document.querySelector('.changed-files-scroll')?.textContent.includes('temp-scratch.txt')",
                "The untracked file did not appear in Local Changes")
-    app.js("""
-        window.untrackedDeleteStarted = true;
-        (async () => {
-            const checkout = new URL(location.href).searchParams.get('repo');
-            const invoke = window.__TAURI__.core.invoke;
-            const request = async (method, path) => {
-                const result = await invoke('desktop_request', {method, path, body:null});
-                if (result.status >= 400) throw new Error(result.body || String(result.status));
-                return result.body ? JSON.parse(result.body) : null;
-            };
-            const base = `/r/${encodeURIComponent(checkout)}/api`;
-            const status = await request('GET', `${base}/status`);
-            const query = new URLSearchParams({
-                file:'temp-scratch.txt', tree:status.tree, head:status.head,
-                currentRef:status.currentRef
-            });
-            const review = await request('GET', `${base}/delete-untracked?${query}`);
-            query.set('token', review.token);
-            await invoke('desktop_request', {
-                method:'POST', path:`${base}/delete-untracked?${query}`, body:''
-            });
-            window.untrackedDeleteStarted = false;
-        })().catch(error => {
-            window.untrackedDeleteStarted = false;
-            window.untrackedDeleteError = error.message;
-        });
-    """)
-    app.expect("window.untrackedDeleteStarted === false && !window.untrackedDeleteError",
-               "The untracked file was not deleted through the reviewed Git API")
+    app.js("document.querySelector('[aria-label=\"Delete untracked file: temp-scratch.txt\"]').click()")
+    app.expect("document.querySelector('[role=dialog][aria-label=\"Delete untracked files\"]')"
+               "?.textContent.includes('temp-scratch.txt')", "The delete review did not list the untracked file")
+    assert scratch_file.exists(), "The untracked file was deleted before confirmation"
+    app.expect("[...document.querySelectorAll('[role=dialog] button')].some("
+               "button=>button.textContent.trim()==='Delete file' && !button.disabled)",
+               "The reviewed untracked deletion did not become available")
+    app.js("[...document.querySelectorAll('[role=dialog] button')].find("
+           "button=>button.textContent.trim()==='Delete file').click()")
     wait(lambda: not scratch_file.exists(), "Untracked file was not deleted from disk")
     app.js("document.querySelector('#refresh').click()")
     app.expect("!document.querySelector('.changed-files-scroll')?.textContent.includes('temp-scratch.txt')",
