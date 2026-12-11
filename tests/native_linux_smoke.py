@@ -583,7 +583,8 @@ def verify_destination_pickers(app, checkouts):
         path.mkdir(parents=True)
 
     app.js("""
-        document.querySelector('#worktreesNav').closest('details').open = true;
+        const worktreesDisclosure = document.querySelector('#worktreesNav').closest('details');
+        if (worktreesDisclosure) worktreesDisclosure.open = true;
         document.querySelector('#worktreesNav').click();
     """)
     app.expect("document.querySelector('[data-browse-parent]')?.disabled === false",
