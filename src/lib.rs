@@ -634,6 +634,8 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
         ("GET" | "POST", "/api/rewrite") => rewrite::handle(repo,&r),
         ("GET" | "POST", "/api/stashes") => stashes::handle(repo,&r),
         ("GET" | "POST", "/api/discard-unstaged") => index_ops::discard_unstaged(repo,&r),
+        ("GET" | "POST", "/api/discard-hunk") => index_ops::discard_hunk(repo,&r),
+        ("GET" | "POST", "/api/delete-untracked") => index_ops::delete_untracked(repo,&r),
         ("POST", "/api/index") => index_ops::handle(repo,&r),
         ("POST", "/api/file-patch") => file_patch::handle(repo,&r),
         ("GET" | "POST", "/api/reset") => reset::handle(repo,&r),

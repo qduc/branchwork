@@ -836,6 +836,51 @@ def verify_diverged_sync_and_push_lease(app, repo):
          "Force push with lease did not update the remote feature branch")
     print("Diverged branch sync warns on Push and updates remote safely via Force push with lease.", flush=True)
 
+    # Verify single untracked file deletion from the diff header.
+    scratch_file = repo / "temp-scratch.txt"
+    scratch_file.write_text("Disposable scratch\n")
+    app.js("document.querySelector('#changesNav').click()")
+    app.js("document.querySelector('#refresh').click()")
+    app.expect("[...document.querySelectorAll('#changesFiles button.file[data-unstaged]')]"
+               ".some(button => button.title === 'temp-scratch.txt')",
+               "Untracked file did not appear in Local Changes")
+    app.js("""
+        [...document.querySelectorAll('#changesFiles button.file[data-unstaged]')].find(
+            button => button.title === 'temp-scratch.txt').click();
+    """)
+    app.expect("!!document.querySelector('#deleteUntrackedFile')",
+               "Direct Delete button did not appear for untracked file")
+    app.js("document.querySelector('#deleteUntrackedFile').click()")
+    app.expect("document.querySelector('.discard-dialog [data-delete]')?.disabled === false"
+               " && document.querySelector('.discard-dialog').textContent.includes('temp-scratch.txt')",
+               "Delete untracked file review dialog did not load")
+    app.js("document.querySelector('.discard-dialog [data-delete]').click()")
+    wait(lambda: not scratch_file.exists(), "Untracked file was not deleted from disk")
+    app.expect("![...document.querySelectorAll('#changesFiles button.file[data-unstaged]')]"
+               ".some(button => button.title === 'temp-scratch.txt')",
+               "Deleted untracked file remained in Local Changes after refresh")
+
+    # Verify Detached HEAD orientation banner and direct Create branch here recovery.
+    git("checkout", "--detach", "HEAD")
+    app.expect("document.querySelector('#batchStage')?.disabled === false",
+               "Local Changes remained busy after deleting untracked file")
+    app.js("document.querySelector('#refresh').click()")
+    app.expect("!!document.querySelector('.detached-banner:not([hidden])')"
+               " && document.querySelector('.detached-banner').textContent.includes('Create branch here…')",
+               "Detached HEAD banner did not appear with Create branch here action")
+    app.js("document.querySelector('.detached-banner .primary').click()")
+    app.expect("!!document.querySelector('dialog[open] input:not([type=checkbox])')",
+               "Create branch here dialog did not open from Detached HEAD banner")
+    app.js("""
+        const input = document.querySelector('dialog[open] input:not([type=checkbox])');
+        input.value = 'saved-from-detached';
+        document.querySelector('dialog[open] form').requestSubmit();
+    """)
+    app.expect("document.querySelector('.detached-banner')?.hidden === true",
+               "Detached HEAD banner did not hide after creating and switching to a branch")
+    assert git("branch", "--show-current") == "saved-from-detached"
+    print("Untracked file deletion and Detached HEAD recovery banner work end-to-end.", flush=True)
+
 
 def run(binary):
     with tempfile.TemporaryDirectory(prefix="branchwork-native-") as directory, ExitStack() as stack:

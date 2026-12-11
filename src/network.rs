@@ -857,11 +857,12 @@ fn delete_remote_branch(repo: &Path, r: &Request, s: &Selection) -> Result<Strin
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum UpstreamAction { Fetch, Update, PullRebase, SwitchUpdate, SwitchRebase }
+enum UpstreamAction { Fetch, Update, PullRebase, PullMerge, SwitchUpdate, SwitchRebase }
 
 impl UpstreamAction {
     fn switches(self) -> bool { matches!(self, Self::SwitchUpdate | Self::SwitchRebase) }
     fn rebases(self) -> bool { matches!(self, Self::PullRebase | Self::SwitchRebase) }
+    fn merges(self) -> bool { matches!(self, Self::PullMerge) }
 }
 
 enum UpdateOutcome { Complete, Diverged, Paused, StoppedAfterSwitch(String) }
@@ -895,7 +896,7 @@ fn integrate_upstream(repo: &Path, active: &ActiveOperation<'_>, s: &Selection, 
         require_clean_tree(repo)?;
         rewrite::guard_rebase_checkout(repo, &s.oid, &tip)?;
     }
-    if !action.rebases() {
+    if !action.rebases() && !action.merges() {
         let already_contains_upstream = ancestor(repo, &tip, &s.oid)?;
         if !already_contains_upstream && !ancestor(repo, &s.oid, &tip)? {
             return Ok(UpdateOutcome::Diverged);
@@ -927,6 +928,10 @@ fn integrate_upstream(repo: &Path, active: &ActiveOperation<'_>, s: &Selection, 
             active.message("Rebasing the local branch…");
             run(repo, &["-c", "rebase.autoSquash=false", "-c", "rebase.updateRefs=false", "rebase",
                 "--merge", "--no-autostash", "--no-fork-point", "--no-rebase-merges", "--", &tip])?;
+        } else if action.merges() {
+            active.message("Merging upstream into the local branch…");
+            run(repo, &["merge", "--no-edit", "--no-squash", "--no-autostash",
+                "--no-overwrite-ignore", "--", &tip])?;
         } else if s.current || action.switches() {
             active.message("Fast-forwarding the local branch…");
             run(repo, &["merge", "--ff-only", "--no-squash", "--commit", "--no-autostash",
@@ -945,6 +950,7 @@ fn integrate_upstream(repo: &Path, active: &ActiveOperation<'_>, s: &Selection, 
     match integrated {
         Ok(()) => Ok(UpdateOutcome::Complete),
         Err(_) if action.rebases() && actions::operation(repo).is_ok_and(|op| op == "rebase") => Ok(UpdateOutcome::Paused),
+        Err(_) if action.merges() && actions::operation(repo).is_ok_and(|op| op == "merge") => Ok(UpdateOutcome::Paused),
         Err(reason) if action.switches() => Ok(UpdateOutcome::StoppedAfterSwitch(reason)),
         Err(reason) => Err(reason),
     }
@@ -956,6 +962,7 @@ fn update_from_upstream(repo: &Path, s: &Selection, action: UpstreamAction) -> R
     let (kind, success, failure) = match action {
         UpstreamAction::Fetch => ("fetch", "Remote-tracking branch fetched.", "Git could not fetch the branch."),
         UpstreamAction::PullRebase => ("pull", "Branch rebased onto its upstream.", "Git could not complete the pull with rebase."),
+        UpstreamAction::PullMerge => ("pull", "Upstream merged into local branch.", "Git could not complete the pull with merge."),
         UpstreamAction::SwitchRebase => ("pull", "Switched and rebased onto upstream.", "Git could not switch and pull with rebase."),
         UpstreamAction::SwitchUpdate => ("fetch", "Switched and updated from upstream.", "Git could not switch and update the branch."),
         UpstreamAction::Update => ("fetch", "Local branch updated.", "Git could not update the local branch."),
@@ -968,7 +975,7 @@ fn update_from_upstream(repo: &Path, s: &Selection, action: UpstreamAction) -> R
         }
         Ok(UpdateOutcome::Diverged) => {
             let message = if s.current {
-                "The branches have diverged. Use Pull with rebase to review replaying local commits onto the upstream."
+                "The branches have diverged. Use Pull with rebase or Pull with merge to integrate upstream commits."
             } else {
                 "The branches have diverged. Use Switch and pull with rebase in Remote actions to replay local commits."
             };
@@ -976,7 +983,11 @@ fn update_from_upstream(repo: &Path, s: &Selection, action: UpstreamAction) -> R
             return Err(message.into());
         }
         Ok(UpdateOutcome::Paused) => {
-            let message = "Rebase paused. Review Local Changes to continue or abort.";
+            let message = if action.merges() {
+                "Merge paused. Review Local Changes to continue or abort."
+            } else {
+                "Rebase paused. Review Local Changes to continue or abort."
+            };
             active.finish(Completion::Paused, message);
             (true, true, message.to_owned())
         }
@@ -1022,9 +1033,9 @@ pub(super) fn api(repo: &Path, r: &Request) -> Result<String> {
         let push_lease = s.push && upstream_oid.is_some();
         return Ok(format!(concat!("{{\"kind\":{},\"checkout\":{},\"fetch\":{},\"update\":{},\"current\":{},\"worktree\":{},",
             "\"switch-update\":{},\"switch-rebase\":{},",
-            "\"pull-rebase\":{},\"push\":{},\"push-lease\":{},\"publish\":{},\"delete-remote\":{},\"head\":{},\"oid\":{},\"upstreamOid\":{},\"remote\":{},\"branch\":{},\"ticket\":{},\"counts\":{}}}"),
+            "\"pull-rebase\":{},\"pull-merge\":{},\"push\":{},\"push-lease\":{},\"publish\":{},\"delete-remote\":{},\"head\":{},\"oid\":{},\"upstreamOid\":{},\"remote\":{},\"branch\":{},\"ticket\":{},\"counts\":{}}}"),
             json(s.kind), s.checkout, s.fetch, s.update, s.current, json(&s.worktree), can_switch, can_switch,
-            s.current, s.push, push_lease, s.publish, s.delete_remote, json(&s.head), json(&s.oid),
+            s.current, s.current, s.push, push_lease, s.publish, s.delete_remote, json(&s.head), json(&s.oid),
             json(upstream_oid.as_deref().unwrap_or("")), json(&s.remote), json(branch), json(&s.ticket), counts));
     }
     reviewed_selection(r, &s)?;
@@ -1040,6 +1051,7 @@ pub(super) fn api(repo: &Path, r: &Request) -> Result<String> {
         "fetch" if s.fetch => return update_from_upstream(repo, &s, UpstreamAction::Fetch),
         "update" if s.update => return update_from_upstream(repo, &s, UpstreamAction::Update),
         "pull-rebase" if s.current => return update_from_upstream(repo, &s, UpstreamAction::PullRebase),
+        "pull-merge" if s.current => return update_from_upstream(repo, &s, UpstreamAction::PullMerge),
         "switch-update" if s.update && !s.current => return update_from_upstream(repo, &s, UpstreamAction::SwitchUpdate),
         "switch-rebase" if s.update && !s.current => return update_from_upstream(repo, &s, UpstreamAction::SwitchRebase),
         "push" if s.push => {

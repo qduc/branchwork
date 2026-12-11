@@ -2035,7 +2035,10 @@ fn desktop_force_push_with_lease_protects_default_branch_and_stale_tips() {
 
     // Simulate another collaborator pushing to origin/topic so the lease is stale.
     let tree = git(&remote, &["rev-parse", &format!("{pushed_topic}^{{tree}}")]);
-    let collaborator = git(&remote, &["commit-tree", tree.trim(), "-p", &pushed_topic, "-m", "Collaborator update"]);
+    let collaborator = git(&remote, &[
+        "-c", "user.name=Test", "-c", "user.email=test@example.com",
+        "commit-tree", tree.trim(), "-p", &pushed_topic, "-m", "Collaborator update",
+    ]);
     git(&remote, &["update-ref", "refs/heads/topic", collaborator.trim()]);
     let stale_lease = format!(
         "{}&expectedUpstream={pushed_topic}",
@@ -2064,4 +2067,128 @@ fn desktop_force_push_with_lease_protects_default_branch_and_stale_tips() {
     assert_ne!(blocked_main.status, 200);
     assert!(String::from_utf8_lossy(&blocked_main.body).contains("default branch cannot be force-pushed"));
     assert_eq!(git(&remote, &["rev-parse", "refs/heads/main"]).trim(), pushed_main);
+}
+
+#[test]
+fn desktop_discards_single_hunk_preserving_other_hunks_and_index() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "discard-hunk", &["notes.txt"]);
+    let base: String = (1..=15).map(|i| format!("line {i}\n")).collect();
+    fs::write(repo.join("notes.txt"), &base).unwrap();
+    git(&repo, &["commit", "-am", "Baseline"]);
+
+    // Edit both top and bottom so Git produces two distinct hunks.
+    let edited = base
+        .replace("line 1\n", "line 1 staged-and-edited\n")
+        .replace("line 15\n", "line 15 keep-me\n");
+    fs::write(repo.join("notes.txt"), &edited).unwrap();
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let api = format!("/r/{id}/api");
+    let state = json(workspace.request("GET", &format!("{api}/status"), vec![]));
+    let patch = json(workspace.request("GET", &format!("{api}/patch?file=notes.txt&area=unstaged&mode=snapshot&patchPage=0"), vec![]));
+    let snapshot = patch.split_once("\"token\":\"").unwrap().1.split('"').next().unwrap().replace(':', "%3A");
+    let route = format!(
+        "{api}/discard-hunk?file=notes.txt&hunk=0&tree={}&head={}&currentRef=refs%2Fheads%2Fmain&snapshot={snapshot}",
+        object_id(&state, "tree"), object_id(&state, "head")
+    );
+    let reviewed = json(workspace.request("GET", &route, vec![]));
+    assert!(reviewed.contains("\"staged\":false") && reviewed.contains("\"header\":\"@@ "), "{reviewed}");
+    let token = reviewed.split_once("\"token\":\"").unwrap().1.split('"').next().unwrap();
+    assert_eq!(json(workspace.request("POST", &format!("{route}&token={token}"), vec![])), "{\"ok\":true}");
+
+    let after = fs::read_to_string(repo.join("notes.txt")).unwrap();
+    assert!(after.starts_with("line 1\n"), "{after}");
+    assert!(after.ends_with("line 15 keep-me\n"), "{after}");
+    assert_eq!(git(&repo, &["write-tree"]).trim(), object_id(&state, "tree"));
+}
+
+#[test]
+fn desktop_deletes_reviewed_untracked_files_and_rejects_tracked_or_stale() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "delete-untracked", &["tracked.txt"]);
+    fs::write(repo.join("scratch-a.txt"), "alpha\n").unwrap();
+    fs::write(repo.join("scratch-b.txt"), "beta\n").unwrap();
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let api = format!("/r/{id}/api");
+    let state = json(workspace.request("GET", &format!("{api}/status"), vec![]));
+    let base = format!(
+        "{api}/delete-untracked?tree={}&head={}&currentRef=refs%2Fheads%2Fmain",
+        object_id(&state, "tree"), object_id(&state, "head")
+    );
+
+    // Tracked files must be rejected.
+    assert_ne!(workspace.request("GET", &format!("{base}&file=tracked.txt"), vec![]).status, 200);
+
+    // Single-file review rejects deletion if file content changes before apply.
+    let single_url = format!("{base}&file=scratch-a.txt");
+    let reviewed = json(workspace.request("GET", &single_url, vec![]));
+    assert!(reviewed.contains("\"path\":\"scratch-a.txt\"") && reviewed.contains("\"bytes\":6"), "{reviewed}");
+    let stale_token = reviewed.split_once("\"token\":\"").unwrap().1.split('"').next().unwrap();
+    fs::write(repo.join("scratch-a.txt"), "modified after review\n").unwrap();
+    assert_ne!(workspace.request("POST", &format!("{single_url}&token={stale_token}"), vec![]).status, 200);
+    assert!(repo.join("scratch-a.txt").exists());
+
+    // Batch review + apply deletes both untracked files and leaves tracked file intact.
+    let selection = b"scratch-a.txt\0scratch-b.txt".to_vec();
+    let batch = json(workspace.request("POST", &format!("{base}&mode=review"), selection.clone()));
+    let batch_token = batch.split_once("\"token\":\"").unwrap().1.split('"').next().unwrap();
+    assert_eq!(
+        json(workspace.request("POST", &format!("{base}&mode=apply&token={batch_token}"), selection)),
+        "{\"ok\":true}"
+    );
+    assert!(!repo.join("scratch-a.txt").exists());
+    assert!(!repo.join("scratch-b.txt").exists());
+    assert_eq!(fs::read_to_string(repo.join("tracked.txt")).unwrap(), "edited contents\n");
+}
+
+#[test]
+fn desktop_pull_merge_integrates_diverged_upstream_and_pauses_on_conflict() {
+    let scratch = Scratch::new();
+    let remote = scratch.0.join("origin.git");
+    fs::create_dir(&remote).unwrap();
+    git(&remote, &["init", "--bare", "--initial-branch=main"]);
+    let repo = create_checkout(&scratch.0, "pull-merge", &["shared.txt"]);
+    git(&repo, &["checkout", "--", "shared.txt"]);
+    git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    git(&repo, &["push", "-u", "origin", "main"]);
+
+    // Create a clean diverged commit on remote (different file) and local commit.
+    let other = scratch.0.join("other");
+    git(&scratch.0, &["clone", remote.to_str().unwrap(), other.to_str().unwrap()]);
+    fs::write(other.join("remote-only.txt"), "from remote\n").unwrap();
+    git(&other, &["add", "--", "remote-only.txt"]);
+    git(&other, &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Remote commit"]);
+    git(&other, &["push", "origin", "main"]);
+
+    fs::write(repo.join("local-only.txt"), "from local\n").unwrap();
+    git(&repo, &["add", "--", "local-only.txt"]);
+    git(&repo, &["commit", "-m", "Local commit"]);
+
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let api = format!("/r/{id}/api/network");
+    let review = json(workspace.request("GET", &format!("{api}?ref=refs%2Fheads%2Fmain&counts=1"), vec![]));
+    assert!(review.contains("\"pull-merge\":true"), "{review}");
+    let merge_url = network_review(&format!("{api}?ref=refs%2Fheads%2Fmain&op=pull-merge"), &review);
+    let merged = json(workspace.request("POST", &merge_url, vec![]));
+    assert!(merged.contains("\"ok\":true") && merged.contains("\"paused\":false"), "{merged}");
+    assert!(repo.join("remote-only.txt").exists() && repo.join("local-only.txt").exists());
+    git(&repo, &["push", "origin", "main"]);
+
+    // Now create a conflicting diverged edit on shared.txt and verify pull-merge pauses for conflict recovery.
+    git(&other, &["pull", "origin", "main"]);
+    fs::write(other.join("shared.txt"), "remote conflict side\n").unwrap();
+    git(&other, &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-am", "Remote conflict"]);
+    git(&other, &["push", "origin", "main"]);
+
+    fs::write(repo.join("shared.txt"), "local conflict side\n").unwrap();
+    git(&repo, &["commit", "-am", "Local conflict"]);
+    let review2 = json(workspace.request("GET", &format!("{api}?ref=refs%2Fheads%2Fmain&counts=1"), vec![]));
+    let merge_conflict = network_review(&format!("{api}?ref=refs%2Fheads%2Fmain&op=pull-merge"), &review2);
+    let paused = json(workspace.request("POST", &merge_conflict, vec![]));
+    assert!(paused.contains("\"ok\":true") && paused.contains("\"paused\":true"), "{paused}");
+    let op_state = json(workspace.request("GET", &format!("/r/{id}/api/action?op=state&scope=operation"), vec![]));
+    assert!(op_state.contains("\"operation\":\"merge\"") && op_state.contains("\"conflicts\":[\"shared.txt\"]"), "{op_state}");
 }

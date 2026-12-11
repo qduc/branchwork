@@ -72,7 +72,10 @@
   }
 
   function discardAction(file,area,opener) {
-    if (area!=='unstaged'||s.status.untracked?.includes(file)) return [];
+    if (area!=='unstaged') return [];
+    if (s.status.untracked?.includes(file)) {
+      return [['Delete untracked file…',()=>reviewDeleteUntracked({files:[file]},opener)]];
+    }
     const shown=s.active?.file===file&&s.active.area===area&&$('workPatch')?.dataset.loaded==='true';
     return [['Discard unstaged changes…',()=>reviewDiscard({
       files:[file],
@@ -97,8 +100,9 @@
       (reviewed.length===1?'in this file are removed.':'in these files are removed.');
   }
 
-  function skippedSummary(skippedUntracked,skippedStaged) {
+  function skippedSummary(skippedUntracked,skippedStaged,skippedTracked=0) {
     const parts=[];
+    if (skippedTracked) parts.push(skippedTracked+(skippedTracked===1?' tracked file':' tracked files'));
     if (skippedUntracked) parts.push(skippedUntracked+(skippedUntracked===1?' untracked file':' untracked files'));
     if (skippedStaged) parts.push(skippedStaged+(skippedStaged===1?' staged-only file':' staged-only files'));
     return parts.length?'Left untouched from your selection: '+parts.join(' and ')+'.':'';
@@ -220,6 +224,7 @@
       } finally {
         saving=s.busy=cancel.disabled=retry.disabled=false;
         commitState();
+        window.branchworkBatch?.updateFileControls();
         if (dialog.open) (retry.hidden?cancel:retry).focus();
         else if (document.activeElement===document.body) $('changedFileSearch')?.focus();
       }
@@ -228,7 +233,210 @@
     dialog.showModal();
     void loadReview(false);
   }
-  window.branchworkDiscard={review:reviewDiscard};
+
+  async function reviewDiscardHunk(options,opener) {
+    const file=options?.file;
+    const hunk=options?.hunk;
+    if (!file||hunk===undefined||s.busy||s.operation||document.querySelector('dialog[open]')) return;
+    const dialog=document.createElement('dialog');
+    dialog.className='branch-form operation-form discard-dialog';
+    dialog.setAttribute('aria-labelledby','discardHunkTitle');
+    dialog.innerHTML='<h2 id="discardHunkTitle">Discard hunk</h2><p class="sub" data-checkout></p>'+
+      '<code class="discard-path" data-path></code><code class="discard-meta" data-header hidden></code>'+
+      '<p data-effect role="status">Reviewing hunk…</p>'+
+      '<p class="sub" data-recovery hidden>Discarded hunk changes cannot be undone by Git. Use Stash changes if you want to keep a copy.</p>'+
+      '<p class="form-error" role="alert" hidden></p><nav><button type="button" class="action" data-cancel autofocus>Cancel</button>'+
+      '<button type="button" class="action" data-discard disabled>Discard hunk</button></nav>';
+    const checkoutNote=dialog.querySelector('[data-checkout]');
+    const pathNote=dialog.querySelector('[data-path]');
+    const headerNote=dialog.querySelector('[data-header]');
+    const effect=dialog.querySelector('[data-effect]');
+    const recovery=dialog.querySelector('[data-recovery]');
+    const error=dialog.querySelector('[role=alert]');
+    const cancel=dialog.querySelector('[data-cancel]');
+    const discard=dialog.querySelector('[data-discard]');
+    const {tree,head,currentRef,repo,branch}=s.status;
+    checkoutNote.textContent=repo+' · '+branch;
+    pathNote.textContent=file+' · Hunk '+(hunk+1);
+    const params={file,hunk,tree,head,currentRef,snapshot:options.snapshot||''};
+    let saving=false;
+    function showError(failure) {
+      discard.disabled=true;
+      effect.hidden=true;
+      recovery.hidden=true;
+      error.hidden=false;
+      error.textContent=failure.message;
+    }
+    cancel.onclick=()=>dialog.close();
+    dialog.oncancel=event=>{ if (saving) event.preventDefault(); };
+    dialog.onclose=()=>{
+      dialog.remove();
+      if (opener?.isConnected) opener.focus({preventScroll:true});
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+    try {
+      const result=await req('discard-hunk',params);
+      if (!dialog.open) return;
+      if (result.header) {
+        headerNote.textContent=result.header;
+        headerNote.hidden=false;
+      }
+      effect.textContent=result.staged
+        ?'Revert only this hunk in your working copy to match the staged version. Your staged changes and other hunks stay intact.'
+        :'Revert only this hunk in your working copy to match the last commit'+(result.head?' ('+result.head+')':'')+'. Other hunks stay intact.';
+      recovery.hidden=false;
+      discard.disabled=false;
+      discard.onclick=async()=>{
+        if (s.busy||saving) return;
+        saving=s.busy=cancel.disabled=discard.disabled=true;
+        commitState();
+        window.branchworkBatch?.updateFileControls();
+        try {
+          await req('discard-hunk',{...params,token:result.token},'');
+          dialog.close();
+          notify('Discarded hunk in '+file);
+          await refresh();
+        } catch(failure) {
+          if (dialog.open) showError(failure);
+          else fail(failure);
+        } finally {
+          saving=s.busy=cancel.disabled=false;
+          commitState();
+        window.branchworkBatch?.updateFileControls();
+          if (dialog.open) cancel.focus();
+          else if (document.activeElement===document.body) $('changedFileSearch')?.focus();
+        }
+      };
+    } catch(failure) {
+      if (dialog.open) showError(failure);
+    }
+  }
+
+  async function reviewDeleteUntracked(options,opener) {
+    const paths=[...(options?.files||[])];
+    if (!paths.length||s.busy||s.operation||document.querySelector('dialog[open]')) return;
+    const single=paths.length===1;
+    const dialog=document.createElement('dialog');
+    dialog.className='branch-form operation-form discard-dialog';
+    dialog.setAttribute('aria-labelledby','deleteUntrackedTitle');
+    dialog.innerHTML='<h2 id="deleteUntrackedTitle">'+(single?'Delete untracked file':'Delete untracked files')+'</h2>'+
+      '<p class="sub" data-checkout></p>'+
+      '<p data-effect role="status">'+(single?'Reviewing untracked file…':'Reviewing untracked files…')+'</p>'+
+      '<ul class="file-patch-selection discard-list" aria-label="Untracked files to delete" tabindex="0" hidden></ul>'+
+      '<p class="sub" data-skipped hidden></p>'+
+      '<p class="sub" data-recovery hidden>Deleted untracked files are permanently removed from disk and cannot be recovered by Git. Use Stash changes with untracked files if you want to keep a copy.</p>'+
+      '<p class="form-error" role="alert" hidden></p><nav><button type="button" class="action" data-cancel autofocus>Cancel</button>'+
+      '<button type="button" class="action" data-review hidden>Review current changes</button>'+
+      '<button type="button" class="action" data-delete disabled>'+(single?'Delete file':'Delete '+paths.length+' files')+'</button></nav>';
+    const checkoutNote=dialog.querySelector('[data-checkout]');
+    const effect=dialog.querySelector('[data-effect]');
+    const list=dialog.querySelector('.discard-list');
+    const skipped=dialog.querySelector('[data-skipped]');
+    const recovery=dialog.querySelector('[data-recovery]');
+    const error=dialog.querySelector('[role=alert]');
+    const cancel=dialog.querySelector('[data-cancel]');
+    const retry=dialog.querySelector('[data-review]');
+    const del=dialog.querySelector('[data-delete]');
+    const skippedText=skippedSummary(0,options.skippedStaged||0,options.skippedTracked||0);
+    if (skippedText) {
+      skipped.textContent=skippedText;
+      skipped.hidden=false;
+    }
+    let saving=false, generation=0, current=null;
+    function showError(failure) {
+      current=null;
+      del.disabled=true;
+      effect.hidden=true;
+      recovery.hidden=true;
+      error.hidden=false;
+      error.textContent=failure.message;
+      retry.hidden=false;
+    }
+    async function loadReview(refreshStatus=false) {
+      const own=++generation;
+      current=null;
+      del.disabled=true;
+      retry.hidden=true;
+      error.hidden=true;
+      error.textContent='';
+      effect.hidden=false;
+      effect.textContent=single?'Reviewing untracked file…':'Reviewing untracked files…';
+      recovery.hidden=true;
+      try {
+        if (refreshStatus) await refresh();
+        if (!dialog.open||own!==generation) return;
+        const {tree,head,currentRef,repo,branch}=s.status;
+        checkoutNote.textContent=repo+' · '+branch;
+        const base={tree,head,currentRef};
+        const result=single
+          ?await req('delete-untracked',{file:paths[0],...base})
+          :await req('delete-untracked',{mode:'review',...base},paths.join('\0'));
+        if (!dialog.open||own!==generation) return;
+        const reviewed=Array.isArray(result.files)&&result.files.length
+          ?result.files
+          :paths.map(path=>({path,bytes:0,symlink:false}));
+        list.replaceChildren(...reviewed.map(item=>{
+          const row=document.createElement('li');
+          row.className='discard-item';
+          const pathEl=document.createElement('code');
+          pathEl.className='discard-path';
+          pathEl.textContent=item.path;
+          const meta=document.createElement('span');
+          meta.className='discard-meta';
+          meta.textContent=(item.symlink?'Symbolic link':item.bytes.toLocaleString()+(item.bytes===1?' byte':' bytes'))+' · Delete from disk';
+          row.append(pathEl,meta);
+          return row;
+        }));
+        list.hidden=false;
+        effect.textContent=single
+          ?'Remove this untracked file from your working copy.'
+          :'Remove '+reviewed.length+' untracked files from your working copy.';
+        recovery.hidden=false;
+        current={base,token:result.token};
+        del.disabled=false;
+      } catch(failure) {
+        if (dialog.open&&own===generation) showError(failure);
+      }
+    }
+    cancel.onclick=()=>dialog.close();
+    retry.onclick=()=>{ void loadReview(true); };
+    dialog.oncancel=event=>{ if (saving) event.preventDefault(); };
+    dialog.onclose=()=>{
+      dialog.remove();
+      if (opener?.isConnected) opener.focus({preventScroll:true});
+    };
+    del.onclick=async()=>{
+      if (s.busy||saving||!current) return;
+      const review=current;
+      saving=s.busy=cancel.disabled=del.disabled=retry.disabled=true;
+      commitState();
+      try {
+        if (single) {
+          await req('delete-untracked',{file:paths[0],...review.base,token:review.token},'');
+        } else {
+          await req('delete-untracked',{mode:'apply',...review.base,token:review.token},paths.join('\0'));
+        }
+        options.onApplied?.(paths);
+        dialog.close();
+        notify(single?'Deleted untracked file '+paths[0]:'Deleted '+paths.length+' untracked files');
+        await refresh();
+      } catch(failure) {
+        if (dialog.open) showError(failure);
+        else fail(failure);
+      } finally {
+        saving=s.busy=cancel.disabled=retry.disabled=false;
+        commitState();
+        window.branchworkBatch?.updateFileControls();
+        if (dialog.open) (retry.hidden?cancel:retry).focus();
+        else if (document.activeElement===document.body) $('changedFileSearch')?.focus();
+      }
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+    void loadReview(false);
+  }
+  window.branchworkDiscard={review:reviewDiscard,reviewHunk:reviewDiscardHunk,reviewDeleteUntracked};
 
   // Snapshot the path and index revision belonging to the actual menu target.
   function fileMenu(button) {
@@ -292,6 +500,9 @@
     const items = [['Copy hunk patch', async () => window.branchworkRevisionActions.copy(await patchHunkText(block))]];
     if (local && file && !s.operation) {
       const area = s.active.area, tree = s.status.tree, patch = s.patchToken;
+      if (area === 'unstaged' && !s.status.untracked?.includes(file) && block.querySelector('[data-discard-hunk]')) {
+        items.unshift(['Discard hunk…', () => reviewDiscardHunk({file, hunk: index, snapshot: patch}, block)]);
+      }
       items.unshift([area === 'staged' ? 'Unstage hunk' : 'Stage hunk',
         () => changeIndex(file, area, tree, patch, index)]);
     }

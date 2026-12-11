@@ -895,10 +895,12 @@ function patchHunkText(block) {
 
 function patchHunkHeading(label, index, area, indexLines) {
   const verb=area==='staged'?'Unstage':'Stage';
+  const canDiscardHunk=area==='unstaged'&&indexLines;
   return '<div class="hunk"><span>'+esc(label)+'</span>'+
     (area?'<div class="hunk-actions"><button class="action" data-index-hunk="'+index+'" title="'+
       (area==='staged'?'Remove this change from the next commit':'Include this change in the next commit')+
       '">'+verb+' hunk</button>'+
+      (canDiscardHunk?'<button class="action" type="button" data-discard-hunk="'+index+'" aria-haspopup="dialog" title="Discard this hunk from your working copy">Discard hunk…</button>':'')+
       (indexLines?'<button class="action" type="button" data-index-lines disabled>'+verb+' selected lines</button>':'')+
       '</div>':'')+'</div>';
 }
@@ -1621,11 +1623,14 @@ function worktreePatch() {
   const code=active&&s.status[active.area+'Codes']?.[s.status[active.area].indexOf(active.file)];
   const peer=active&&!s.operation&&s.status[other].includes(active.file)
     ?'<button id="otherFileDiff" type="button" class="action" data-area="'+other+'">View '+other+' diff</button>':'';
-  const canDiscard=active&&!s.operation&&active.area==='unstaged'&&!s.status.untracked?.includes(active.file);
+  const isUntracked=Boolean(active&&s.status.untracked?.includes(active.file));
+  const canDiscard=active&&!s.operation&&active.area==='unstaged'&&!isUntracked;
+  const canDeleteUntracked=active&&!s.operation&&active.area==='unstaged'&&isUntracked;
   const header=active?'<div class="patchhead">'+ic('file')+'<strong class="truncate">'+esc(active.file)+
     '</strong><span class="chip">'+area+(fileStatuses[code]?' · '+fileStatuses[code]:'')+
     '</span>'+peer+'<span class="grow"></span><button class="action" type="button" data-file-context="worktree" aria-haspopup="menu" aria-expanded="false">File actions</button>'+
     (canDiscard?'<button id="discardFile" type="button" class="action" aria-haspopup="dialog" disabled>Discard…</button>':'')+
+    (canDeleteUntracked?'<button id="deleteUntrackedFile" type="button" class="action" aria-haspopup="dialog">Delete…</button>':'')+
     (s.operation?'':'<button id="indexFile" class="action" disabled>'+
       (active.area==='staged'?'Unstage file':'Stage file')+'</button>')+'</div>':'';
   return header+'<div class="patcharea" id="workPatch"><div class="empty">'+(active?'Loading diff…':
@@ -2264,6 +2269,14 @@ async function click(event) {
   }
   if ('diff' in data) return showDiff(Number(data.diff));
   if ('indexHunk' in data) return editIndex(Number(data.indexHunk));
+  if ('discardHunk' in data) {
+    if ($('workPatch')?.dataset.loaded!=='true'||!s.active||s.active.area!=='unstaged') return;
+    return window.branchworkDiscard?.reviewHunk({
+      file:s.active.file,
+      hunk:Number(data.discardHunk),
+      snapshot:s.patchToken||''
+    },button);
+  }
   for (const area of ['staged','unstaged']) {
     if (!(area in data)) continue;
     const file=s.status[area][Number(data[area])];
@@ -2289,6 +2302,7 @@ async function click(event) {
     case 'batchStage': return window.branchworkBatch.applyFiles('unstaged');
     case 'batchUnstage': return window.branchworkBatch.applyFiles('staged');
     case 'batchDiscard': return window.branchworkBatch.discardSelected(button);
+    case 'batchDeleteUntracked': return window.branchworkBatch.deleteSelectedUntracked(button);
     case 'batchFilePatch': return window.branchworkBatch.exportFilePatch();
     case 'networkSettings': return window.openNetworkSettings?.();
     case 'worktreesNav': return window.openWorktreeManager?.();
@@ -2317,6 +2331,12 @@ async function click(event) {
       return window.branchworkDiscard?.review({
         files:[s.active.file],
         snapshot:s.patchToken||''
+      },button);
+    }
+    case 'deleteUntrackedFile': {
+      if (!s.active||s.active.area!=='unstaged') return;
+      return window.branchworkDiscard?.reviewDeleteUntracked({
+        files:[s.active.file]
       },button);
     }
     case 'stashChanges': return window.saveWorkStash();
@@ -3209,6 +3229,11 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
   recovery.setAttribute('aria-label','Git operation');
   recovery.hidden = true;
   document.querySelector('.mainhead').after(recovery);
+  const detachedBanner = document.createElement('section');
+  detachedBanner.className = 'operation-banner detached-banner';
+  detachedBanner.setAttribute('aria-label','Detached HEAD');
+  detachedBanner.hidden = true;
+  recovery.after(detachedBanner);
   window.announceRecoveryPause=()=>{
     recoveryPause=repositoryState?.recovery?.stamp;
     const notice=recovery.querySelector('[data-recovery-pause]');
@@ -3231,6 +3256,25 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
     if(!switchButton.hidden) switchButton.textContent='Switch to '+s.branch;
     if(blockedSwitch&&blockedSwitch.from!==next.currentRef) blockedSwitch=undefined;
     updateSwitchRetry();
+    detachedBanner.hidden = !(next.head && !next.currentRef && !next.operation);
+    detachedBanner.replaceChildren();
+    if (!detachedBanner.hidden) {
+      const heading = document.createElement('strong');
+      heading.textContent = 'Detached HEAD';
+      const note = document.createElement('span');
+      note.textContent = 'Checked out at '+next.head.slice(0,8)+'. New commits will not belong to a branch until you create one.';
+      const createBtn = document.createElement('button');
+      createBtn.type = 'button';
+      createBtn.className = 'action primary';
+      createBtn.textContent = 'Create branch here…';
+      createBtn.onclick = () => createFromCheckout(next, 'Detached HEAD', createBtn);
+      const switchBtn = document.createElement('button');
+      switchBtn.type = 'button';
+      switchBtn.className = 'action';
+      switchBtn.textContent = 'Switch branch…';
+      switchBtn.onclick = () => checkoutBranchButton.click();
+      detachedBanner.append(heading, note, createBtn, switchBtn);
+    }
     recovery.hidden = !next.operation;
     recovery.replaceChildren();
     if (next.operation) {

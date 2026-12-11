@@ -429,6 +429,14 @@
       discardButton.disabled=s.busy||!discardable.length;
       discardButton.textContent='Discard unstaged ('+discardable.length+')…';
     }
+    const deleteButton=$('batchDeleteUntracked');
+    if(deleteButton) {
+      const {skippedUntracked}=selectedDiscardableFiles();
+      const hasAnyUntracked=Boolean(s.status.untracked?.length);
+      deleteButton.hidden=!hasAnyUntracked&&!skippedUntracked.length;
+      deleteButton.disabled=s.busy||!skippedUntracked.length;
+      deleteButton.textContent='Delete untracked ('+skippedUntracked.length+')…';
+    }
     const exportButton=$('batchFilePatch');
     if(exportButton) exportButton.disabled=s.busy||!(files.staged.size||files.unstaged.size);
     const clearButton=$('clearFileSelection');
@@ -464,6 +472,7 @@
       (choosingFiles?'<button id="batchStage" class="action">Stage selected</button>'+
         '<button id="batchUnstage" class="action">Unstage selected</button>'+
         '<button id="batchDiscard" class="action" aria-haspopup="dialog">Discard unstaged (0)…</button>'+
+        '<button id="batchDeleteUntracked" class="action" aria-haspopup="dialog" hidden>Delete untracked (0)…</button>'+
         '<button id="clearFileSelection" class="action">Clear selection</button>'+
         '<button id="batchFilePatch" class="action">Export selected patch…</button>'+
         '<span id="fileSelectionOutsideFilter" class="sub" role="status" hidden></span>'+
@@ -1147,7 +1156,20 @@
     },opener);
   }
 
+  function deleteSelectedUntracked(opener=$('batchDeleteUntracked')) {
+    const {discardable,skippedUntracked,skippedStaged}=selectedDiscardableFiles();
+    if(!skippedUntracked.length||s.busy||s.operation) return;
+    return window.branchworkDiscard?.reviewDeleteUntracked({
+      files:skippedUntracked,
+      skippedTracked:discardable.length,
+      skippedStaged:skippedStaged.length,
+      onApplied(applied) {
+        for(const path of applied) files.unstaged.delete(path);
+      }
+    },opener);
+  }
+
   window.branchworkBatch={commitAttributes,updateCommitControls,beginCommitToggle,selectCommit,selectCommitPage,clearCommitSelection,deselectOffPageCommits,
-    reviewSeries,pickBranch,planHistory,fileControls,mountFiles,updateFileControls,beginFileToggle,applyFiles,discardSelected,exportFilePatch,
+    reviewSeries,pickBranch,planHistory,fileControls,mountFiles,updateFileControls,beginFileToggle,applyFiles,discardSelected,deleteSelectedUntracked,exportFilePatch,
     fileView,restoreFileView,focusConflictFiles,resetConflictFiles};
 })();
