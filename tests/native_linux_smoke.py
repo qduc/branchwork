@@ -481,7 +481,7 @@ def verify_workflow(app, checkouts, binary):
                history_pane, width)
 
     app.js("document.querySelector('.commit-files button').click()")
-    diff_text = app.expect("document.querySelector('.diff-overlay')?.textContent",
+    diff_text = app.expect("document.querySelector('.diff-overlay .patch-hunk')?.textContent",
                           "Commit diff did not load")
     title = app.js("return document.querySelector('.diff-overlay header strong')?.textContent")
     selected_line = app.js("""
@@ -522,10 +522,15 @@ def verify_workflow(app, checkouts, binary):
         app.expect("!!document.querySelector('.checkout-app') && !!document.querySelector('#historyNav')",
                    "The saved checkout did not restore its SPA shell")
 
-    expect_restored_checkout()
-    app.expect("document.querySelector('.pagination-status')?.textContent.includes('16 commits') "
-               "|| !document.querySelector('.diff-overlay')",
-               "The selected checkout did not recover a valid history shell")
+    def expect_restored_diff():
+        expect_restored_checkout()
+        app.expect("document.querySelector('.history-view .commit-row')?.textContent.includes('Arrived while away 100')",
+                   "History did not reflect the commits added while the checkout was closed")
+        app.expect("document.querySelector('.diff-overlay header strong')?.textContent === arguments[0] "
+                   "&& document.querySelector('.diff-overlay .patch-hunk')?.textContent === arguments[1]",
+                   "The reviewed commit diff did not reopen", title, diff_text)
+
+    expect_restored_diff()
     print("Staged lines and a hunk, committed it, and switched checkouts with Ctrl+K.", flush=True)
 
     window = app.window(MAIN_WINDOW)
