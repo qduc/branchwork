@@ -6,19 +6,19 @@ use std::{
 
 fn main() {
     println!("cargo:rerun-if-env-changed=BRANCHWORK_SKIP_FRONTEND_BUILD");
-    println!("cargo:rerun-if-changed=ui/package-lock.json");
+    println!("cargo:rerun-if-changed=ui/pnpm-lock.yaml");
     println!("cargo:rerun-if-changed=ui/package.json");
 
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let dist = root.join("ui/dist");
     if !dist.join("index.html").is_file() && env::var_os("BRANCHWORK_SKIP_FRONTEND_BUILD").is_none()
     {
-        let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
-        let status = Command::new(npm)
-            .args(["--prefix", "ui", "run", "build"])
+        let pnpm = if cfg!(windows) { "pnpm.cmd" } else { "pnpm" };
+        let status = Command::new(pnpm)
+            .args(["-C", "ui", "run", "build"])
             .current_dir(&root)
             .status()
-            .expect("build frontend with npm");
+            .expect("build frontend with pnpm");
         assert!(status.success(), "frontend build failed with {status}");
     }
 

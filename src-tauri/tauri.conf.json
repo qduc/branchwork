@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "com.branchwork.desktop",
   "build": {
-    "beforeBuildCommand": "npm --prefix ../ui run build",
+    "beforeBuildCommand": "pnpm -C ../ui run build",
     "frontendDist": "../ui/dist"
   },
   "app": {

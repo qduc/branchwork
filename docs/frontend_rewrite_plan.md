@@ -11,7 +11,7 @@ This rewrite preserves **100% of the Rust Git backend (`src/*.rs`) and Tauri nat
 ## User Review Required
 
 > [!IMPORTANT]
-> **Build Toolchain Addition (`Node.js` + `npm` at build time only):** Building Branchwork from source (and CI workflows in [desktop.yml](file:///home/antigravity/qduc/branchwork/.github/workflows/desktop.yml) / [installers.yml](file:///home/antigravity/qduc/branchwork/.github/workflows/installers.yml)) will run `npm --prefix ui ci && npm --prefix ui run build` to compile `ui/dist/` before Cargo embeds the assets. End-user desktop binaries (`.deb`, `.exe`, `.dmg`) and the `cargo run` binary remain self-contained native executables with zero Node runtime dependency.
+> **Build Toolchain Addition (`Node.js` + `pnpm` at build time only):** Building Branchwork from source (and CI workflows in [desktop.yml](file:///home/antigravity/qduc/branchwork/.github/workflows/desktop.yml) / [installers.yml](file:///home/antigravity/qduc/branchwork/.github/workflows/installers.yml)) will run `pnpm -C ui install --frozen-lockfile && pnpm -C ui run build` to compile `ui/dist/` before Cargo embeds the assets. End-user desktop binaries (`.deb`, `.exe`, `.dmg`) and the `cargo run` binary remain self-contained native executables with zero Node runtime dependency.
 
 Key structural upgrades included in this cutover:
 1. **Unified SPA Navigation:** Switching between Workspace Overview and any Repository Checkout (`⌘K` / `Ctrl+K`, sidebar links, or native `File → Open Recent`) updates reactive Svelte 5 state in-memory with zero page flash. In browser mode (`cargo run`), `/r/<id>/` URLs continue to work via `history.pushState` so separate browser tabs stay isolated on their own checkouts.
@@ -127,7 +127,7 @@ Tailwind CSS v4 `@theme` design tokens mapping Branchwork’s dark and `@media (
 Eliminate the triplicated 20-file manual lists in `src/lib.rs` and `src-tauri/build.rs`. Both runtimes consume `ui/dist/` directly.
 
 #### [NEW] build.rs
-Root Cargo build script for `git-workbench` that walks `ui/dist/` (running `npm --prefix ui run build` automatically if `ui/dist/index.html` is not yet built during local `cargo test`/`cargo build`) and emits `$OUT_DIR/frontend_assets.rs`:
+Root Cargo build script for `git-workbench` that walks `ui/dist/` (running `pnpm -C ui run build` automatically if `ui/dist/index.html` is not yet built during local `cargo test`/`cargo build`) and emits `$OUT_DIR/frontend_assets.rs`:
 ```rust
 // Generated in $OUT_DIR/frontend_assets.rs:
 pub fn get_asset(path: &str) -> Option<(&'static str, &'static [u8])> { ... }
@@ -143,7 +143,7 @@ pub fn get_asset(path: &str) -> Option<(&'static str, &'static [u8])> { ... }
 Remove the manual 20-file `fs::copy` loop; watch `../ui/dist` (building `ui` if absent) and run `tauri_build::build()`.
 
 #### [MODIFY] [src-tauri/tauri.conf.json](file:///home/antigravity/qduc/branchwork/src-tauri/tauri.conf.json) & [src-tauri/src/main.rs](file:///home/antigravity/qduc/branchwork/src-tauri/src/main.rs)
-- Update `build.frontendDist` to `"../ui/dist"`, `build.beforeBuildCommand` to `"npm --prefix ../ui run build"`, and `app.windows[0].url` to `"index.html"`.
+- Update `build.frontendDist` to `"../ui/dist"`, `build.beforeBuildCommand` to `"pnpm -C ../ui run build"`, and `app.windows[0].url` to `"index.html"`.
 - Update `csp` in `tauri.conf.json` to allow `style-src 'self' 'unsafe-inline'` for Bits UI / Paneforge dynamic positioning variables while keeping `script-src 'self'` locked down.
 
 ---
@@ -272,7 +272,7 @@ Delete the 19 superseded root files once `ui/` is wired and verified:
 Update WebDriver assertions for the unified Svelte 5 SPA (SPA navigation instead of `workspace.html` pathname checks, Bits UI Dialog/Select/Dropdown ARIA roles, while preserving every end-to-end Git workflow assertion: native GTK folder pickers, `Ctrl+O`, `Ctrl+K`, branch switch, branch comparison, merge review, file comparison, hunk/line staging, pre-commit hook failure, commit draft preservation, pane splitter resizing, window relaunch diff restoration, `<880px` compact mode, worktree creation, clone, stash, partial-stage discard, diverged force-push-with-lease, untracked deletion, and Detached HEAD recovery).
 
 #### [MODIFY] [.github/workflows/desktop.yml](file:///home/antigravity/qduc/branchwork/.github/workflows/desktop.yml), [.github/workflows/installers.yml](file:///home/antigravity/qduc/branchwork/.github/workflows/installers.yml) & [README.md](file:///home/antigravity/qduc/branchwork/README.md)
-Add Node setup + `npm --prefix ui ci`, `npm --prefix ui run check`, `npm --prefix ui test`, and `npm --prefix ui run build` steps in CI and document the frontend dev/build commands in `README.md`.
+Add Node and pnpm setup + `pnpm -C ui install --frozen-lockfile`, `pnpm -C ui run check`, `pnpm -C ui test`, and `pnpm -C ui run build` steps in CI and document the frontend dev/build commands in `README.md`.
 
 ---
 
@@ -282,16 +282,16 @@ Add Node setup + `npm --prefix ui ci`, `npm --prefix ui run check`, `npm --prefi
 
 1. **TypeScript & Svelte 5 Strict Type Check:**
    ```bash
-   npm --prefix ui run check
+   pnpm -C ui run check
    ```
 2. **Frontend Unit & Component Test Suite (Vitest):**
    ```bash
-   npm --prefix ui test
+   pnpm -C ui test
    ```
    Covers `conflict-blocks.ts` (including CRLF preservation and ambiguous markers), `patch.ts` (split/unified diff pairing, 300-line / 64 KB pagination, UTF-16 surrogate pairs, hunk context), `graph.ts` (merge/branch DAG lanes), `file-tree.ts`, transport `AbortSignal` cancellation, and core Svelte 5 UI primitives.
 3. **Production Vite Bundle Build:**
    ```bash
-   npm --prefix ui run build
+   pnpm -C ui run build
    ```
 4. **Rust Shared Backend & Workspace Integration Suite (100+ tests):**
    ```bash

@@ -46,6 +46,8 @@ jobs:
           node-version: '24'
           package-manager-cache: false
 
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
       - name: Select stable Rust
         run: rustup default stable
 
@@ -63,10 +65,10 @@ jobs:
 
       - name: Install and verify frontend
         run: |
-          npm --prefix ui ci
-          npm --prefix ui run check
-          npm --prefix ui test
-          npm --prefix ui run build
+          pnpm -C ui install --frozen-lockfile
+          pnpm -C ui run check
+          pnpm -C ui test
+          pnpm -C ui run build
 
       - name: Cache compiled Rust dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -109,7 +111,7 @@ jobs:
         env:
           # Ad hoc signing supports running the universal app without a Developer ID certificate.
           APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
-        run: npm exec --yes --package @tauri-apps/cli@2.13.0 -- tauri build --ci --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} -- --locked
+        run: pnpm dlx @tauri-apps/cli@2.13.0 build --ci --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} -- --locked
 
       - name: Exercise the packaged Linux app
         if: runner.os == 'Linux'
