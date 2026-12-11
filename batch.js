@@ -71,8 +71,11 @@
   }
 
   function updateCommitControls() {
-    $('toggleCommitSelection').textContent=choosingCommits?'Done selecting':'Select commits';
-    $('toggleCommitSelection').disabled=s.busy;
+    const toggleBtn=$('toggleCommitSelection');
+    toggleBtn.innerHTML=ic(choosingCommits?'check':'select')+'<span class="sr-only">'+(choosingCommits?'Done selecting':'Select commits')+'</span>';
+    toggleBtn.setAttribute('aria-pressed',String(choosingCommits));
+    toggleBtn.title=choosingCommits?'Done selecting commits':'Select commits';
+    toggleBtn.disabled=s.busy;
     const page=$('selectCommitPage'), clear=$('clearCommitSelection'), status=$('commitSelectionStatus');
     const deselectOutside=$('deselectOffPageCommits');
     page.hidden=clear.hidden=status.hidden=!choosingCommits;
@@ -394,12 +397,13 @@
 
   function fileRow(path,area,index,button) {
     if(!choosingFiles) {
-      const verb=area==='staged'?'Unstage':'Stage';
+      const staged=area==='staged';
+      const verb=staged?'Unstage':'Stage';
       const label=verb+' file: '+path;
       return '<div class="file-row">'+button+
-        '<button type="button" class="action file-index-action" data-file-index-action="'+index+
+        '<button type="button" class="iconbtn sm file-index-action'+(staged?'':' positive')+'" data-file-index-action="'+index+
         '" aria-label="'+esc(label)+'" title="'+esc(label)+'"'+(s.busy?' disabled':'')+
-        '>'+verb+'</button></div>';
+        '>'+ic(staged?'minus':'plus')+'<span class="sr-only">'+verb+'</span></button></div>';
     }
     return '<div class="selectable-file"><input type="checkbox" data-file-batch="'+area+'" value="'+esc(path).replace(/\r/g,'&#13;')+
       '" aria-label="Select '+esc(area+' '+path)+'" '+(s.busy?'disabled ':'')+(files[area].has(path)?'checked':'')+'>'+button+'</div>';
@@ -466,20 +470,25 @@
     const recovering=Boolean(conflicts?.size);
     const view=recovering?recoveryFiles:regularFiles;
     return '<div class="file-tools'+(choosingFiles&&!conflicts?' selecting':'')+'">'+
+      '<div class="file-tools-bar">'+
       '<input id="changedFileSearch" type="search" class="changed-file-search" aria-label="Find changed files" aria-keyshortcuts="/" placeholder="Find files…" value="'+esc(view.query)+'">'+
-      (conflicts?'':'<div class="file-batch"><button id="toggleFileSelection" class="action">'+
-      (choosingFiles?'Done selecting':'Select files')+'</button>'+
-      (choosingFiles?'<button id="batchStage" class="action">Stage selected</button>'+
-        '<button id="batchUnstage" class="action">Unstage selected</button>'+
+      (recovering?'':'<div class="iconbtn-group file-view-group" role="group" aria-label="File view mode">'+
+        '<button type="button" class="iconbtn" data-file-layout-option="list" aria-label="List view" title="List view" aria-pressed="'+(view.layout!=='tree')+'">'+ic('list')+'</button>'+
+        '<button type="button" class="iconbtn" data-file-layout-option="tree" aria-label="Tree view" title="Tree view" aria-pressed="'+(view.layout==='tree')+'">'+ic('tree')+'</button>'+
+        '</div><select class="sr-only" aria-label="File view" tabindex="-1"><option value="list">List</option><option value="tree">Tree</option></select>'+
+        '<button type="button" class="iconbtn sm" data-file-folders title="Expand/collapse folders" hidden></button>')+
+      (conflicts?'':'<button id="toggleFileSelection" type="button" class="iconbtn'+(choosingFiles?' active':'')+'" aria-pressed="'+Boolean(choosingFiles)+'" aria-label="'+(choosingFiles?'Done selecting':'Select files')+'" title="'+(choosingFiles?'Done selecting':'Select files')+'">'+
+        ic(choosingFiles?'check':'select')+'<span class="sr-only">'+(choosingFiles?'Done selecting':'Select files')+'</span></button>')+
+      '</div>'+
+      (conflicts||!choosingFiles?'':'<div class="file-batch">'+
+        '<button id="batchStage" class="action">'+ic('plus')+'<span>Stage</span><span class="sr-only"> selected</span></button>'+
+        '<button id="batchUnstage" class="action">'+ic('minus')+'<span>Unstage</span><span class="sr-only"> selected</span></button>'+
         '<button id="batchDiscard" class="action" aria-haspopup="dialog">Discard unstaged (0)…</button>'+
         '<button id="batchDeleteUntracked" class="action" aria-haspopup="dialog" hidden>Delete untracked (0)…</button>'+
-        '<button id="clearFileSelection" class="action">Clear selection</button>'+
-        '<button id="batchFilePatch" class="action">Export selected patch…</button>'+
+        '<button id="clearFileSelection" class="iconbtn sm" aria-label="Clear selection" title="Clear selection">'+ic('close')+'<span class="sr-only">Clear selection</span></button>'+
+        '<button id="batchFilePatch" class="iconbtn sm" aria-label="Export selected patch…" title="Export selected patch…">'+ic('exportPatch')+'<span class="sr-only">Export selected patch…</span></button>'+
         '<span id="fileSelectionOutsideFilter" class="sub" role="status" hidden></span>'+
-        '<button type="button" id="deselectOutsideFileFilter" class="action" hidden>Deselect hidden</button>':'')+'</div>')+
-      (recovering?'':'<div class="file-layout-tools"><label>View <select aria-label="File view">'+
-        '<option value="list">List</option><option value="tree">Tree</option></select></label>'+
-        '<button type="button" class="action" data-file-folders hidden></button></div>')+
+        '<button type="button" id="deselectOutsideFileFilter" class="action" hidden>Deselect hidden</button></div>')+
       '<div class="file-filter-tools"><select id="changedFileArea" class="changed-file-search" aria-label="'+(recovering?'Change type':'Staging area')+'" hidden>'+
       '<option value="">All changes</option></select>'+
       (recovering?'':'<select id="changedFileStatus" class="changed-file-search" aria-label="File status" hidden>'+
@@ -545,9 +554,10 @@
     const scope=(filtering?'matching ':'')+area+' files in '+esc(folder.path)+' ('+quantity+')';
     const selection=choosingFiles?'<input type="checkbox" data-select-folder data-folder-count="'+folder.count+
       '" aria-label="Select '+scope+'" '+(s.busy?'disabled':'')+'>':'';
-    const verb=area==='staged'?'Unstage':'Stage';
-    const action=choosingFiles||s.operation?'':'<button type="button" class="action file-index-action" data-apply-folder'+
-      ' aria-label="'+verb+' '+scope+'" '+(s.busy?'disabled':'')+'>'+verb+'</button>';
+    const staged=area==='staged';
+    const verb=staged?'Unstage':'Stage';
+    const action=choosingFiles||s.operation?'':'<button type="button" class="iconbtn sm file-index-action'+(staged?'':' positive')+'" data-apply-folder'+
+      ' aria-label="'+verb+' '+scope+'" title="'+verb+' '+scope+'" '+(s.busy?'disabled':'')+'>'+ic(staged?'minus':'plus')+'<span class="sr-only">'+verb+'</span></button>';
     return '<div class="change-tree-folder" data-folder-path="'+path+'"'+indent+'>'+selection+
       '<button type="button" class="change-folder" data-change-folder="'+esc(folder.key).replace(/\r/g,'&#13;')+'"'+
       ' aria-expanded="'+expanded+'"'+(filtering?' disabled':'')+'>'+
@@ -647,7 +657,10 @@
         const visibleFolders=treeMode()?scopes().flatMap(area=>trees[area].folders):[];
         folderToggle.hidden=!visibleFolders.length||filtering;
         const someCollapsed=visibleFolders.some(folder=>collapsedFolders.has(folder.key));
-        folderToggle.textContent=someCollapsed?'Expand folders':'Collapse folders';
+        const label=someCollapsed?'Expand folders':'Collapse folders';
+        folderToggle.innerHTML=ic(someCollapsed?'folderOpen':'folder')+'<span class="sr-only">'+label+'</span>';
+        folderToggle.title=label;
+        folderToggle.setAttribute('aria-label',label);
         folderToggle.dataset.expand=String(someCollapsed);
       }
       groups.innerHTML=scopes().map(area=>{
@@ -680,11 +693,13 @@
             (size===1?' file':' files')+(onPage?' on this page':'')+'">'+
             (onPage?'Select page':'Select all')+' ('+size+')</button>';
         } else if(!recovering&&!s.operation&&matching[area].length) {
-          action='<button type="button" class="action" data-apply-matching'+(s.busy?' disabled':'')+'>'+
-            (staged?'Unstage ':'Stage ')+(filtering?'matching':'all')+' ('+matching[area].length.toLocaleString()+')</button>';
+          const batchLabel=(staged?'Unstage ':'Stage ')+(filtering?'matching':'all')+' ('+matching[area].length.toLocaleString()+')';
+          action='<button type="button" class="iconbtn sm'+(staged?'':' positive')+'" data-apply-matching'+(s.busy?' disabled':'')+
+            ' aria-label="'+esc(batchLabel)+'" title="'+esc(batchLabel)+'">'+ic(staged?'minus':'plus')+
+            '<span class="sr-only">'+esc(batchLabel)+'</span></button>';
         }
         const noun=treeMode()?'entries':area==='conflicts'?'conflicted files':'files';
-        return '<div data-file-area="'+area+'"><div class="fileshead">'+heading+action+'</div>'+
+        return '<div data-file-area="'+area+'"><div class="fileshead">'+heading+'<span class="grow"></span>'+action+'</div>'+
           (expanded?filePagerMarkup(result,title+' pages',noun)+
           (rows||'<div class="empty">'+(filtering?'No matching files':'No '+area+' files')+'</div>'):'')+'</div>';
       }).join('');
@@ -705,13 +720,28 @@
       }
       view.pages[area]=Math.floor(presented(area).findIndex(entry=>entry.path===path)/filePageSize);
     }
+    const syncLayoutButtons=()=>{
+      for(const btn of panel.querySelectorAll('[data-file-layout-option]')) {
+        btn.setAttribute('aria-pressed',String(btn.dataset.fileLayoutOption===view.layout));
+      }
+    };
     layout?.addEventListener('change',()=>{
       view.layout=layout.value;
+      syncLayoutButtons();
       resetPages();
       render();
       updateFileControls();
       saveCheckoutView();
     });
+    for(const btn of panel.querySelectorAll('[data-file-layout-option]')) {
+      btn.addEventListener('click',()=>{
+        const next=btn.dataset.fileLayoutOption;
+        if(layout&&next&&layout.value!==next) {
+          layout.value=next;
+          layout.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+      });
+    }
     folderToggle?.addEventListener('click',()=>{
       for(const area of scopes()) {
         for(const {key} of trees[area].folders) {

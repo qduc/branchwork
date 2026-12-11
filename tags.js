@@ -9,8 +9,8 @@
     '<option value="version">Version, newest first</option><option value="name">Tag name</option></select>'+
     '<button type="button" class="action tag-exact" data-exact-tag hidden></button>'+
     '<p class="sub tag-page-status" data-tag-status role="status"></p><div data-tags></div>'+
-    '<nav class="branch-pages" aria-label="Tag pages" hidden><button type="button" class="action" data-tag-step="-1">Previous</button>'+
-    '<button type="button" class="action" data-tag-step="1">Next</button></nav></div>';
+    '<nav class="branch-pages" aria-label="Tag pages" hidden><div class="iconbtn-group"><button type="button" class="iconbtn" data-tag-step="-1" aria-label="Previous tags" title="Previous tags">'+ic('left')+'<span class="sr-only">Previous</span></button>'+
+    '<button type="button" class="iconbtn" data-tag-step="1" aria-label="Next tags" title="Next tags">'+ic('right')+'<span class="sr-only">Next</span></button></div></nav></div>';
   ($('branchPages')||$('branches')).after(section);
 
   const toggle=section.querySelector('button'), list=section.querySelector('#tagList');

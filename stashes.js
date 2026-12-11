@@ -137,8 +137,8 @@
       '<button class="action" data-stash-action="apply">Apply and keep…</button>'+
       '<button class="action" data-stash-action="pop">Apply and remove on success…</button>'+
       '<button class="action" data-stash-action="drop">Drop…</button>'+
-      '<button class="action" data-copy>Copy stash ID</button>'+
-      '<button class="action" data-close autofocus>Close</button></header>'+
+      '<button class="iconbtn" data-copy aria-label="Copy stash ID" title="Copy stash ID">'+(window.branchworkIcons?window.branchworkIcons.icon('copy'):'Copy')+'<span class="sr-only">Copy stash ID</span></button>'+
+      '<button class="iconbtn" data-close aria-label="Close" title="Close (Esc)" autofocus>'+(window.branchworkIcons?window.branchworkIcons.icon('close'):'×')+'<span class="sr-only">Close</span></button></header>'+
       '<div role="alert" class="stash-error" hidden></div>'+
       '<div class="diffbody"><div class="empty">Loading changes…</div></div>');
     dlg.querySelector('[data-close]').onclick = () => dlg.close();

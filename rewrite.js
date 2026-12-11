@@ -298,8 +298,8 @@
       const row=document.createElement('li');
       row.dataset.id=commit.id;
       row.innerHTML='<div class="sequence-row"><div><code></code> <span></span><small></small></div>'+
-        '<div class="sequence-controls"><select></select><button class="action" type="button" data-move="up">Up</button>'+
-        '<button class="action" type="button" data-move="down">Down</button></div></div>'+
+        '<div class="sequence-controls"><select></select><div class="iconbtn-group"><button class="iconbtn" type="button" data-move="up" aria-label="Move up" title="Move up">'+(window.branchworkIcons?window.branchworkIcons.icon('arrowUp'):'↑')+'<span class="sr-only">Up</span></button>'+
+        '<button class="iconbtn" type="button" data-move="down" aria-label="Move down" title="Move down">'+(window.branchworkIcons?window.branchworkIcons.icon('arrowDown'):'↓')+'<span class="sr-only">Down</span></button></div></div></div>'+
         '<label class="sequence-message" hidden>Commit message<textarea rows="4"></textarea><span class="sub" aria-live="polite"></span></label>';
       const shortId=commit.id.slice(0,10);
       row.querySelector('code').textContent=shortId;

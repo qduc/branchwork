@@ -85,6 +85,7 @@ form button{justify-self:start}
 @media(max-width:390px){.repo,.candidate{align-items:start}.top{gap:8px}.top .button{white-space:normal;text-align:center}}
 </style>
 <link rel="stylesheet" href="/desktop.css">
+<script src="/icons.js"></script>
 <script src="/desktop.js"></script>
 </head>
 <body>
@@ -98,7 +99,7 @@ form button{justify-self:start}
   <div class="page-head"><h1>Workspace</h1><div class="workspace-actions">
     <button id="repo-switch-button" type="button" aria-keyshortcuts="Control+K Meta+K" hidden>Switch repository</button>
     <button id="open-folder" type="button" class="primary" hidden>Open repository…</button>
-    <button id="refresh" type="button">Refresh</button>
+    <button id="refresh" type="button" class="iconbtn filled" aria-label="Refresh repositories" title="Refresh repositories"><span class="sr-only">Refresh</span></button>
   </div></div>
   <p id="workspace-error" class="error" role="alert" hidden></p>
   <p id="notice" class="message notice" role="status"></p>
@@ -130,13 +131,16 @@ form button{justify-self:start}
               <option value="unavailable">Unavailable checkouts or upstreams</option>
             </select>
             <label><input type="checkbox" id="attention-only"> Needs attention</label>
-            <label class="row-spacing">Spacing
-              <select id="rowSpacing" aria-label="Row spacing">
-                <option value="compact">Compact</option>
-                <option value="standard" selected>Standard</option>
-                <option value="relaxed">Relaxed</option>
-              </select>
-            </label>
+            <div class="iconbtn-group density-group" role="group" aria-label="Row density">
+              <button type="button" class="iconbtn" data-row-spacing-option="compact" aria-label="Compact spacing" title="Compact density" aria-pressed="false"></button>
+              <button type="button" class="iconbtn" data-row-spacing-option="standard" aria-label="Standard spacing" title="Standard density" aria-pressed="true"></button>
+              <button type="button" class="iconbtn" data-row-spacing-option="relaxed" aria-label="Relaxed spacing" title="Relaxed density" aria-pressed="false"></button>
+            </div>
+            <select id="rowSpacing" class="sr-only" aria-label="Row spacing" tabindex="-1">
+              <option value="compact">Compact</option>
+              <option value="standard" selected>Standard</option>
+              <option value="relaxed">Relaxed</option>
+            </select>
           </div>
         </div>
         <p id="empty" class="empty">Loading repositories…</p>
@@ -203,7 +207,13 @@ form button{justify-self:start}
 </dialog>
 <script>
 const find = id => document.getElementById(id);
+const ic = (name, cls = '') => window.branchworkIcons.icon(name, cls);
 const refresh = find('refresh');
+refresh.insertAdjacentHTML('afterbegin', ic('refresh'));
+for (const [opt, iconName] of [['compact', 'densityCompact'], ['standard', 'densityStandard'], ['relaxed', 'densityRelaxed']]) {
+  const b = document.querySelector('[data-row-spacing-option="' + opt + '"]');
+  if (b) b.innerHTML = ic(iconName);
+}
 const desktop = window.branchworkDesktop;
 desktop.bindRowSpacing(document.getElementById('rowSpacing'), document.getElementById('repos'));
 const notice = find('notice');
@@ -284,10 +294,11 @@ function repoRow(repo) {
   progress.dataset.repoProgress = repo.id;
   content.append(name, node('p', repo.path, 'path'), labels, error, progress);
   row.append(content);
-  const remove = node('button', 'Forget', 'quiet');
+  const remove = node('button', undefined, 'iconbtn sm danger');
   remove.type = 'button';
+  remove.innerHTML = ic('trash') + '<span class="sr-only">Forget</span>';
   remove.setAttribute('aria-label', 'Forget ' + repo.name);
-  remove.title = 'Remove from workspace';
+  remove.title = 'Forget ' + repo.name;
   remove.addEventListener('click', async () => {
     remove.disabled = true;
     notice.textContent = 'Removing ' + repo.name + ' from the workspace…';

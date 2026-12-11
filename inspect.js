@@ -3,7 +3,7 @@
     const box=document.createElement('dialog');
     box.className='compare-panel';
     box.setAttribute('aria-label',title);
-    box.innerHTML='<header class="diffnav"><strong></strong><span class="grow"></span><button class="action">Close <kbd>Esc</kbd></button></header><div class="diffbody"></div>';
+    box.innerHTML='<header class="diffnav"><strong></strong><span class="grow"></span><button class="iconbtn" aria-label="Close" title="Close (Esc)">'+(window.branchworkIcons?window.branchworkIcons.icon('close'):'×')+'<span class="sr-only">Close</span></button></header><div class="diffbody"></div>';
     box.querySelector('strong').textContent=title;
     box.querySelector('button').onclick=()=>box.close();
     box.onclose=()=>box.remove();
@@ -25,7 +25,7 @@
     const scroll=body.scrollTop;
     const details=document.createElement('section');
     details.className='divergence-commit';
-    details.innerHTML='<header class="diffnav"><button type="button" class="action" data-back>Back to comparison</button>'+
+    details.innerHTML='<header class="diffnav"><button type="button" class="action" data-back>'+(window.branchworkIcons?window.branchworkIcons.icon('left'):'←')+'<span>Back</span><span class="sr-only"> to comparison</span></button>'+
       '<strong class="truncate"></strong><label class="commit-parent" hidden>Compare with parent <select></select></label>'+
       '<span class="grow"></span><button type="button" class="action" data-log>Open in Log</button></header>'+
       '<div class="divergence-files"></div>';

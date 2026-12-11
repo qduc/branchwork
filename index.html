@@ -3,29 +3,93 @@
 <style>
 /* ---- App shell ------------------------------------------------------- */
 .app{height:100dvh;display:flex;flex-direction:column}
-.top{height:48px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;background:var(--bg);border-bottom:1px solid var(--line)}
-.logo{width:22px;height:22px}
-.brand{display:flex;align-items:center;gap:8px;font-size:var(--fs-head);font-weight:650;letter-spacing:-.2px}
-.divider{height:16px;border-left:1px solid var(--line-strong)}
-.reponame,.inline{display:flex;align-items:center;gap:8px}
-.reponame{font-weight:600}
+.top{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--bg);border-bottom:1px solid var(--line)}
+.logo{width:20px;height:20px}
+.brand{display:flex;align-items:center;gap:6px;font-size:var(--fs-head);font-weight:650;letter-spacing:-.2px;flex:none}
+.divider{height:16px;border-left:1px solid var(--line-strong);flex:none}
+.reponame,.inline{display:flex;align-items:center;gap:6px}
+.reponame{font-weight:600;font-size:var(--fs-body)}
 .reponame svg{color:var(--dim)}
-.current{justify-content:flex-start;min-width:0;max-width:min(36vw,320px);padding-inline:8px}
+.repo-cluster{display:inline-flex;align-items:center;gap:2px;min-width:0}
+.current{justify-content:flex-start;min-width:0;max-width:min(34vw,260px);padding-inline:8px;gap:6px}
 .current svg{flex:none;width:14px;height:14px;color:var(--dim)}
-.current-label{min-width:0;color:var(--muted)}
+.current-label{min-width:0;color:var(--text);font-weight:500}
 .top .current-branch-network{margin-left:auto}
+.top-utilities{display:inline-flex;align-items:center;gap:4px;flex:none}
 
 .layout{flex:1;min-height:0;display:flex}
 
-/* Navigation recedes: darker surface, muted text, content leads. */
-.side{width:220px;flex:none;display:flex;flex-direction:column;gap:2px;padding:12px 8px;overflow:auto;background:var(--side);border-right:1px solid var(--line)}
-.nav,.branch{display:flex;width:100%;align-items:center;gap:10px;min-height:30px;padding:0 10px;border-radius:var(--radius);color:var(--muted);text-align:left;font-size:var(--fs-body)}
+/* 44px Left Activity Rail */
+.activity-rail{
+  width:var(--rail-w,44px);
+  flex:none;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:4px;
+  padding:8px 0;
+  background:var(--side);
+  border-right:1px solid var(--line);
+  z-index:3;
+}
+.activity-rail .rail-btn{
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:32px;
+  height:32px;
+  padding:0;
+  border-radius:var(--radius);
+  color:var(--muted);
+  text-decoration:none;
+  transition:background .12s ease,color .12s ease;
+}
+.activity-rail .rail-btn:hover:not(:disabled){background:var(--hover);color:var(--text)}
+.activity-rail .rail-btn.sel{background:var(--selection);color:var(--accent)}
+.activity-rail .rail-btn.sel::before{
+  content:"";
+  position:absolute;
+  left:-6px;
+  top:6px;
+  bottom:6px;
+  width:2.5px;
+  border-radius:0 2px 2px 0;
+  background:var(--accent);
+}
+.activity-rail .rail-btn svg{width:17px;height:17px}
+.activity-rail .rail-rule{width:20px;border:0;border-top:1px solid var(--line);margin:4px 0}
+.activity-rail .rail-spacer{flex:1}
+.activity-rail .badge-dot{
+  position:absolute;
+  top:-1px;
+  right:-2px;
+  min-width:16px;
+  height:16px;
+  padding:0 4px;
+  border-radius:999px;
+  box-shadow:0 0 0 2px var(--side);
+  background:var(--accent);
+  color:var(--accent-ink);
+  font-size:10px;
+  font-weight:700;
+  line-height:16px;
+  text-align:center;
+  pointer-events:none;
+}
+.activity-rail .badge-dot:empty{display:none}
+.layout.drawer-collapsed .side,
+.layout.drawer-collapsed > .desktop-splitter{display:none}
+
+/* Navigation drawer: darker surface, focused on branches, tags, stashes & repos. */
+.side{width:220px;flex:none;display:flex;flex-direction:column;gap:2px;padding:10px 8px;overflow:auto;background:var(--side);border-right:1px solid var(--line)}
+.nav,.branch{display:flex;width:100%;align-items:center;gap:10px;min-height:28px;padding:0 10px;border-radius:var(--radius);color:var(--muted);text-align:left;font-size:var(--fs-body)}
 .nav.sel,.branch.sel{background:var(--selection);color:var(--text)}
 .nav.sel svg,.branch.sel svg{color:var(--accent)}
 .branch.child{padding-left:28px}
 .branch svg{width:14px;height:14px}
 .branch strong{font-weight:500}
-.rule{border:0;border-top:1px solid var(--line);margin:10px 4px}
+.rule{border:0;border-top:1px solid var(--line);margin:8px 4px}
 .eyebrow,.colhead{font-size:var(--fs-meta);font-weight:500;color:var(--muted)}
 .side .branch[aria-controls=tagList]{min-height:var(--control-h);padding:0 10px;font-size:var(--fs-meta);font-weight:500}
 .side .branch[aria-controls=tagList] svg{width:16px;height:16px;padding:2px;transition:transform .12s ease}
@@ -34,14 +98,17 @@
 #stashSection{margin-top:0}
 
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
-.mainhead{display:flex;align-items:center;gap:12px;flex:none;height:var(--head-h);padding:0 20px;background:var(--bg);border-bottom:1px solid var(--line)}
-.title{font-size:var(--fs-title);font-weight:600;letter-spacing:-.3px}
-.history-context{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px}
+.mainhead{display:flex;align-items:center;gap:8px;flex:none;min-height:var(--head-h);padding:0 14px;background:var(--bg);border-bottom:1px solid var(--line)}
+.view-heading{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto}
+.title{font-size:var(--fs-head);font-weight:600;letter-spacing:-.2px;white-space:nowrap}
+.history-context{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .sub{margin-top:0}
-.search{margin-left:auto;display:flex;align-items:center;gap:8px;width:240px;min-height:var(--control-h-lg);padding:0 8px 0 10px;border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--bg);color:var(--dim)}
+.search{margin-left:auto;display:flex;align-items:center;gap:6px;width:210px;min-height:var(--control-h);padding:0 6px 0 8px;border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--bg);color:var(--dim)}
 .search:focus-within{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
-.search input{flex:1;min-width:0;min-height:0;height:100%;padding:0;border:0;background:none;outline:0;font-size:var(--fs-body)}
-.mainhead .iconbtn{width:var(--control-h-lg);min-height:var(--control-h-lg)}
+.search input{flex:1;min-width:0;min-height:0;height:100%;padding:0;border:0;background:none;outline:0;font-size:var(--fs-meta)}
+.search svg{width:14px;height:14px}
+.mainhead .iconbtn{width:var(--control-h);min-height:var(--control-h)}
+.toolbar-tools{display:inline-flex;align-items:center;gap:6px;flex:none;margin-left:auto}
 
 .columns{flex:1;min-height:0;display:flex}
 .log{flex:1;min-width:0;overflow:auto}
@@ -173,7 +240,7 @@ section[data-hunk-index]:hover .hunk .action,section[data-hunk-index]:focus-with
 #repo{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 #repo svg{vertical-align:middle;margin-right:6px}
 @media (max-height:560px){.log .thead{position:static}}
-</style><link rel="stylesheet" href="/desktop.css"><script src="/desktop.js"></script><script src="/recovery.js"></script><script src="/worktrees.js"></script><script src="/batch.js"></script></head><body><div class="app"><header class="top"><button id="navigationToggle" type="button" class="action compact-only" aria-controls="navigation" aria-expanded="false">Navigation</button><div class="brand"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path fill="var(--accent)" stroke="none" d="M3 5h8v10l7-7h10L17 19l-6 7H3z"/><path fill="var(--accent)" opacity=".64" stroke="none" d="M16 23l6-7h7L18 28h-7z"/></svg>Branchwork</div><i class="divider"></i><span class="reponame" id="repo" tabindex="0"></span><details class="repo-switcher" id="repoSwitcher"><summary class="action">Repositories</summary><div class="repo-menu"><a href="/">Workspace overview</a><div id="savedRepos"></div></div></details><button id="repo-switch-button" type="button" class="action" aria-keyshortcuts="Control+K Meta+K" hidden>Switch repository</button><button type="button" id="current" class="action current" aria-haspopup="dialog" disabled></button><button type="button" id="keyboardHelp" class="action keyboard-help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-haspopup="dialog" aria-keyshortcuts="?">?</button></header><div class="layout"><aside class="side" id="navigation"><button class="nav" id="historyNav"></button><button class="nav" id="changesNav"></button><details class="side-disclosure"><summary>Repository tools</summary><button class="nav" id="networkSettings">Remotes</button><button class="nav" id="worktreesNav">Worktrees</button><button type="button" class="nav" id="historyBackupsNav" aria-haspopup="dialog">History backups</button></details><details id="desktop-repos" class="side-disclosure" hidden><summary id="desktop-repos-heading">Saved repositories</summary><div id="desktop-repo-list"></div></details><hr class="rule"><details id="branch-navigation" class="side-disclosure" open><summary>Branches</summary><input type="search" class="branch-search" id="branchSearch" aria-label="Find branches" placeholder="Find branches…" autocomplete="off"><details class="side-disclosure branch-options"><summary>Branch options</summary><select id="branchScope" class="branch-search" aria-label="Branch type"><option value="">All branch types</option><option value="local">Local branches</option><option value="remote">Remote branches</option><option value="pinned">Pinned branches</option><option value="recent">Recent branches</option></select><button type="button" class="action branch-cleanup" id="branchCleanup">Clean up merged branches…</button></details><div id="branches"></div><nav class="branch-pages" id="branchPages" aria-label="Branch pages" hidden><button type="button" class="action" id="branchBack" aria-label="Previous branches">Previous</button><button type="button" class="action" id="branchForward" aria-label="Next branches">Next</button><span class="sub" id="branchRange" role="status"></span></nav></details></aside><main class="main"><div class="mainhead"><button id="compactBack" type="button" class="action compact-only">Back</button><div class="view-heading"><h1 class="title" id="title">Commit history</h1><div class="history-context"><div class="sub" id="subtitle"></div><button type="button" class="action" id="branchActions" data-revision-actions="branch" aria-haspopup="menu" aria-expanded="false" hidden>Branch actions</button><button type="button" class="action" id="switchBranch" hidden>Switch to branch</button><button type="button" class="action" id="stashChanges" hidden>Stash changes…</button><button type="button" class="action" id="savedStashes" aria-haspopup="dialog" hidden>Stashes</button></div></div><button id="compactViewSwitch" type="button" class="action compact-only" disabled>Local changes</button><label class="search" id="searchLabel"><span id="searchIcon"></span><input id="query" aria-label="Search commits" placeholder="Search commits…" aria-describedby="historyPageStatus"><kbd>/</kbd></label><button type="button" class="action" id="filterToggle" aria-expanded="false" aria-controls="historyFilters" hidden>Filters<span class="count" id="filterCount" hidden></span></button><label class="row-spacing">Spacing <select id="rowSpacing" aria-label="Row spacing"><option value="compact">Compact</option><option value="standard" selected>Standard</option><option value="relaxed">Relaxed</option></select></label><button id="refresh" class="iconbtn" aria-label="Refresh repository" title="Refresh repository"></button></div>
+</style><link rel="stylesheet" href="/desktop.css"><script src="/icons.js"></script><script src="/desktop.js"></script><script src="/recovery.js"></script><script src="/worktrees.js"></script><script src="/batch.js"></script></head><body><div class="app"><header class="top"><button id="navigationToggle" type="button" class="iconbtn compact-only" aria-controls="navigation" aria-expanded="false" aria-label="Toggle sidebar" title="Toggle sidebar"><span class="sr-only">Navigation</span></button><div class="brand" title="Branchwork"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path fill="var(--accent)" stroke="none" d="M3 5h8v10l7-7h10L17 19l-6 7H3z"/><path fill="var(--accent)" opacity=".64" stroke="none" d="M16 23l6-7h7L18 28h-7z"/></svg><span class="sr-only">Branchwork</span></div><i class="divider"></i><div class="repo-cluster"><span class="reponame" id="repo" tabindex="0"></span><details class="repo-switcher" id="repoSwitcher"><summary class="iconbtn" aria-label="Switch repository" title="Repositories"><span class="sr-only">Repositories</span></summary><div class="repo-menu"><a href="/">Workspace overview</a><div id="savedRepos"></div></div></details><button id="repo-switch-button" type="button" class="iconbtn" aria-label="Switch repository" title="Switch repository (⌘K)" aria-keyshortcuts="Control+K Meta+K" hidden><span class="sr-only">Switch repository</span></button></div><i class="divider"></i><button type="button" id="current" class="action current" aria-haspopup="dialog" disabled></button><div class="top-utilities"><button id="refresh" class="iconbtn" aria-label="Refresh repository" title="Refresh repository"></button><button type="button" id="keyboardHelp" class="iconbtn keyboard-help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" aria-haspopup="dialog" aria-keyshortcuts="?"><span class="sr-only">?</span></button></div></header><div class="layout" id="appLayout"><nav class="activity-rail" id="activityRail" aria-label="Primary navigation"><button type="button" class="rail-btn" id="historyNav" title="Commit history"></button><button type="button" class="rail-btn" id="changesNav" title="Local changes"></button><button type="button" class="rail-btn" id="drawerToggle" aria-controls="navigation" aria-pressed="true" aria-label="Toggle explorer sidebar" title="Toggle explorer sidebar"></button><hr class="rail-rule"><button type="button" class="rail-btn" id="networkSettings" aria-label="Remotes" title="Remotes"><span class="sr-only">Remotes</span></button><button type="button" class="rail-btn" id="worktreesNav" aria-label="Worktrees" title="Worktrees"><span class="sr-only">Worktrees</span></button><button type="button" class="rail-btn" id="historyBackupsNav" aria-label="History backups" title="History backups" aria-haspopup="dialog"><span class="sr-only">History backups</span></button><span class="rail-spacer"></span><a class="rail-btn" id="railWorkspace" href="/" aria-label="Workspace overview" title="Workspace overview"><span class="sr-only">Workspace overview</span></a></nav><aside class="side" id="navigation"><details id="desktop-repos" class="side-disclosure" hidden><summary id="desktop-repos-heading">Saved repositories</summary><div id="desktop-repo-list"></div></details><details id="branch-navigation" class="side-disclosure" open><summary>Branches</summary><input type="search" class="branch-search" id="branchSearch" aria-label="Find branches" placeholder="Find branches…" autocomplete="off"><details class="side-disclosure branch-options"><summary>Branch options</summary><select id="branchScope" class="branch-search" aria-label="Branch type"><option value="">All branch types</option><option value="local">Local branches</option><option value="remote">Remote branches</option><option value="pinned">Pinned branches</option><option value="recent">Recent branches</option></select><button type="button" class="action branch-cleanup" id="branchCleanup">Clean up merged branches…</button></details><div id="branches"></div><nav class="branch-pages" id="branchPages" aria-label="Branch pages" hidden><button type="button" class="iconbtn sm" id="branchBack" aria-label="Previous branches" title="Previous branches"><span class="sr-only">Previous</span></button><button type="button" class="iconbtn sm" id="branchForward" aria-label="Next branches" title="Next branches"><span class="sr-only">Next</span></button><span class="sub" id="branchRange" role="status"></span></nav></details></aside><main class="main"><div class="mainhead"><button id="compactBack" type="button" class="iconbtn compact-only" aria-label="Back" title="Back"><span class="sr-only">Back</span></button><div class="view-heading"><h1 class="title" id="title">Commit history</h1><div class="history-context"><div class="sub" id="subtitle"></div><button type="button" class="iconbtn sm" id="branchActions" data-revision-actions="branch" aria-haspopup="menu" aria-expanded="false" aria-label="Branch actions" title="Branch actions" hidden><span class="sr-only">Branch actions</span></button><button type="button" class="action" id="switchBranch" hidden>Switch to branch</button><button type="button" class="iconbtn sm" id="stashChanges" aria-label="Stash changes…" title="Stash changes…" hidden><span class="sr-only">Stash changes…</span></button><button type="button" class="iconbtn sm" id="savedStashes" aria-haspopup="dialog" aria-label="Stashes" title="Stashes" hidden><span class="sr-only">Stashes</span></button></div></div><button id="compactViewSwitch" type="button" class="action compact-only" disabled>Local changes</button><div class="toolbar-tools"><label class="search" id="searchLabel"><span id="searchIcon"></span><input id="query" aria-label="Search commits" placeholder="Search commits…" aria-describedby="historyPageStatus"><kbd>/</kbd></label><button type="button" class="iconbtn" id="filterToggle" aria-expanded="false" aria-controls="historyFilters" aria-label="Filters" title="Filters" hidden><span class="sr-only">Filters</span><span class="badge-dot" id="filterCount" hidden></span></button><div class="iconbtn-group density-group" role="group" aria-label="Row density"><button type="button" class="iconbtn" data-row-spacing-option="compact" aria-label="Compact spacing" title="Compact density" aria-pressed="false"></button><button type="button" class="iconbtn" data-row-spacing-option="standard" aria-label="Standard spacing" title="Standard density" aria-pressed="true"></button><button type="button" class="iconbtn" data-row-spacing-option="relaxed" aria-label="Relaxed spacing" title="Relaxed density" aria-pressed="false"></button></div><select id="rowSpacing" class="sr-only" aria-label="Row spacing" tabindex="-1"><option value="compact">Compact</option><option value="standard" selected>Standard</option><option value="relaxed">Relaxed</option></select></div></div>
 <form id="historyFilters" class="history-filters" aria-label="History filters">
  <label>Author <input name="author" list="authorNames" placeholder="Name or email" autocomplete="off"></label><datalist id="authorNames"></datalist>
  <label>Path <input name="path" placeholder="File or directory" autocomplete="off"></label>
@@ -182,14 +249,13 @@ section[data-hunk-index]:hover .hunk .action,section[data-hunk-index]:focus-with
  <label>Type <select name="merges"><option value="">All commits</option><option value="only">Merges only</option><option value="exclude">Hide merges</option></select></label>
  <label><input type="checkbox" name="firstParent" value="1"> First-parent history</label><button type="submit">Apply</button><button type="button" id="clearFilters" title="Clear filters, text search and branch selection">Clear all</button>
 </form><div class="columns" id="content"></div><nav class="history-pages" id="historyPages" aria-label="History pages" hidden>
-  <button type="button" class="action" id="historyNewer">Newer</button>
-  <button type="button" class="action" id="historyOlder">Older</button>
+  <div class="iconbtn-group"><button type="button" class="iconbtn" id="historyNewer" aria-label="Newer commits" title="Newer commits"><span class="sr-only">Newer</span></button><button type="button" class="iconbtn" id="historyOlder" aria-label="Older commits" title="Older commits"><span class="sr-only">Older</span></button></div>
   <span class="sub" id="historyPageStatus" role="status"></span>
-  <form id="historyJump" hidden><label>Page <input name="page" type="number" min="1" step="1" required aria-label="History page"></label>
-    <button type="submit" class="action" aria-label="Go to history page">Go</button></form>
+  <form id="historyJump" hidden><label><span class="sr-only">Page</span> <input name="page" type="number" min="1" step="1" required aria-label="History page" style="width:52px"></label>
+    <button type="submit" class="iconbtn sm" aria-label="Go to history page" title="Go to page"><span class="sr-only">Go</span></button></form>
   <button type="button" class="action" id="historyReturn" hidden>Back to located commit</button>
   <button type="button" class="action" id="historySearchAll" hidden>Search all branches</button>
-  <button type="button" class="action" id="toggleCommitSelection">Select commits</button>
+  <button type="button" class="iconbtn filled" id="toggleCommitSelection" aria-label="Select commits" title="Select commits"><span class="sr-only">Select commits</span></button>
   <button type="button" class="action" id="selectCommitPage" aria-describedby="commitSelectionStatus" aria-keyshortcuts="Control+A Meta+A" hidden>Select page</button>
   <button type="button" class="action" id="clearCommitSelection" hidden>Clear selection</button>
   <button type="button" class="action" id="deselectOffPageCommits" aria-describedby="commitSelectionStatus" hidden>Deselect off-page</button>
@@ -202,9 +268,53 @@ section[data-hunk-index]:hover .hunk .action,section[data-hunk-index]:focus-with
 </nav></main></div></div><div id="overlay"></div><div id="toast" class="toast hide" role="status"></div>
 <script>
 const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const paths={branch:'M6 4v12m0-4c0-4 9-2 9-7 M8 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M8 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M17 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',repo:'M4 3h12v14H5a2 2 0 0 1 0-4h11M4 3v12m3-9h5',log:'M3 9a7 7 0 1 1 1 5M3 4v5h5m2-4v5l3 2',changes:'M4 4h8l4 4v9H4z M12 4v4h4M7 12h6m-3-3v6',search:'M13 13l4 4M15 9A6 6 0 1 1 3 9a6 6 0 1 1 12 0',refresh:'M16 8a6 6 0 0 0-11-3L3 8m0-4v4h4m-3 4a6 6 0 0 0 11 3l2-3m0 4v-4h-4',file:'M5 2h7l4 4v12H5z M12 2v5h4',right:'M7 4l6 6-6 6',left:'M13 4l-6 6 6 6',graph:'M2 10h5m6 0h5m-5 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',layers:'M2 7l8-4 8 4-8 4zM2 11l8 4 8-4m-16 4 8 4 8-4',close:'M5 5l10 10m0-10L5 15',all:'M3 5h14m-14 5h14m-14 5h14',folder:'M2 5h6l2 2h8v9H2z',check:'M3 10l4 4L17 4'};
-const ic=(name,cls='')=>'<svg class="'+cls+'" viewBox="0 0 20 20" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
+const ic=(name,cls='')=>window.branchworkIcons.icon(name,cls);
 const desktop=window.branchworkDesktop;
+// Populate static shell Lucide icons
+$('navigationToggle').insertAdjacentHTML('afterbegin',ic('menu'));
+$('repoSwitcher').querySelector('summary').insertAdjacentHTML('afterbegin',ic('chevronDown'));
+$('repo-switch-button').insertAdjacentHTML('afterbegin',ic('chevronDown'));
+$('keyboardHelp').insertAdjacentHTML('afterbegin',ic('keyboard'));
+$('drawerToggle').innerHTML=ic('panelLeft')+'<span class="sr-only">Toggle explorer sidebar</span>';
+$('networkSettings').insertAdjacentHTML('afterbegin',ic('remotes'));
+$('worktreesNav').insertAdjacentHTML('afterbegin',ic('worktrees'));
+$('historyBackupsNav').insertAdjacentHTML('afterbegin',ic('backups'));
+$('railWorkspace').insertAdjacentHTML('afterbegin',ic('workspace'));
+$('railWorkspace').href=desktop.overviewUrl;
+$('compactBack').insertAdjacentHTML('afterbegin',ic('left'));
+$('branchActions').insertAdjacentHTML('afterbegin',ic('more'));
+$('stashChanges').insertAdjacentHTML('afterbegin',ic('stash'));
+$('savedStashes').insertAdjacentHTML('afterbegin',ic('layers'));
+$('filterToggle').insertAdjacentHTML('afterbegin',ic('filter'));
+$('branchBack').insertAdjacentHTML('afterbegin',ic('left'));
+$('branchForward').insertAdjacentHTML('afterbegin',ic('right'));
+$('historyNewer').insertAdjacentHTML('afterbegin',ic('left'));
+$('historyOlder').insertAdjacentHTML('afterbegin',ic('right'));
+$('historyJump').querySelector('button[type=submit]').insertAdjacentHTML('afterbegin',ic('right'));
+$('toggleCommitSelection').insertAdjacentHTML('afterbegin',ic('select'));
+$('batchCherryPick').insertAdjacentHTML('afterbegin',ic('cherryPick'));
+$('batchPickBranch').insertAdjacentHTML('afterbegin',ic('branch'));
+$('batchRevert').insertAdjacentHTML('afterbegin',ic('revert'));
+$('batchExport').insertAdjacentHTML('afterbegin',ic('exportPatch'));
+$('batchPlanHistory').insertAdjacentHTML('afterbegin',ic('sliders'));
+for(const [opt,iconName] of [['compact','densityCompact'],['standard','densityStandard'],['relaxed','densityRelaxed']]) {
+  const b=document.querySelector('[data-row-spacing-option="'+opt+'"]');
+  if(b) b.innerHTML=ic(iconName);
+}
+// Collapsible explorer drawer state
+{
+  const layout=$('appLayout'), toggle=$('drawerToggle'), key='branchwork.drawer-collapsed';
+  const applyDrawer=collapsed=>{
+    layout.classList.toggle('drawer-collapsed',collapsed);
+    toggle.setAttribute('aria-pressed',String(!collapsed));
+  };
+  applyDrawer(Boolean(desktop.read(key,false)));
+  toggle.onclick=()=>{
+    const next=!layout.classList.contains('drawer-collapsed');
+    applyDrawer(next);
+    desktop.write(key,next);
+  };
+}
 desktop.bindRowSpacing($('rowSpacing'), $('content'));
 const checkoutId=desktop.checkoutId;
 const checkoutPath='/r/'+encodeURIComponent(checkoutId);
@@ -366,7 +476,7 @@ function fileButton(path,index,mode,active=false,oldPath,code,otherArea) {
     (active?' aria-current="true"':'')+
     (oldPath?' data-previous-path="'+esc(oldPath)+'"':'')+'>'+ic('file')+'<span class="name"><span>'+esc(name)+'</span>'+
     (detail?'<small>'+esc(detail)+'</small>':'')+'</span>'+
-    (fileStatuses[code]?'<span class="change-kind">'+fileStatuses[code]+'</span>':'')+ic('right','arrow')+'</button>';
+    (fileStatuses[code]?'<span class="status-glyph" data-code="'+esc(code)+'" title="'+esc(fileStatuses[code])+'">'+esc(code==='?'?'U':code)+'<span class="sr-only"> '+esc(fileStatuses[code])+'</span></span>':'')+ic('right','arrow')+'</button>';
 }
 function branchRow(name,label,icon,child=false){return '<button class="branch '+(child?'child ':'')+(s.view==='history'&&s.branch===name?'sel':'')+'" data-branch="'+esc(name)+'" aria-label="'+esc(name||label)+'" title="'+esc(name||'All branches')+'">'+ic(icon)+'<span class="truncate">'+esc(label)+'</span></button>'}
 const branchesPerPage=100;
@@ -456,16 +566,20 @@ function shell() {
   const count=status.changedCount;
   $('repo').innerHTML=ic('repo')+esc(status.repo||status.name||'Repository');
   const checkoutBranch=status.branch||'Detached HEAD';
-  $('current').innerHTML=ic('branch')+'<span class="current-label truncate">Checked out: '+esc(checkoutBranch)+
-    '</span><span>Switch…</span>';
+  $('current').innerHTML=ic('branch')+'<span class="sr-only">Checked out: </span><span class="current-label truncate">'+esc(checkoutBranch)+
+    '</span>'+ic('chevronDown');
+  $('current').title='Switch branch ('+checkoutBranch+')';
   $('current').setAttribute('aria-label','Switch branch. Checked out: '+checkoutBranch);
-  $('historyNav').innerHTML=ic('log')+'Commit history';
-  $('changesNav').innerHTML=ic('changes')+'Local changes<span class="count">'+count+'</span>';
+  $('historyNav').innerHTML=ic('log')+'<span class="sr-only">Commit history</span>';
+  $('historyNav').setAttribute('aria-label','Commit history');
+  $('changesNav').innerHTML=ic('changes')+'<span class="sr-only">Local changes</span>'+(count?'<span class="badge-dot" aria-hidden="true">'+count+'</span>':'');
+  $('changesNav').title=count?'Local changes ('+count+')':'Local changes';
+  $('changesNav').setAttribute('aria-label',count?'Local changes, '+count+' changed '+(count===1?'file':'files'):'Local changes');
   $('historyNav').classList.toggle('sel',s.view==='history');
   $('changesNav').classList.toggle('sel',s.view==='changes');
   const viewSwitch=$('compactViewSwitch');
   viewSwitch.dataset.view=s.view==='history'?'changes':'history';
-  viewSwitch.innerHTML=s.view==='history'?'Local changes <span class="count">'+count+'</span>':'Commit history';
+  viewSwitch.innerHTML=s.view==='history'?ic('changes')+'<span>'+count+'</span><span class="sr-only">Local changes</span>':ic('log')+'<span class="sr-only">Commit history</span>';
   viewSwitch.setAttribute('aria-label',s.view==='history'
     ? 'Local changes, '+count+' changed '+(count===1?'file':'files') : 'Commit history');
   viewSwitch.disabled=false;
@@ -476,7 +590,6 @@ function shell() {
   }
   renderBranches();
   $('searchLabel').hidden=s.view!=='history';
-  $('refresh').style.marginLeft=s.view==='history'?'':'auto';
   $('title').textContent=s.view==='history'?'Commit history':'Local changes';
   if(s.view!=='history') $('subtitle').textContent=count+' changed file'+(count===1?'':'s');
 }
@@ -749,31 +862,36 @@ function inspect() {
   const panel=$('inspector');
   if (!panel) return;
   const heading='<div class="inspecthead">'+ic('graph')+'Commit details'+
-    (row?'<span class="grow"></span><button type="button" class="action" data-revision-actions="commit" aria-haspopup="menu" aria-expanded="false">Actions</button>':'')+'</div>';
+    (row?'<span class="grow"></span><button type="button" class="iconbtn sm" data-revision-actions="commit" aria-haspopup="menu" aria-expanded="false" aria-label="Commit actions" title="Commit actions">'+ic('more')+'<span class="sr-only">Actions</span></button>':'')+'</div>';
   if (!row) {
     panel.innerHTML=heading+'<div class="empty">Select a commit to view its files.</div>';
     return;
   }
   const initials=row.author.split(/\s+/).map(name=>name[0]).slice(0,2).join('').toUpperCase();
   const tagsAtCommit=row.hiddenRefs||(row.refs||'').split(', ').some(ref=>ref.startsWith('tag: '));
-  panel.innerHTML=heading+'<div class="details"><div class="hash">'+esc(row.id.slice(0,10))+'</div>'+
+  const primaryParent=commitParents[0]?commitParents[0].slice(0,7):'';
+  panel.innerHTML=heading+'<div class="details"><div class="hash"><span>'+esc(row.id.slice(0,10))+'</span>'+
+    '<button type="button" class="iconbtn sm" id="copyCommitHash" aria-label="Copy commit hash" title="Copy commit hash">'+ic('copy')+'<span class="sr-only">Copy hash</span></button></div>'+
     '<h2>'+esc(row.subject)+'</h2><div class="meta"><div class="avatar">'+esc(initials)+'</div>'+
     '<div><button type="button" class="commit-author" data-author-name="'+esc(row.author)+'" title="Show commits by this author">'+
     esc(row.author)+'</button><br>'+esc(time(row.date,true))+'</div></div>'+
-    (tagsAtCommit?'<button type="button" id="inspectCommitTags" class="action">Tags at this commit</button>':'')+'</div>'+
+    (tagsAtCommit?'<button type="button" id="inspectCommitTags" class="action" style="margin-top:8px">'+ic('tag')+'<span>Tags</span><span class="sr-only"> at this commit</span></button>':'')+'</div>'+
     (commitParents.length||$('query').value.trim()||Object.keys(filters).length?
       '<div class="commit-parent-tools">'+parentControl('inspectorParent')+
-      (commitParents.length?'<button class="action" type="button" id="goToCommitParent">Go to parent commit</button>':'')+
+      (commitParents.length?'<button class="action" type="button" id="goToCommitParent" title="Go to parent commit">'+ic('parent')+'<span>Parent'+(primaryParent?' '+esc(primaryParent):'')+'</span><span class="sr-only"> Go to parent commit</span></button>':'')+
       ($('query').value.trim()||Object.keys(filters).length?
         '<button class="action" type="button" id="showFullHistory">Show in full history</button>':'')+'</div>':'')+
     '<div class="fileshead">'+ic('layers')+'Changed files <span class="count" id="commitFileCount" aria-live="polite">'+
       (commitFileResults?.all??'')+'</span><span class="grow"></span>'+
-      '<button type="button" id="browseCommitTree" class="action">Browse all files</button></div>'+
+      '<button type="button" id="browseCommitTree" class="iconbtn sm" aria-label="Browse all files" title="Browse all files at this commit">'+ic('tree')+'<span class="sr-only">Browse all files</span></button></div>'+
     (commitFilesLoading?'<div class="empty" role="status">Loading changed files…</div>':'')+
     (commitFilesError?'<div class="empty">'+esc(commitFilesError)+'</div>':'')+
-    (commitFileResults?.all?'<input type="search" class="changed-file-search" id="commitFileSearch" aria-label="Find changed files in commit" placeholder="Find changed files…" value="'+
-      esc(commitFiles.query)+'"><div class="commit-folder-tools"><button type="button" class="action" id="commitFileFolder" aria-haspopup="dialog">Choose folder…</button></div>'+
+    (commitFileResults?.all?'<div class="inspector-file-bar"><input type="search" class="changed-file-search" id="commitFileSearch" aria-label="Find changed files in commit" placeholder="Find changed files…" value="'+
+      esc(commitFiles.query)+'"><button type="button" class="iconbtn sm" id="commitFileFolder" aria-haspopup="dialog" aria-label="Choose folder" title="Filter by folder…">'+ic('folderOpen')+'<span class="sr-only">Choose folder…</span></button></div>'+
       '<nav id="commitFolderPath" class="commit-folder-path" aria-label="Changed file folder path" hidden></nav><div id="commitFileList"></div>':'');
+  $('copyCommitHash').onclick=()=>{
+    navigator.clipboard?.writeText(row.id).then(()=>notify('Copied '+row.id.slice(0,10))).catch(()=>{});
+  };
   $('browseCommitTree').onclick=()=>window.branchworkInspection.inspect({
     ref:row.id,label:row.id.slice(0,10),subject:row.subject
   },'tree').catch(fail);
@@ -894,14 +1012,16 @@ function patchHunkText(block) {
 }
 
 function patchHunkHeading(label, index, area, indexLines) {
-  const verb=area==='staged'?'Unstage':'Stage';
+  const staged=area==='staged';
+  const verb=staged?'Unstage':'Stage';
   const canDiscardHunk=area==='unstaged'&&indexLines;
-  return '<div class="hunk"><span>'+esc(label)+'</span>'+
-    (area?'<div class="hunk-actions"><button class="action" data-index-hunk="'+index+'" title="'+
-      (area==='staged'?'Remove this change from the next commit':'Include this change in the next commit')+
-      '">'+verb+' hunk</button>'+
-      (canDiscardHunk?'<button class="action" type="button" data-discard-hunk="'+index+'" aria-haspopup="dialog" title="Discard this hunk from your working copy">Discard hunk…</button>':'')+
-      (indexLines?'<button class="action" type="button" data-index-lines disabled>'+verb+' selected lines</button>':'')+
+  return '<div class="hunk"><span class="truncate">'+esc(label)+'</span>'+
+    (area?'<div class="hunk-actions">'+
+      (indexLines?'<button class="action hunk-lines-btn" type="button" data-index-lines disabled>'+ic(staged?'minus':'plus')+'<span>'+verb+' selected lines</span></button>':'')+
+      (canDiscardHunk?'<button class="iconbtn sm danger" type="button" data-discard-hunk="'+index+'" aria-haspopup="dialog" aria-label="Discard hunk" title="Discard this hunk from your working copy">'+ic('discard')+'<span class="sr-only">Discard hunk…</span></button>':'')+
+      '<button class="iconbtn sm'+(staged?'':' positive')+'" type="button" data-index-hunk="'+index+'" aria-label="'+verb+' hunk" title="'+
+      (staged?'Unstage hunk (remove from next commit)':'Stage hunk (include in next commit)')+
+      '">'+ic(staged?'minus':'plus')+'<span class="sr-only">'+verb+' hunk</span></button>'+
       '</div>':'')+'</div>';
 }
 
@@ -1060,23 +1180,34 @@ document.addEventListener('click',event=>{
   next?.focus({preventScroll:true});
 });
 
+document.addEventListener('click',event=>{
+  const trigger=event.target.closest('[data-toggle-patch-find]');
+  if (!trigger) return;
+  const target=document.querySelector(trigger.dataset.togglePatchFind);
+  const details=target?.querySelector('[data-patch-find]');
+  if (!details) return;
+  details.open=!details.open;
+  trigger.setAttribute('aria-pressed',String(details.open));
+  if (details.open) details.querySelector('input[type=search]')?.focus();
+});
+
 function mountPatchPager(container, {endpoint,params,isCurrent,area,review,onPage}) {
   let current, pending=false;
   const find={open:false,text:'',status:''};
-  const findControls=()=>'<details class="patch-find" data-patch-find '+(find.open?'open':'')+'><summary class="action">Find in diff</summary>'+
-    '<form><input type="search" aria-label="Find text in diff" value="'+esc(find.text)+'" placeholder="Text in this diff…">'+
-    '<button type="submit" class="action">Find</button>'+
-    '<button type="button" class="action" data-find-step="-1" aria-label="Previous matching page">Previous match</button>'+
-    '<button type="button" class="action" data-find-step="1" aria-label="Next matching page">Next match</button>'+
+  const findControls=()=>'<details class="patch-find" data-patch-find '+(find.open?'open':'')+'><summary class="sr-only">Find in diff</summary>'+
+    '<form><input type="search" aria-label="Find text in diff" value="'+esc(find.text)+'" placeholder="Find in diff…">'+
+    '<button type="submit" class="iconbtn sm" aria-label="Find" title="Find">'+ic('search')+'<span class="sr-only">Find</span></button>'+
+    '<div class="iconbtn-group"><button type="button" class="iconbtn" data-find-step="-1" aria-label="Previous matching page" title="Previous match">'+ic('arrowUp')+'<span class="sr-only">Previous match</span></button>'+
+    '<button type="button" class="iconbtn" data-find-step="1" aria-label="Next matching page" title="Next match">'+ic('arrowDown')+'<span class="sr-only">Next match</span></button></div>'+
     '<span class="sub" role="status" data-find-status>'+esc(find.status)+'</span></form></details>';
   const markup=result=>{
     const {page,pages,next,text,raw,hunk,label,hunkOffset}=result;
     const nav=page||next?'<div class="patch-pagination" role="group" aria-label="Patch pages">'+
-      '<button class="action" type="button" data-patch-page="-1" '+(page?'':'disabled')+'>Previous page</button>'+
-      '<span role="status" data-server-patch-status>Patch page '+(page+1)+' of '+pages+'</span>'+
-      '<button class="action" type="button" data-patch-page="1" '+(next?'':'disabled')+'>Next page</button>'+
-      (pages>2?'<label>Go to patch page <input type="number" data-patch-jump min="1" max="'+pages+
-        '" required value="'+(page+1)+'"></label><button class="action" type="button" data-patch-go>Go</button>':'')+
+      '<div class="iconbtn-group"><button class="iconbtn" type="button" data-patch-page="-1" aria-label="Previous page" title="Previous page" '+(page?'':'disabled')+'>'+ic('left')+'<span class="sr-only">Previous page</span></button>'+
+      '<button class="iconbtn" type="button" data-patch-page="1" aria-label="Next page" title="Next page" '+(next?'':'disabled')+'>'+ic('right')+'<span class="sr-only">Next page</span></button></div>'+
+      '<span role="status" data-server-patch-status>Page '+(page+1)+' / '+pages+'</span>'+
+      (pages>2?'<label><span class="sr-only">Go to patch page</span><input type="number" data-patch-jump min="1" max="'+pages+
+        '" required value="'+(page+1)+'" style="width:52px"></label><button class="iconbtn sm" type="button" data-patch-go aria-label="Go to patch page" title="Go to page">'+ic('right')+'<span class="sr-only">Go</span></button>':'')+
       '</div>':'';
     const content=raw
       ? (hunk===null?'':patchHunkHeader(label||'Hunk '+(hunk+1),hunk,null,area,false))+
@@ -1476,15 +1607,16 @@ async function showDiff(index, restore=false, files=commitFileResults) {
   const token=++s.preview;
   $('overlay').innerHTML='<section class="overlay" role="dialog" aria-label="Commit diff"><div class="diffnav">'+
     ic('file')+'<strong class="truncate">'+esc(oldPath?oldPath+' → '+file:file)+'</strong>'+
-    '<button class="action" type="button" data-file-context="commit" aria-haspopup="menu" aria-expanded="false">File actions</button>'+
-    parentControl('diffParent')+'<span class="grow"></span><span title="'+esc(files.directory||'All folders')+'">'+(position+1)+' / '+files.total+'</span>'+
-    '<button class="iconbtn" id="prev" title="Previous file (←)" aria-label="Previous file" '+(position?'':'disabled')+'>'+ic('left')+'</button>'+
-    '<button class="iconbtn" id="next" title="Next file (→)" aria-label="Next file" '+(position+1<files.total?'':'disabled')+'>'+ic('right')+'</button>'+
-    '<button class="action" id="switchDiffRepo" type="button">Switch repository</button>'+
-    '<button class="action" id="closeDiff">Close <kbd>Esc</kbd></button></div>'+
+    '<button class="iconbtn sm" type="button" data-file-context="commit" aria-haspopup="menu" aria-expanded="false" aria-label="File actions" title="File actions">'+ic('more')+'<span class="sr-only">File actions</span></button>'+
+    parentControl('diffParent')+'<span class="grow"></span><span class="sub" title="'+esc(files.directory||'All folders')+'">'+(position+1)+' / '+files.total+'</span>'+
+    '<div class="iconbtn-group"><button class="iconbtn" id="prev" title="Previous file (←)" aria-label="Previous file" '+(position?'':'disabled')+'>'+ic('left')+'</button>'+
+    '<button class="iconbtn" id="next" title="Next file (→)" aria-label="Next file" '+(position+1<files.total?'':'disabled')+'>'+ic('right')+'</button></div>'+
+    '<button class="iconbtn" type="button" data-toggle-patch-find="#diffBody" aria-pressed="false" aria-label="Find in diff" title="Find in diff">'+ic('search')+'<span class="sr-only">Find in diff</span></button>'+
+    '<button class="iconbtn" id="switchDiffRepo" type="button" aria-label="Switch repository" title="Switch repository (⌘K)">'+ic('repo')+'<span class="sr-only">Switch repository</span></button>'+
+    '<button class="iconbtn" id="closeDiff" aria-label="Close diff" title="Close (Esc)">'+ic('close')+'<span class="sr-only">Close</span></button></div>'+
     '<div class="line-review-tools" data-line-review-toolbar><span role="status" data-line-review-status>Loading lines…</span>'+
-    '<button class="action" type="button" data-line-review-action="blame" disabled>Blame</button>'+
-    '<button class="action" type="button" data-line-review-action="line-history" disabled>Line history</button></div>'+
+    '<button class="action" type="button" data-line-review-action="blame" disabled>'+ic('blame')+'<span>Blame</span></button>'+
+    '<button class="action" type="button" data-line-review-action="line-history" disabled>'+ic('clock')+'<span>Line history</span></button></div>'+
     '<div id="diffBody" class="diffbody"><div class="empty">Loading diff…</div></div></section>';
   $('switchDiffRepo').onclick=switchRepository;
   $('closeDiff').focus();
@@ -1626,13 +1758,16 @@ function worktreePatch() {
   const isUntracked=Boolean(active&&s.status.untracked?.includes(active.file));
   const canDiscard=active&&!s.operation&&active.area==='unstaged'&&!isUntracked;
   const canDeleteUntracked=active&&!s.operation&&active.area==='unstaged'&&isUntracked;
+  const staged=active?.area==='staged';
   const header=active?'<div class="patchhead">'+ic('file')+'<strong class="truncate">'+esc(active.file)+
     '</strong><span class="chip">'+area+(fileStatuses[code]?' · '+fileStatuses[code]:'')+
-    '</span>'+peer+'<span class="grow"></span><button class="action" type="button" data-file-context="worktree" aria-haspopup="menu" aria-expanded="false">File actions</button>'+
-    (canDiscard?'<button id="discardFile" type="button" class="action" aria-haspopup="dialog" disabled>Discard…</button>':'')+
-    (canDeleteUntracked?'<button id="deleteUntrackedFile" type="button" class="action" aria-haspopup="dialog">Delete…</button>':'')+
-    (s.operation?'':'<button id="indexFile" class="action" disabled>'+
-      (active.area==='staged'?'Unstage file':'Stage file')+'</button>')+'</div>':'';
+    '</span>'+peer+'<span class="grow"></span>'+
+    '<button class="iconbtn" type="button" data-toggle-patch-find="#workPatch" aria-pressed="false" aria-label="Find in diff" title="Find in diff">'+ic('search')+'<span class="sr-only">Find in diff</span></button>'+
+    '<button class="iconbtn" type="button" data-file-context="worktree" aria-haspopup="menu" aria-expanded="false" aria-label="File actions" title="File actions">'+ic('more')+'<span class="sr-only">File actions</span></button>'+
+    (canDiscard?'<button id="discardFile" type="button" class="iconbtn danger" aria-haspopup="dialog" aria-label="Discard file changes" title="Discard changes…" disabled>'+ic('discard')+'<span class="sr-only">Discard…</span></button>':'')+
+    (canDeleteUntracked?'<button id="deleteUntrackedFile" type="button" class="iconbtn danger" aria-haspopup="dialog" aria-label="Delete untracked file" title="Delete untracked file…">'+ic('trash')+'<span class="sr-only">Delete…</span></button>':'')+
+    (s.operation?'':'<button id="indexFile" class="action" disabled>'+ic(staged?'minus':'plus')+'<span>'+
+      (staged?'Unstage':'Stage')+'</span><span class="sr-only"> file</span></button>')+'</div>':'';
   return header+'<div class="patcharea" id="workPatch"><div class="empty">'+(active?'Loading diff…':
     s.conflicts?.length?'Select a conflicted file or review the staged changes.':
     s.operation?'No file changes to review. See the operation controls above.':'Working tree clean')+
@@ -1684,12 +1819,12 @@ function changes() {
       (s.operation?'':' <button id="reviewPartiallyStaged" type="button" class="action">Review partially staged</button>')+'</p>':'')+
     '<p class="commit-error form-error" id="commitError" role="alert" tabindex="-1"'+(commitError?'':' hidden')+'>'+esc(commitError)+'</p>'+
     '<div class="commit-input"><textarea id="msg" aria-label="Commit message" aria-describedby="'+commitDescription+'" placeholder="Commit message">'+
-    esc(s.message)+'</textarea><div class="commit-actions"><button id="commit" class="action primary" aria-describedby="'+commitDescription+'">Commit staged'+
-    (staged.length?' ('+staged.length+')':'')+'</button>'+
-    (staged.length&&!s.operation?'<button id="reviewStaged" type="button" class="action">Review staged</button>':'')+
+    esc(s.message)+'</textarea><div class="commit-actions"><button id="commit" class="action primary" aria-describedby="'+commitDescription+'">'+ic('check')+'<span>Commit staged'+
+    (staged.length?' ('+staged.length+')':'')+'</span></button>'+
+    (staged.length&&!s.operation?'<button id="reviewStaged" type="button" class="action">'+ic('eye')+'<span>Review staged</span></button>':'')+
     (s.status.head&&!s.operation?
-      '<button id="amendCommit" type="button" class="action" aria-haspopup="dialog">'+
-      (staged.length?'Amend latest…':'Edit latest message…')+'</button>':'')+
+      '<button id="amendCommit" type="button" class="action" aria-haspopup="dialog">'+ic('pencil')+'<span>'+
+      (staged.length?'Amend latest…':'Edit latest message…')+'</span></button>':'')+
     '</div></div></div>';
   $('content').innerHTML='<div class="changes-stack" id="changesStack"><aside class="changes" id="changesFiles"></aside>'+
     composer+'</div><section class="editor">'+worktreePatch()+'</section>';
@@ -2905,18 +3040,18 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
     const reads=fileListRequests();
     const caller=opener;
     const dlg=makeDialog('compare-panel','Compare revisions',
-      '<header class="diffnav">'+ic('graph')+'<strong>Compare revisions</strong>'+
+      '<header class="diffnav">'+ic('compare')+'<strong>Compare</strong>'+
       '<div class="compare-toolbar"><div class="compare-side"><span>From</span><span class="chip truncate" data-from></span>'+
-      '<button type="button" class="action" data-revision-side="from" aria-label="From revision actions" aria-haspopup="menu" aria-expanded="false" disabled>Actions</button></div>'+
+      '<button type="button" class="iconbtn sm" data-revision-side="from" aria-label="From revision actions" title="From revision actions" aria-haspopup="menu" aria-expanded="false" disabled>'+ic('more')+'<span class="sr-only">Actions</span></button></div>'+
+      '<button type="button" class="iconbtn sm" data-swap aria-label="Swap revisions" title="Swap revisions">'+ic('swap')+'<span class="sr-only">Swap revisions</span></button>'+
       '<div class="compare-side"><span>To</span><span class="chip truncate" data-to></span>'+
-      '<button type="button" class="action" data-revision-side="to" aria-label="To revision actions" aria-haspopup="menu" aria-expanded="false" disabled>Actions</button></div>'+
-      '<button type="button" class="action" data-swap>Swap revisions</button>'+
+      '<button type="button" class="iconbtn sm" data-revision-side="to" aria-label="To revision actions" title="To revision actions" aria-haspopup="menu" aria-expanded="false" disabled>'+ic('more')+'<span class="sr-only">Actions</span></button></div>'+
       '<label>Compare from <select aria-label="Compare from"><option value="tip">Selected revision</option>'+
       '<option value="merge-base">Common ancestor</option></select></label>'+
       '<span class="sub" data-merge-base></span>'+
       '<label class="search compare-search">'+ic('search')+'<input type="search" placeholder="Filter changed files…" aria-label="Filter changed files"></label>'+
       '<span class="sub" data-file-count role="status"></span></div>'+
-      '<span class="grow"></span><button class="action" data-close autofocus>Close <kbd>Esc</kbd></button></header>'+
+      '<span class="grow"></span><button class="iconbtn" data-close aria-label="Close" title="Close (Esc)" autofocus>'+ic('close')+'<span class="sr-only">Close</span></button></header>'+
       '<div class="diffbody"></div>');
     const body=dlg.querySelector('.diffbody'), count=dlg.querySelector('[data-file-count]');
     const search=dlg.querySelector('input[type=search]');
@@ -3177,8 +3312,10 @@ loadCheckout().catch(e=>{$('subtitle').textContent='Repository unavailable';fail
   const newBranchButton = document.createElement('button');
   newBranchButton.type = 'button';
   newBranchButton.id = 'newBranch';
-  newBranchButton.className = 'action';
-  newBranchButton.textContent = 'New branch…';
+  newBranchButton.className = 'iconbtn';
+  newBranchButton.innerHTML = ic('plus') + '<span class="sr-only">New branch…</span>';
+  newBranchButton.title = 'New branch…';
+  newBranchButton.setAttribute('aria-label', 'New branch…');
   newBranchButton.setAttribute('aria-haspopup','dialog');
   newBranchButton.hidden = true;
   checkoutBranchButton.after(newBranchButton);

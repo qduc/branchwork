@@ -852,6 +852,7 @@ fn route(workspace: &workspace::Workspace, mut request: Request) -> Result<Respo
             "/batch.js" => Some(include_str!("../batch.js")),
             "/workspace.js" => Some(include_str!("../workspace.js")),
             "/inspect.js" => Some(include_str!("../inspect.js")),
+            "/icons.js" => Some(include_str!("../icons.js")),
             "/desktop.js" => Some(include_str!("../desktop.js")),
             "/desktop.css" => return Ok(answer("text/css; charset=utf-8", include_str!("../desktop.css").to_owned())),
             "/ui.css" => return Ok(answer("text/css; charset=utf-8", include_str!("../ui.css").to_owned())),

@@ -17,7 +17,7 @@
       '<div class="worktree-tools"><input type="search" aria-label="Find worktrees" placeholder="Find branch, path, or commit…" autocomplete="off">'+
       '<select aria-label="Worktree status"><option value="">All worktrees</option><option value="openable">Can open</option>'+
       '<option value="locked">Locked</option><option value="missing">Missing</option></select>'+
-      '<button type="button" class="action" data-refresh>Refresh</button></div>'+
+      '<button type="button" class="iconbtn" data-refresh aria-label="Refresh worktrees" title="Refresh worktrees">'+(window.branchworkIcons?window.branchworkIcons.icon('refresh'):'↻')+'<span class="sr-only">Refresh</span></button></div>'+
       '<p class="sub" data-worktree-count role="status">Loading worktrees…</p><div data-worktree-pages></div>'+
       '<div class="worktree-list" aria-label="Matching worktrees"></div><p role="alert" class="form-error"></p>'+
       '<form><label for="worktree-new-path">New worktree path</label><div class="folder-picker-row">'+

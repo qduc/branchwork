@@ -21,8 +21,8 @@
       <p class="form-error" role="alert" hidden></p>
       <div class="branch-picker-results" aria-label="Matching branches" role="group"></div>
       <nav class="branch-picker-pages" aria-label="Branch pages" hidden>
-        <button type="button" class="action" data-step="-1">Previous</button>
-        <button type="button" class="action" data-step="1">Next</button>
+        <div class="iconbtn-group"><button type="button" class="iconbtn" data-step="-1" aria-label="Previous" title="Previous">${window.branchworkIcons ? window.branchworkIcons.icon('left') : '‹'}<span class="sr-only">Previous</span></button>
+        <button type="button" class="iconbtn" data-step="1" aria-label="Next" title="Next">${window.branchworkIcons ? window.branchworkIcons.icon('right') : '›'}<span class="sr-only">Next</span></button></div>
       </nav>
       <nav><button type="button" class="action branch-picker-close">Close</button></nav>`;
     const heading = dialog.querySelector('h2');
