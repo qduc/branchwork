@@ -33,6 +33,25 @@
     } catch {}
   }
 
+  function bindRowSpacing(select, rows) {
+    const key = 'branchwork.row-spacing';
+    function apply(value) {
+      select.value = value;
+      if (!select.value) select.value = 'standard';
+      rows.dataset.rowSpacing = select.value;
+    }
+    const restore = () => apply(read(key, 'standard'));
+    restore();
+    select.addEventListener('change', () => {
+      apply(select.value);
+      write(key, select.value);
+    });
+    window.addEventListener('storage', event => {
+      if (event.key === key || event.key === null) restore();
+    });
+    window.addEventListener('pageshow', restore);
+  }
+
   window.branchworkTransport = {
     async fetch(path, options = {}) {
       if (!native) return window.fetch(path, options);
@@ -316,15 +335,16 @@
     pane[edge](grip);
 
     function update(requested, save = false) {
-      const adjusted = Math.max(min, Math.min(max(), requested));
+      const adjusted = Math.max(min, Math.min(save ? max() : 520, requested));
       document.documentElement.style.setProperty(variable, adjusted + 'px');
       grip.setAttribute('aria-valuemin', min);
       grip.setAttribute('aria-valuemax', max());
-      grip.setAttribute('aria-valuenow', adjusted);
+      grip.setAttribute('aria-valuenow', width() || Math.min(adjusted,max()));
       if (save) write(key, adjusted);
     }
     const stored = read(key, null);
-    update(Number.isFinite(stored) ? stored : width() || 240);
+    const defaults = {sidebar:220,inspector:300,files:300};
+    update(Number.isFinite(stored) ? stored : defaults[name]);
     grip.addEventListener('keydown', event => {
       const step = event.shiftKey ? 40 : 12;
       const targetWidth = {
@@ -354,7 +374,7 @@
 
   if (native) document.documentElement.classList.add('desktop');
   window.branchworkDesktop = {
-    native, checkoutId, repoUrl, overviewUrl, read, write, openSwitcher, splitter,
+    native, checkoutId, repoUrl, overviewUrl, read, write, openSwitcher, splitter, bindRowSpacing,
     savePatchSeries: commits => invoke('save_patch',{checkout:checkoutId,commits})
       .catch(error=>{throw new Error(String(error));}),
     saveFilePatch: (area, paths, token) => invoke('save_file_patch',{checkout:checkoutId,area,paths,token})

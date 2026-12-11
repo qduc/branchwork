@@ -497,6 +497,7 @@ impl WorktreeStatus {
                 if ahead_behind { "--ahead-behind" } else { "--no-ahead-behind" }]);
         read_git_stream(&mut git, None, |mut stdout| {
             let mut status = Self::default();
+            let mut changed = ChangedPathCount::default();
             let mut record = Vec::new();
             loop {
                 record.clear();
@@ -513,11 +514,25 @@ impl WorktreeStatus {
                         status.ahead = counts.next().and_then(|count| count.strip_prefix('+')?.parse().ok());
                         status.behind = counts.next().and_then(|count| count.strip_prefix('-')?.parse().ok());
                     }
-                } else if let [kind, b' ', ..] = record.as_slice() {
-                    if matches!(kind, b'1' | b'u' | b'?') { status.changed += 1; }
-                    if *kind == b'u' { status.unmerged = true; }
+                } else {
+                    match record.as_slice() {
+                        [b'1', b' ', b'D', ..] => {
+                            // Split only the metadata fields. The path can contain spaces.
+                            let path = record.splitn(9, |byte| *byte == b' ').nth(8)
+                                .ok_or("Invalid Git status entry.")?;
+                            changed.tracked(Some(path));
+                        }
+                        [b'1', b' ', ..] => changed.tracked(None),
+                        [b'?', b' ', path @ ..] => changed.untracked(path),
+                        [b'u', b' ', ..] => {
+                            changed.tracked(None);
+                            status.unmerged = true;
+                        }
+                        _ => {}
+                    }
                 }
             }
+            status.changed = changed.total;
             Ok((status, false))
         })
     }

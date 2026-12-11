@@ -1,4 +1,47 @@
-# Branchwork and IntelliJ IDEA Git actions
+# Branchwork actions
+
+## Reachability map
+
+Count actions from the surface where the relevant checkout, branch, file, or commit is already visible. **Direct** means one click opens the action or performs it. **Menu** means opening an action menu or disclosure and choosing an item. **Selection** means choosing objects before acting. Entering a name, choosing a destination, and confirming a review are separate steps. On narrow screens, opening the navigation pane adds a step for branches and repository tools.
+
+The placement priorities below are based on the workflow. Branchwork has no usage measurements here. To validate frequency, count how many working sessions contain each action and how often it repeats within those sessions. Measure reachability separately by recording the route taken, including menu opens, mistaken clicks, and whether the user found the action unaided. Evaluate recovery in a separate scenario since it is urgent only when Git stops.
+
+| Action | Current route | When to surface it |
+| --- | --- | --- |
+| Open a checkout or switch between Local Changes and Commit history | Direct from the Workspace repository name or changed-file count. In a checkout, use the sidebar or the destination button beside the view heading on narrow screens. | Daily navigation |
+| Switch local branch | Direct via the checked-out branch in the header. Search and choose a destination in the switcher. | Daily navigation |
+| Recover a branch switch blocked by local edits | Use **Review local changes** or open **Stash changes…** from the blocked-switch dialog. **Retry switch** remembers the destination in Local Changes and offers a fresh review if the branch moved. | When Git would overwrite local edits |
+| Create a branch from HEAD | Direct via **New branch…** beside the checkout. The dialog shows the starting commit and offers switching after creation. | Daily branch work, once HEAD exists |
+| Find or inspect a commit | Direct via commit search or a Log row. Open a changed file from the selected commit. | Daily review |
+| Stage or unstage one file | Direct from the file row or the open file diff in Local Changes. | Daily staging |
+| Stage or unstage a hunk or selected lines | Direct hunk action in the diff. For lines, select the lines first, then use the hunk action. | When the diff is open |
+| Stage or unstage a group | Direct from **Stage all** or **Unstage all** above the relevant group. A filter changes the button to **matching** and shows the count. Tree view also offers the action per folder. | When files are shown |
+| Commit or review staged files | Direct from the Local Changes composer. **Review staged** takes you to the staged diff. **Commit staged** requires a message. | When files are staged |
+| Review partially staged files | **Review partially staged** in the composer shows only files with both kinds of changes. Each file row labels the other staging area, and the diff header opens the counterpart. | When a file has staged and unstaged changes |
+| Edit the last commit | Direct from the composer via **Edit latest message…** or **Amend latest…**. Choose whether to include staged changes and review the new message. | When HEAD exists and Git is idle |
+| Review ahead or behind commits | Direct from the checkout’s **Review** button or the Workspace ahead and behind counts. Counts use local tracking data. | When the branch has commits to review |
+| Fetch, update, push, or publish | Direct from the checkout header when branch state offers a primary action. Use the sync menu for other available choices. A diverged branch offers review and explicit integration choices. | When the current branch is eligible |
+| Configure or recover upstream | Direct via the Workspace tracking status. Remotes opens at setup for the current branch. Fetch and upstream selection remain in the same dialog. | When tracking is missing or unavailable |
+| Stash local changes or inspect saved stashes | Direct in Local Changes when they are available. Apply and drop actions are scoped to the stash entry. | When there is work to set aside or a stash to revisit |
+| Resolve and continue a stopped operation | Direct from the operation banner. Resolve the affected files, then use **Review staged** when resolutions are ready. Review **Continue**, **Skip commit**, or **Abort** as applicable. | Immediately when Git stops |
+| Compare branches, merge, or rebase | From **Branch actions** or the target branch’s context menu. The branch supplies the comparison or operation target. | On the branch involved |
+| Cherry-pick, revert, or reset | From the selected commit’s actions. Use the commit selection toolbar for supported series actions. Reset mode is chosen in its review. | On the selected commit or series |
+| Discard unstaged edits | From **File actions** on a tracked file in Local Changes. Review the affected path before confirming. | On the affected file |
+| Manage worktrees, remotes, or history backups | From **Repository tools**, with shortcuts into Remotes from tracking status. | When managing or recovering a checkout |
+
+## Placement of view and selection controls
+
+| Control | Where it belongs in Branchwork |
+| --- | --- |
+| Compact, Standard, Relaxed | **Spacing** sits beside the saved-repository filters in Workspace and in the checkout view header. Both views share the preference. |
+| List or Tree | **View** above the Local Changes file groups. The commit inspector has **Choose folder…** alongside search, with direct links to parent folders above the scoped file list. |
+| Collapse or expand | Local Changes group headings fold staging areas. In Tree view, folder rows fold individually and **Expand folders** or **Collapse folders** acts across the folders in scope. File search keeps matching paths visible. |
+| Select all or select a page | **Select files** reveals scope-specific buttons in each staging-area heading. **Cmd+A** or **Ctrl+A** from a file row enters selection directly. Search and filters define matches. When a group has more than 200 matches, the action selects the current page. |
+| Clear or narrow a selection | **Clear selection** sits by the batch actions. After filtering, the toolbar reports any selected files outside the filter and offers **Deselect hidden**. |
+| Select commits on a Log page | **Select commits** reveals **Select page**, **Clear selection**, and the count selected outside the current page. Use **Deselect off-page** to keep only the selected commits on the current page. **Cmd+A** or **Ctrl+A** from a Log row selects the page if it fits. In selection mode, **Shift-click** or **Shift+Enter** adds a range from your last individually selected row on that page, up to 50 commits total. |
+| Apply to selected items | **Stage selected**, **Unstage selected**, and **Export selected patch** sit near the selection count. A file present on both sides can be selected independently in each area. |
+
+## Branchwork and IntelliJ IDEA Git actions
 
 This comparison covers the Git Log commit menu and the branches popup/tree in IntelliJ IDEA. The IDE builds different menus for HEAD, other local branches, remotes, tags, multiple selections and repository state. Plugins may add further actions.
 
@@ -16,7 +59,7 @@ This comparison covers the Git Log commit menu and the branches popup/tree in In
 
 - The desktop IDE also offers the merge reset mode, more multi-selection actions, and operations on arbitrary selected commits pushed to remotes.
 - Compare two revisions by marking the first in its context menu. Patch export uses the selected commit's first-parent delta and includes binary patches.
-- The sample repository has no upstream. Remote actions appear when you run Branchwork on a clone with tracking configured.
+- The sample repository has no upstream. Add a remote to publish the checked-out branch or set an upstream to a fetched branch.
 
 ## Official references
 
@@ -44,8 +87,10 @@ This comparison covers the Git Log commit menu and the branches popup/tree in In
 ## Additional review and bulk actions
 
 - Text diffs support line blame and history, and a regular worktree file can stage or unstage selected changes in one hunk.
+- In Local Changes, use **Edit latest message…** or **Amend latest…** to review the latest local commit and save its previous tip as a backup. Clear **Include staged changes** to edit only the message and keep the staged files for the next commit.
 - The conflict editor compares Git’s three versions and can take either side or both per recognized conflict block. Regular modify/delete conflicts have an explicit deletion action.
 - The Remotes panel lists URLs, starts fetches, configures upstreams, and reviews stale local tracking refs before removal.
+- **Publish branch…** creates the checked-out branch on the selected remote and configures upstream tracking. If the branch already exists, **Review existing upstream…** carries the branch and remote into Remotes, where you can fetch and confirm tracking. Publishing requires a single push destination and a standard branch fetch mapping.
 - A local branch’s Remote actions can switch to it and fast-forward from upstream, or switch and replay its local commits with rebase.
 - The Worktrees panel can open a checkout, add a linked worktree, or remove an eligible clean worktree.
 - **Clean up merged branches** lists merged local branches, skips branches checked out in worktrees, and reports each selected deletion.

@@ -71,6 +71,73 @@
     },button,true)];
   }
 
+  function discardAction(file,area,opener) {
+    if (area!=='unstaged'||s.status.untracked?.includes(file)) return [];
+    const {tree,head,currentRef,repo,branch}=s.status;
+    const shown=s.active?.file===file&&s.active.area===area&&$('workPatch')?.dataset.loaded==='true';
+    const params={file,tree,head,currentRef,...(shown&&s.patchToken&&{snapshot:s.patchToken})};
+    return [['Discard unstaged changes…',()=>reviewDiscard(params,repo,branch,opener)]];
+  }
+
+  async function reviewDiscard(params,repo,branch,opener) {
+    if (s.busy||document.querySelector('dialog[open]')) return;
+    const dialog=document.createElement('dialog');
+    dialog.className='branch-form operation-form';
+    dialog.setAttribute('aria-label','Discard unstaged changes');
+    dialog.innerHTML='<h2>Discard unstaged changes</h2><p class="sub" data-checkout></p>'+
+      '<code class="discard-path" data-path></code><p data-effect role="status">Reviewing the file…</p>'+
+      '<p class="form-error" role="alert" hidden></p><nav><button type="button" class="action" data-cancel autofocus>Cancel</button>'+
+      '<button type="button" class="action" data-discard disabled>Discard unstaged changes</button></nav>';
+    dialog.querySelector('[data-checkout]').textContent=repo+' · '+branch;
+    dialog.querySelector('[data-path]').textContent=params.file;
+    const effect=dialog.querySelector('[data-effect]');
+    const error=dialog.querySelector('[role=alert]');
+    const cancel=dialog.querySelector('[data-cancel]');
+    const discard=dialog.querySelector('[data-discard]');
+    let saving=false;
+    function showError(failure) {
+      effect.hidden=true;
+      error.hidden=false;
+      error.textContent=failure.message;
+    }
+    cancel.onclick=()=>dialog.close();
+    dialog.oncancel=event=>{ if (saving) event.preventDefault(); };
+    dialog.onclose=()=>{
+      dialog.remove();
+      if (opener.isConnected) opener.focus({preventScroll:true});
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+    try {
+      const {token,staged}=await req('discard-unstaged',params);
+      if (!dialog.open) return;
+      effect.textContent=(staged?'Restore the staged version to your working copy.':'Restore the index version to your working copy.')+
+        ' This removes the unstaged changes in this file.';
+      discard.disabled=false;
+      discard.onclick=async()=>{
+        if (s.busy||saving) return;
+        saving=s.busy=cancel.disabled=discard.disabled=true;
+        commitState();
+        try {
+          await req('discard-unstaged',{...params,token},'');
+          dialog.close();
+          notify('Discarded unstaged changes in '+params.file);
+          await refresh();
+        } catch(failure) {
+          if (dialog.open) showError(failure);
+          else fail(failure);
+        } finally {
+          saving=s.busy=cancel.disabled=false;
+          commitState();
+          if (dialog.open) cancel.focus();
+          else if (document.activeElement===document.body) $('changedFileSearch')?.focus();
+        }
+      };
+    } catch(failure) {
+      if (dialog.open) showError(failure);
+    }
+  }
+
   // Snapshot the path and index revision belonging to the actual menu target.
   function fileMenu(button) {
     const file = button.title;
@@ -97,6 +164,7 @@
         items.push(fileExportAction(file,area,button));
         items.push([area === 'staged' ? 'Unstage file' : 'Stage file',
           () => changeIndex(file, area, tree, patch)]);
+        items.push(...discardAction(file,area,button));
       }
     }
     return {label:file, items, anchor:button};
@@ -321,7 +389,7 @@
     if (!file) return null;
     const items=pathActions(file,button,commit?.id);
     if (commit?.oldPath) items.push(['Show previous path history',()=>fileHistory(commit.oldPath,button)]);
-    if (!commit&&!s.operation) items.push(fileExportAction(file,s.active.area,button));
+    if (!commit&&!s.operation) items.push(fileExportAction(file,s.active.area,button),...discardAction(file,s.active.area,button));
     return {label:file,items,anchor:button};
   }
 

@@ -146,7 +146,7 @@ Open **Remote actions** on a local branch to fast-forward it from upstream. You 
 
 Use **Switch and update** to fetch the selected local branch’s upstream, switch to the branch, and fast-forward it. If the histories have diverged, Branchwork leaves the current checkout in place. **Switch and pull with rebase** instead replays the selected branch’s local commits. A paused rebase opens Local Changes. Abort restores the selected branch’s original tip and keeps that branch checked out. Branchwork checks for ignored files that a rebase could overwrite.
 
-See ACTIONS.md for the JetBrains menu comparison, supported operations, and remaining gaps. Branchwork uses Git 2.38 or newer for its rebase options.
+See [Branchwork actions](ACTIONS.md#reachability-map) for action routes and control placement. The same guide covers the JetBrains menu comparison and remaining gaps. Branchwork uses Git 2.38 or newer for its rebase options.
 
 ## Architecture
 

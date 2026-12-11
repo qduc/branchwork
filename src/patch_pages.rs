@@ -56,7 +56,7 @@ pub(super) fn diff_token(repo: &Path, args: &[&str]) -> Result<String> {
     })
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Page {
     text: String,
     lines: usize,
@@ -71,6 +71,43 @@ impl Page {
     }
 }
 
+struct Search {
+    query: String,
+    direction: i8,
+    matched: usize,
+    nearest: Option<(usize, Page)>,
+    wrap: Option<(usize, Page)>,
+}
+
+impl Search {
+    fn from_request(request: &Request) -> Result<Option<Self>> {
+        let Some(query) = request.query.get("patchQuery").map(|query| query.trim()).filter(|query| !query.is_empty()) else {
+            return Ok(None);
+        };
+        let direction = match request.query.get("patchDirection").map(String::as_str) {
+            Some("-1") => -1,
+            Some("1") => 1,
+            Some("0") | None => 0,
+            _ => return Err("Invalid patch search direction.".into()),
+        };
+        Ok(Some(Self { query: query.to_lowercase(), direction, matched: 0, nearest: None, wrap: None }))
+    }
+
+    fn observe(&mut self, number: usize, page: &Page, anchor: usize) {
+        if !page.text.to_lowercase().contains(&self.query) { return; }
+        self.matched += 1;
+        if self.direction < 0 {
+            if number < anchor { self.nearest = Some((number, page.clone())); }
+            self.wrap = Some((number, page.clone()));
+        } else {
+            if self.wrap.is_none() { self.wrap = Some((number, page.clone())); }
+            if self.nearest.is_none() && (number > anchor || (self.direction == 0 && number == anchor)) {
+                self.nearest = Some((number, page.clone()));
+            }
+        }
+    }
+}
+
 struct Listing {
     requested: usize,
     count: usize,
@@ -78,10 +115,12 @@ struct Listing {
     combined: Page,
     header: String,
     raw_header: bool,
+    search: Option<Search>,
 }
 
 impl Listing {
     fn emit(&mut self, page: Page) {
+        if let Some(search) = &mut self.search { search.observe(self.count, &page, self.requested); }
         if self.count == self.requested {
             self.selected = Some(page);
         }
@@ -193,7 +232,7 @@ fn visit_patch(
     Ok(digest.token())
 }
 
-fn scan(stdout: impl BufRead, requested: usize, dash: bool) -> Result<(Listing, String)> {
+fn scan(stdout: impl BufRead, requested: usize, dash: bool, search: Option<Search>) -> Result<(Listing, String)> {
     let mut listing = Listing {
         requested,
         count: 0,
@@ -201,6 +240,7 @@ fn scan(stdout: impl BufRead, requested: usize, dash: bool) -> Result<(Listing, 
         combined: Page::default(),
         header: String::new(),
         raw_header: false,
+        search,
     };
     let mut unit = Page::default();
     let mut hunk = 0;
@@ -274,8 +314,9 @@ pub(super) fn read(repo: &Path, args: &[&str], r: &Request, untracked: bool) -> 
         .parse::<usize>()
         .map_err(|_| "Invalid patch page.")?;
     let dash = untracked && args.last() == Some(&"./-");
+    let search = Search::from_request(r)?;
     let snapshot = read_git_stream(cmd(repo).args(args), untracked.then_some(1), |stdout| {
-        Ok((scan(stdout, page, dash)?, false))
+        Ok((scan(stdout, page, dash, search)?, false))
     })?;
     render(r, snapshot)
 }
@@ -285,7 +326,7 @@ pub(super) fn empty(r: &Request) -> Result<Response> {
         .get("patchPage")?
         .parse::<usize>()
         .map_err(|_| "Invalid patch page.")?;
-    render(r, scan(io::empty(), page, false)?)
+    render(r, scan(io::empty(), page, false, Search::from_request(r)?)?)
 }
 
 fn render(r: &Request, (mut listing, token): (Listing, String)) -> Result<Response> {
@@ -295,9 +336,9 @@ fn render(r: &Request, (mut listing, token): (Listing, String)) -> Result<Respon
     {
         return Err("This patch changed. Reload it from the first page.".into());
     }
-    let result = listing
-        .selected
-        .take()
+    let matched = listing.search.as_ref().map(|search| search.matched);
+    let found = listing.search.take().and_then(|search| search.nearest.or(search.wrap));
+    let (page, result) = found.or_else(|| listing.selected.take().map(|page| (listing.requested, page)))
         .ok_or("This patch page no longer exists. Return to the first page.")?;
     let text = if result.raw || listing.header.is_empty() {
         result.text
@@ -308,17 +349,17 @@ fn render(r: &Request, (mut listing, token): (Listing, String)) -> Result<Respon
         || ("null".into(), "null".into()),
         |(index, label)| (index.to_string(), json(&label)),
     );
-    let page = listing.requested;
     let next = page + 1 < listing.count;
     let mut view = DefaultHasher::new();
     (&text, result.hunk_offset, result.raw).hash(&mut view);
     let page_fingerprint = view.finish();
+    let search = matched.map_or_else(String::new, |count| format!(",\"matchingPages\":{count}"));
     Ok(answer(
         JSON,
         format!(
             concat!(
                 "{{\"text\":{},\"page\":{},\"pages\":{},\"next\":{},\"token\":{},\"pageFingerprint\":\"{:016x}\",",
-                "\"hunkOffset\":{},\"raw\":{},\"hunk\":{},\"label\":{}}}"
+                "\"hunkOffset\":{},\"raw\":{},\"hunk\":{},\"label\":{}{}}}"
             ),
             json(&text),
             page,
@@ -329,7 +370,8 @@ fn render(r: &Request, (mut listing, token): (Listing, String)) -> Result<Respon
             result.hunk_offset,
             result.raw,
             hunk,
-            label
+            label,
+            search
         ),
     ))
 }

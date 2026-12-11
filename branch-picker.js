@@ -1,7 +1,7 @@
 (() => {
   const pageSize = 50;
 
-  window.openBranchPicker = function ({title, context = '', source, prepare, onChoose,
+  window.openBranchPicker = function ({title, context = '', source, prepare, onChoose, onCreate, localOnly = false,
     focusFrom = document.activeElement}) {
     if (document.querySelector('.branch-picker[open]')) return;
     const dialog = document.createElement('dialog');
@@ -36,6 +36,15 @@
     const previous = pages.querySelector('[data-step="-1"]');
     const next = pages.querySelector('[data-step="1"]');
     const closeButton = dialog.querySelector('.branch-picker-close');
+    kind.hidden = localOnly;
+    if (onCreate) {
+      const createButton = document.createElement('button');
+      createButton.type = 'button';
+      createButton.className = 'action branch-picker-create';
+      createButton.textContent = 'New branch from HEAD…';
+      createButton.onclick = () => { close(); onCreate(); };
+      dialog.querySelector('header').after(createButton);
+    }
     heading.textContent = title;
     description.textContent = context;
     description.hidden = !context;

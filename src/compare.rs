@@ -60,6 +60,12 @@ pub(super) fn page_files(
         .ok().filter(|page| *page <= usize::MAX / PAGE_SIZE - 1)
         .ok_or("Invalid changed-file page.")?;
     let locate = request.query.get("locateFile").map(|path| safe_file(path)).transpose()?;
+    let directory = request.query.get("directory").map(|path| safe_file(path)).transpose()?;
+    let prefix = directory.map_or_else(String::new, |path| format!("{path}/"));
+    let folder_page = request.query.get("folderPage").map(|page| {
+        page.parse::<usize>().ok().filter(|page| *page <= usize::MAX / PAGE_SIZE - 1)
+            .ok_or("Invalid folder page.")
+    }).transpose()?;
     let query = request.query.get("q").map_or("", String::as_str).trim().to_lowercase();
     let job = workspace.file_list_jobs.for_request(repo, request)?;
     let untracked = GitRead::default();
@@ -73,11 +79,23 @@ pub(super) fn page_files(
         let mut total = 0;
         let mut rows = Vec::new();
         let mut located = None;
+        let mut folders = std::collections::BTreeMap::<String, usize>::new();
         for file in changed_files(names) {
             let file = file?;
             all += 1;
-            if !query.is_empty() && ![Some(&file.path), file.old_path.as_ref()].into_iter().flatten()
+            let paths = [Some(file.path.as_str()), file.old_path.as_deref()];
+            let within = paths.map(|path| path.and_then(|path| path.strip_prefix(&prefix)));
+            if within.iter().all(Option::is_none) { continue; }
+            if !query.is_empty() && !paths.into_iter().flatten()
                 .any(|path| path.to_lowercase().contains(&query)) {
+                continue;
+            }
+            if folder_page.is_some() {
+                let children = within.map(|path| path.and_then(|path| path.split_once('/')).map(|(name, _)| name));
+                for child in children[0].into_iter().chain(children[1].filter(|child| Some(*child) != children[0])) {
+                    *folders.entry(child.to_owned()).or_default() += 1;
+                }
+                total += 1;
                 continue;
             }
             let file_page = total / PAGE_SIZE;
@@ -90,6 +108,17 @@ pub(super) fn page_files(
             }
             if file_page == page { rows.push(file); }
             total += 1;
+        }
+        if let Some(page) = folder_page {
+            let count = folders.len();
+            let pages = usize::max(count.div_ceil(PAGE_SIZE), 1);
+            let page = page.min(pages - 1);
+            let start = page * PAGE_SIZE;
+            let end = (start + PAGE_SIZE).min(count);
+            let items = folders.into_iter().skip(start).take(PAGE_SIZE).map(|(name, count)| {
+                format!("{{\"name\":{},\"count\":{count}}}", json(&name))
+            }).collect::<Vec<_>>().join(",");
+            return Ok((format!("\"folders\":[{items}],\"total\":{count},\"changed\":{total},\"page\":{page},\"pages\":{pages},\"start\":{start},\"end\":{end}"), false));
         }
         if locate.is_some() && located.is_none() {
             page = 0;

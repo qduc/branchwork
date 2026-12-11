@@ -301,6 +301,17 @@ fn line_history(repo: &Path, oid: &str, path: &str, range: &str) -> Result<Respo
     ))
 }
 
+pub(super) fn divergence_counts(repo: &Path, range: &str) -> Result<(u64, u64)> {
+    let counts = run(repo, &["rev-list", "--left-right", "--count", range, "--"])?;
+    let mut counts = counts
+        .split_whitespace()
+        .filter_map(|count| count.parse::<u64>().ok());
+    Ok((
+        counts.next().ok_or("Missing left commit count.")?,
+        counts.next().ok_or("Missing right commit count.")?,
+    ))
+}
+
 fn divergence(repo: &Path, request: &Request, tracking: bool) -> Result<Response> {
     let mode = request.query.get("mode").map_or("summary", String::as_str);
     let from = revision(
@@ -328,12 +339,7 @@ fn divergence(repo: &Path, request: &Request, tracking: bool) -> Result<Response
     let range = format!("{from}...{to}");
     match mode {
         "summary" => {
-            let counts = run(repo, &["rev-list", "--left-right", "--count", &range, "--"])?;
-            let mut counts = counts
-                .split_whitespace()
-                .filter_map(|count| count.parse::<u64>().ok());
-            let left = counts.next().ok_or("Missing left commit count.")?;
-            let right = counts.next().ok_or("Missing right commit count.")?;
+            let (left, right) = divergence_counts(repo, &range)?;
             let from_label = run(repo, &["symbolic-ref", "-q", "--short", "HEAD"])
                 .unwrap_or_else(|_| "Detached HEAD".into());
             let to_label = match target {

@@ -102,7 +102,7 @@
     backups.onclick=()=>{
       if (applying) return;
       dialog.close();
-      openBackups().catch(fail);
+      openBackups();
     };
     findTarget.onclick=()=>{
       dialog.close();
@@ -627,40 +627,102 @@
       action('History backups…',openBackups);
     }
   };
-  async function openBackups() {
-    const backups=await req('rewrite',{op:'backups'});
+  function openBackups(opener=document.activeElement) {
+    if (document.querySelector('dialog[open]')) return;
     const dialog=document.createElement('dialog');
-    dialog.className='branch-form operation-form';
+    dialog.className='branch-form branch-picker history-backups';
     dialog.setAttribute('aria-label','History backups');
-    dialog.innerHTML='<h2>History backups</h2><p class="sub">Previous branch tips saved during history rewrites.</p><div class="worktree-list"></div><nav><button class="action" autofocus>Close</button></nav>';
-    const list=dialog.querySelector('.worktree-list');
-    if(!backups.length) list.textContent='No history backups yet.';
-    for(const backup of backups) {
-      const row=document.createElement('section');
-      const label=document.createElement('strong');
-      label.textContent=backup.id.slice(0,12)+' · '+backup.subject;
-      const review=document.createElement('button');
-      review.className='action';review.textContent='View backup commit';
-      review.onclick=()=>{dialog.close();window.openHistoryContext({id:backup.id}).catch(fail);};
-      const recover=document.createElement('button');
-      recover.className='action';recover.textContent='Create recovery branch…';
-      recover.onclick=()=>{
-        dialog.close();
-        window.branchworkRevisionActions.branchForm({ref:backup.id,label:backup.id.slice(0,12)});
-      };
-      const reset=document.createElement('button');
-      reset.type='button';reset.className='action';reset.textContent='Reset to this backup…';
-      reset.onclick=()=>{
-        dialog.close();
-        resetForm({ref:backup.id,label:backup.subject},'keep').catch(fail);
-      };
-      row.append(label,document.createElement('br'),review,recover,reset);
-      list.append(row);
+    dialog.innerHTML='<h2>History backups</h2><p class="sub">Previous branch tips saved during history rewrites.</p>'+
+      '<input type="search" aria-label="Find history backups" placeholder="Find by commit subject or ID…" autofocus>'+
+      '<p class="sub" role="status"></p><div class="branch-picker-results"></div><div data-backup-pages></div>'+
+      '<nav><button type="button" class="action" data-close>Close</button></nav>';
+    const search=dialog.querySelector('input');
+    const list=dialog.querySelector('.branch-picker-results');
+    const status=dialog.querySelector('[role=status]');
+    const pages=dialog.querySelector('[data-backup-pages]');
+    let request,timer,listing,openingBackup=false;
+    function row(backup) {
+      const entry=document.createElement('section');
+      const heading=document.createElement('h3');
+      const short=backup.id.slice(0,12);
+      heading.id='backup-'+backup.id;
+      heading.textContent=(backup.subject||'(no commit message)')+' · '+short;
+      entry.append(heading);
+      const actions=document.createElement('div');
+      actions.className='backup-actions';
+      function action(label,go) {
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='action';
+        button.textContent=label;
+        button.setAttribute('aria-describedby',heading.id);
+        button.onclick=()=>{
+          openingBackup=true;
+          dialog.close();
+          go();
+        };
+        actions.append(button);
+      }
+      action('View backup commit',()=>window.openBackupCommit(backup.id).catch(fail));
+      action('Create recovery branch…',()=>window.branchworkRevisionActions.branchForm({ref:backup.id,label:backup.subject||short}));
+      action('Reset to this backup…',()=>resetForm({ref:backup.id,label:backup.subject||short},'keep').catch(fail));
+      entry.append(actions);
+      return entry;
     }
-    dialog.querySelector('nav button').onclick=()=>dialog.close();
-    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    async function load(page,step) {
+      request?.abort();
+      const controller=request=new AbortController();
+      const query=search.value;
+      const fromPage=step===document.activeElement;
+      status.textContent='Loading history backups…';
+      list.inert=pages.inert=true;
+      try {
+        const result=await req('rewrite',{op:'backups',page,q:query},undefined,controller.signal);
+        if (controller.signal.aborted||!dialog.open) return;
+        listing=result;
+        status.textContent=result.total?result.total.toLocaleString()+(result.total===1?' backup':' backups'):
+          query.trim()?'No matching history backups.':'No history backups yet.';
+        list.replaceChildren(...result.backups.map(row));
+        list.scrollTop=0;
+        pages.innerHTML=filePagerMarkup(result,'History backup pages','backups');
+        list.inert=pages.inert=false;
+        if (fromPage&&[step,dialog,document.body].includes(document.activeElement)) {
+          (pages.querySelector('[data-file-step="'+step.dataset.fileStep+'"]:enabled')||search).focus();
+        }
+      } catch(error) {
+        if (controller.signal.aborted||!dialog.open) return;
+        status.textContent=error.message;
+        list.replaceChildren();
+        pages.replaceChildren();
+        if (step) search.focus();
+      }
+    }
+    search.oninput=()=>{
+      request?.abort();
+      clearTimeout(timer);
+      list.inert=pages.inert=true;
+      timer=setTimeout(()=>load(0),150);
+    };
+    search.onkeydown=event=>{
+      if (event.key!=='ArrowDown'||list.inert) return;
+      event.preventDefault();
+      list.querySelector('button')?.focus();
+    };
+    pages.onclick=event=>{
+      const step=event.target.closest('[data-file-step]');
+      if (step) void load(listing.page+Number(step.dataset.fileStep),step);
+    };
+    dialog.querySelector('[data-close]').onclick=()=>dialog.close();
+    dialog.onclose=()=>{
+      clearTimeout(timer);
+      request?.abort();
+      dialog.remove();
+      if (!openingBackup&&opener?.isConnected) opener.focus({preventScroll:true});
+    };
     document.body.append(dialog);
     dialog.showModal();
+    void load(0);
   }
+  window.openBackupCommit=id=>window.openHistoryContext({id,branch:id});
   window.openHistoryBackups=openBackups;
 })();

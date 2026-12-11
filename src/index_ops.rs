@@ -1,5 +1,71 @@
 use super::*;
 
+pub(super) fn discard_unstaged(repo: &Path, request: &Request) -> Result<Response> {
+    actions::require_idle(repo)?;
+    let file = safe_file(request.get("file")?)?;
+    let checkout = commit_checkout(repo)?;
+    let index = tree(repo)?;
+    if request.get("tree")? != index || request.get("head")? != checkout.head || request.get("currentRef")? != checkout.reference {
+        return Err("The index or checkout changed. Refresh and review the changes again.".into());
+    }
+    let state = status_for(repo, Some(file))?;
+    if !state.unstaged.iter().any(|path| path == file) || state.new.iter().any(|path| path == file) {
+        return Err("Select a tracked file with unstaged changes.".into());
+    }
+
+    let pathspecs = exact_file_pathspecs(file);
+    let mut entries = vec!["ls-files", "--stage", "-z", "--"];
+    use_file_pathspecs(&mut entries, &pathspecs);
+    let entry = run(repo, &entries)?;
+    if !entry.starts_with("100644 ") && !entry.starts_with("100755 ") && !entry.starts_with("120000 ") {
+        return Err("Discard supports tracked files and symbolic links.".into());
+    }
+
+    // Restore must never remove an untracked file, directory, or symlink
+    // obstructing an ancestor of the reviewed path.
+    let path = Path::new(file);
+    for ancestor in path.ancestors().skip(1).take_while(|path| !path.as_os_str().is_empty()) {
+        match fs::symlink_metadata(repo.join(ancestor)) {
+            Ok(meta) if meta.is_dir() => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            _ => return Err("Move the item blocking this file’s parent folder before restoring it.".into()),
+        }
+    }
+    match fs::symlink_metadata(repo.join(file)) {
+        Ok(meta) if meta.is_file() || meta.is_symlink() => (),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+        _ => return Err("Move the item blocking this file before restoring it.".into()),
+    }
+
+    let mut diff = diff_args();
+    if let Some(snapshot) = request.query.get("snapshot") {
+        let mut displayed = diff.clone();
+        displayed.push("--");
+        use_file_pathspecs(&mut displayed, &pathspecs);
+        if snapshot != &patch_pages::diff_token(repo, &displayed)? {
+            return Err("The displayed patch changed. Refresh and review the changes again.".into());
+        }
+    }
+    diff.extend(["--full-index", "--"]);
+    use_file_pathspecs(&mut diff, &pathspecs);
+    let patch = patch_pages::diff_token(repo, &diff)?;
+    if patch.ends_with(":0") || index != tree(repo)? || checkout != commit_checkout(repo)? {
+        return Err("The file or checkout changed. Refresh and review the changes again.".into());
+    }
+    let token = patch_pages::token([file, &checkout.reference, &checkout.head, &index, &patch].join("\0").as_bytes());
+    if request.method == "GET" {
+        let staged = state.staged.iter().any(|path| path == file);
+        return Ok(answer(JSON, format!("{{\"token\":{},\"staged\":{staged}}}", json(&token))));
+    }
+    if request.get("token")? != token || !request.body.is_empty() {
+        return Err("The file or checkout changed. Refresh and review the changes again.".into());
+    }
+    let mut restore = vec!["restore", "--worktree", "--"];
+    use_file_pathspecs(&mut restore, &pathspecs);
+    run(repo, &restore)?;
+    Ok(answer(JSON, "{\"ok\":true}".into()))
+}
+
 // For binary changes the text preview contains a blob ID instead of patch data.
 // Git reads the file through its normal conversion filters when writing the blob.
 fn stage_binary(repo: &Path, file: &str, preview: &str) -> Result<()> {
@@ -96,11 +162,16 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
 }
 
 pub(super) fn selected_files<'a>(body: &'a [u8], available: &[String]) -> Result<Vec<&'a str>> {
-    let selection = std::str::from_utf8(body).map_err(|_| "Choose UTF-8 file paths.")?;
-    let files = selection.split('\0').map(safe_file).collect::<Result<Vec<_>>>()?;
-    if files.is_empty() || files.len() > 200 {
+    let files = matching_files(body, available)?;
+    if files.len() > 200 {
         return Err("Choose between 1 and 200 files.".into());
     }
+    Ok(files)
+}
+
+fn matching_files<'a>(body: &'a [u8], available: &[String]) -> Result<Vec<&'a str>> {
+    let selection = std::str::from_utf8(body).map_err(|_| "Choose UTF-8 file paths.")?;
+    let files = selection.split('\0').map(safe_file).collect::<Result<Vec<_>>>()?;
     let available: std::collections::HashSet<_> = available.iter().map(String::as_str).collect();
     let mut unique = std::collections::HashSet::new();
     for file in &files {
@@ -114,25 +185,37 @@ pub(super) fn selected_files<'a>(body: &'a [u8], available: &[String]) -> Result
 fn batch(repo: &Path, request: &Request, stage: bool) -> Result<Response> {
     let changed = status(repo)?;
     let available = if stage { changed.unstaged } else { changed.staged };
-    let files = selected_files(&request.body, &available)?;
+    let files = matching_files(&request.body, &available)?;
+    let checkout = commit_checkout(repo)?;
+    if let Some(head) = request.query.get("head") {
+        if head != &checkout.head || request.get("currentRef")? != checkout.reference {
+            return Err("The branch or HEAD changed. Refresh and review the files again.".into());
+        }
+    }
     if stage {
         if files.iter().any(|file| fs::symlink_metadata(repo.join(file)).is_ok_and(|metadata| metadata.is_dir())) {
             return Err("Stage directories or submodules individually.".into());
         }
-        let mut args = vec!["add", "-A", "--"];
-        args.extend_from_slice(&files);
-        run(repo, &args)?;
+        with_input(repo, &["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], &request.body)?;
     } else {
-        let head = cmd(repo).args(["rev-parse", "--quiet", "--verify", "HEAD"])
-            .output().map_err(|error| error.to_string())?;
-        let source = if head.status.code() == Some(1) {
+        // A directory-to-file replacement has to be unstaged as a unit. A
+        // literal restore pathspec for its parent can also match its children.
+        let staged: std::collections::HashSet<_> = available.iter().map(String::as_str).collect();
+        let selected: std::collections::HashSet<_> = files.into_iter().collect();
+        for path in &available {
+            for (separator, _) in path.match_indices('/') {
+                let ancestor = &path[..separator];
+                if staged.contains(ancestor) && selected.contains(ancestor) != selected.contains(path.as_str()) {
+                    return Err("Unstage the file and directory replacement together.".into());
+                }
+            }
+        }
+        let source = if checkout.head.is_empty() {
             with_input(repo, &["mktree"], b"")?.trim().to_owned()
         } else {
-            checked(head)?.trim().to_owned()
+            checkout.head
         };
-        let mut args = vec!["restore", "--staged", "--source", source.as_str(), "--"];
-        args.extend_from_slice(&files);
-        run(repo, &args)?;
+        with_input(repo, &["restore", "--staged", "--source", &source, "--pathspec-from-file=-", "--pathspec-file-nul"], &request.body)?;
     }
     Ok(answer(JSON, "{\"ok\":true}".into()))
 }

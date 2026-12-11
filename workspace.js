@@ -15,6 +15,8 @@
     historyFilters.elements.author.value=author;historyFilters.elements.path.value=path;
     filters=Object.fromEntries(Object.entries({author,path}).filter(([,v])=>v));
     s.view='history';s.branch=branch;s.cacheScroll=0;delete paneScroll.log;
+    compactDetail(false);
+    compactNavigation(false,navigationToggle.getAttribute('aria-expanded')==='true');
     $('query').value=query;
     let result=await refresh({locate:id});
     if(id&&result===false&&branch){
@@ -29,6 +31,7 @@
       await loadHistoryPage(0);
     }
     revealSelectedHistoryCommit(id,true);
+    if(id&&s.id===id) compactDetail(true,true);
   };
   window.getExtraObjectMenu=element=>{
     const tag=window.getTagObjectMenu?.(element);

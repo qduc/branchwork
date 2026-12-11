@@ -37,6 +37,9 @@ h3{font-size:var(--fs-body)}
 .tracking-note{color:var(--muted);font-size:var(--fs-meta);margin-left:auto}
 ul{list-style:none;margin:0;padding:0}
 .repo,.candidate{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:14px 16px;border-top:1px solid var(--line)}
+.repo{padding-block:var(--repo-row-padding,14px)}
+#repos[data-row-spacing="compact"]{--repo-row-padding:8px}
+#repos[data-row-spacing="relaxed"]{--repo-row-padding:20px}
 .repo-content,.candidate-content{min-width:0}
 .repo-name{font-size:var(--fs-head);font-weight:600;text-decoration:none;color:var(--text);overflow-wrap:anywhere}
 a.repo-name:hover{color:var(--accent);text-decoration:underline}
@@ -127,6 +130,13 @@ form button{justify-self:start}
               <option value="unavailable">Unavailable checkouts or upstreams</option>
             </select>
             <label><input type="checkbox" id="attention-only"> Needs attention</label>
+            <label class="row-spacing">Spacing
+              <select id="rowSpacing" aria-label="Row spacing">
+                <option value="compact">Compact</option>
+                <option value="standard" selected>Standard</option>
+                <option value="relaxed">Relaxed</option>
+              </select>
+            </label>
           </div>
         </div>
         <p id="empty" class="empty">Loading repositories…</p>
@@ -195,6 +205,7 @@ form button{justify-self:start}
 const find = id => document.getElementById(id);
 const refresh = find('refresh');
 const desktop = window.branchworkDesktop;
+desktop.bindRowSpacing(document.getElementById('rowSpacing'), document.getElementById('repos'));
 const notice = find('notice');
 const workspaceError = find('workspace-error');
 const headers = {'X-Client':'workbench','Content-Type':'text/plain;charset=UTF-8'};
@@ -324,9 +335,9 @@ function updateRepoRow(repo, defaultId, canAdd) {
     if (repo.behind > 0) badges.push(repoShortcut(repo, repo.behind + ' behind', 'incoming'));
     if (repo.ahead === 0 && repo.behind === 0) badges.push(node('span', 'Up to date', 'label'));
     if (repo.ahead == null && repo.behind == null && !detached) {
-      badges.push(repo.tracking==='unavailable'
-        ? repoShortcut(repo,'Upstream unavailable','remotes')
-        : node('span',repo.tracking==='no-remote'?'No remote configured':'No upstream set','label'));
+      const trackingLabel=repo.tracking==='unavailable'?'Upstream unavailable':
+        repo.tracking==='no-remote'?'No remote configured':'No upstream set';
+      badges.push(repoShortcut(repo,trackingLabel,'remotes'));
     }
   }
   labels.replaceChildren(...badges);

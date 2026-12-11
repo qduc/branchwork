@@ -18,7 +18,7 @@ mod pick_branch;
 mod tags;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     env, fs,
     io::{self, BufRead, BufReader, Read, Write},
     net::{IpAddr, SocketAddr, TcpListener, TcpStream},
@@ -309,10 +309,35 @@ fn use_file_pathspecs<'a>(args: &mut Vec<&'a str>, pathspecs: &'a [String]) {
     args.insert(0, "--no-literal-pathspecs");
     args.extend(pathspecs.iter().map(String::as_str));
 }
+
+/// Count distinct changed paths in porcelain order. Git emits tracked records
+/// first and can emit a second, untracked record for a staged deletion.
+#[derive(Default)]
+struct ChangedPathCount {
+    total: usize,
+    staged_deletions: HashSet<Vec<u8>>,
+}
+
+impl ChangedPathCount {
+    fn tracked(&mut self, staged_deletion: Option<&[u8]>) {
+        self.total += 1;
+        if let Some(path) = staged_deletion {
+            self.staged_deletions.insert(path.to_vec());
+        }
+    }
+
+    fn untracked(&mut self, path: &[u8]) {
+        self.total += usize::from(!self.staged_deletions.remove(path));
+    }
+}
+
 #[derive(Default)]
 struct Status {
     staged: Vec<String>,
     unstaged: Vec<String>,
+    // One porcelain status code per path, in the same order as each area.
+    staged_codes: String,
+    unstaged_codes: String,
     new: Vec<String>,
     staged_count: usize,
     changed_count: usize,
@@ -339,6 +364,7 @@ fn scan_status(
     if let Some(file) = file { command.args(["--", file]); }
     read_git_stream(&mut command, None, |mut stdout| {
         let mut status = Status::default();
+        let mut changed = ChangedPathCount::default();
         let mut record = Vec::new();
         loop {
             record.clear();
@@ -350,16 +376,27 @@ fn scan_status(
             let new = *index == b'?';
             let staged = !new && *index != b' ';
             let unstaged = *worktree != b' ';
-            status.changed_count += 1;
+            if new {
+                changed.untracked(path);
+            } else {
+                changed.tracked((*index == b'D').then_some(path));
+            }
             status.staged_count += usize::from(staged);
             status.tracked_changes |= !new && (staged || unstaged);
             if include_paths {
                 let path = std::str::from_utf8(path).map_err(|_| "This view requires UTF-8 text.")?;
                 if new { status.new.push(path.to_owned()); }
-                if staged { status.staged.push(path.to_owned()); }
-                if unstaged { status.unstaged.push(path.to_owned()); }
+                if staged {
+                    status.staged.push(path.to_owned());
+                    status.staged_codes.push(char::from(*index));
+                }
+                if unstaged {
+                    status.unstaged.push(path.to_owned());
+                    status.unstaged_codes.push(char::from(*worktree));
+                }
             }
         }
+        status.changed_count = changed.total;
         Ok((status, false))
     })
 }
@@ -383,6 +420,28 @@ fn commit_checkout(repo: &Path) -> Result<CommitCheckout> {
         checked(output)?.trim_end_matches('\n').to_owned()
     };
     Ok(CommitCheckout { reference, head })
+}
+
+fn reviewed_commit_checkout(repo: &Path, request: &Request) -> Result<CommitCheckout> {
+    let reviewed = CommitCheckout {
+        reference: request.get("currentRef")?.to_owned(),
+        head: request.get("head")?.to_owned(),
+    };
+    if tree(repo)? != request.get("tree")? {
+        return Err("The staged changes have changed. Review them before committing.".into());
+    }
+    if commit_checkout(repo)? != reviewed {
+        return Err("The branch or HEAD changed. Refresh and review the staged changes before committing.".into());
+    }
+    Ok(reviewed)
+}
+
+fn amend_paths(repo: &Path, head: &str) -> Result<Vec<String>> {
+    actions::require_idle(repo)?;
+    if head.is_empty() { return Err("Create the first commit before amending.".into()); }
+    rewrite::require_unshared(repo, head)?;
+    Ok(nul_list(&run(repo, &["diff", "--cached", "--name-only", "--no-renames",
+        "--ignore-submodules=none", "-z", head, "--"])?))
 }
 
 fn patch_token(patch: &str) -> String {
@@ -574,6 +633,7 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
         ("GET" | "POST", "/api/network") => { if r.method=="POST" {actions::require_idle(repo)?;} Ok(answer(JSON, network::api(repo,&r)?)) },
         ("GET" | "POST", "/api/rewrite") => rewrite::handle(repo,&r),
         ("GET" | "POST", "/api/stashes") => stashes::handle(repo,&r),
+        ("GET" | "POST", "/api/discard-unstaged") => index_ops::discard_unstaged(repo,&r),
         ("POST", "/api/index") => index_ops::handle(repo,&r),
         ("POST", "/api/file-patch") => file_patch::handle(repo,&r),
         ("GET" | "POST", "/api/reset") => reset::handle(repo,&r),
@@ -658,9 +718,10 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
                 let branch = if checkout.reference.is_empty() { "Detached HEAD" } else {
                     checkout.reference.strip_prefix("refs/heads/").unwrap_or(&checkout.reference)
                 };
-                let details = format!(",\"tree\":{},\"currentRef\":{},\"head\":{},\"staged\":{},\"unstaged\":{}",
+                let details = format!(",\"tree\":{},\"currentRef\":{},\"head\":{},\"staged\":{},\"unstaged\":{},\"untracked\":{},\"stagedCodes\":{},\"unstagedCodes\":{}",
                     json(&staged_tree), json(&checkout.reference), json(&checkout.head),
-                    strings(&s.staged), strings(&s.unstaged));
+                    strings(&s.staged), strings(&s.unstaged), strings(&s.new),
+                    json(&s.staged_codes), json(&s.unstaged_codes));
                 (branch.to_owned(), details)
             } else {
                 let branch = run(repo,&["symbolic-ref","--short","-q","HEAD"]).unwrap_or_else(|_| "Detached HEAD".into());
@@ -694,26 +755,49 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
             with_input(repo,&["apply","--cached","--whitespace=nowarn","-"],hunk.as_bytes())?;
             Ok(answer(JSON,"{\"ok\":true}".into()))
         }
+        ("GET", "/api/commit") if r.query.get("amend").is_some_and(|value| value == "1") => {
+            let reviewed = reviewed_commit_checkout(repo, &r)?;
+            let mut paths = amend_paths(repo, &reviewed.head)?;
+            let message = run(repo, &["show", "-s", "--format=%B", &reviewed.head, "--"])?;
+            reviewed_commit_checkout(repo, &r)?;
+            let count = paths.len();
+            paths.truncate(100);
+            Ok(answer(JSON, format!("{{\"message\":{},\"paths\":{},\"count\":{count}}}", json(message.trim_end_matches('\n')), strings(&paths))))
+        }
         ("POST", "/api/commit") => {
             let message = std::str::from_utf8(&r.body).map_err(|_| "Invalid commit message.")?;
             if message.trim().is_empty() || message.contains('\0') { return Err("Enter a commit message.".into()); }
-            let reviewed = CommitCheckout {
-                reference: r.get("currentRef")?.to_owned(),
-                head: r.get("head")?.to_owned(),
+            let reviewed = reviewed_commit_checkout(repo, &r)?;
+            let amend = r.query.get("amend").map(String::as_str);
+            if !matches!(amend, None | Some("1" | "message")) {
+                return Err("Choose a valid amend mode.".into());
+            }
+            let mut args = vec!["commit", "--file=-"];
+            let parents = if amend.is_some() {
+                let paths = amend_paths(repo, &reviewed.head)?;
+                if amend == Some("message") || paths.is_empty() {
+                    let previous = run(repo, &["show", "-s", "--format=%B", &reviewed.head, "--"])?;
+                    if message.trim() == previous.trim() {
+                        return Err("Edit the commit message or stage changes before amending.".into());
+                    }
+                    args.extend(["--only", "--allow-empty"]);
+                }
+                let parents = commit_parents(repo, &reviewed.head)?;
+                let backup = rewrite::backup_ref(&reviewed.head);
+                let transaction = format!("option no-deref\nupdate {backup} {}\nverify HEAD {}\n", reviewed.head, reviewed.head);
+                with_input(repo, &["update-ref", "--stdin"], transaction.as_bytes())?;
+                reviewed_commit_checkout(repo, &r)?;
+                args.push("--amend");
+                parents
+            } else {
+                (!reviewed.head.is_empty()).then(|| reviewed.head.clone()).into_iter().collect()
             };
-            if tree(repo)? != r.get("tree")? {
-                return Err("The staged changes have changed. Review them before committing.".into());
-            }
-            if commit_checkout(repo)? != reviewed {
-                return Err("The branch or HEAD changed. Refresh and review the staged changes before committing.".into());
-            }
-            let output = with_input(repo, &["commit", "--file=-"], &r.body)?;
+            let output = with_input(repo, &args, &r.body)?;
             // A hook or another process can move HEAD after Git creates the commit.
             // Only report a destination when its tip is consistent with this commit.
             let reference = if reviewed.reference.is_empty() { "HEAD" } else { &reviewed.reference };
             let id = run(repo, &["rev-parse", "--verify", reference]).unwrap_or_default();
             let id = id.trim();
-            let expected_parent = (!reviewed.head.is_empty()).then_some(reviewed.head.as_str());
             let destination_matches = if reviewed.reference.is_empty() {
                 commit_checkout(repo).is_ok_and(|checkout| checkout.reference.is_empty() && checkout.head == id)
             } else { true };
@@ -723,7 +807,7 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
                 .filter_map(|header| header.split_whitespace().last())
                 .any(|abbr| abbr.len() >= 4 && id.starts_with(abbr));
             let (id, current_ref) = if destination_matches && summary_contains_id
-                && commit_parents(repo, id).is_ok_and(|parents| parents.iter().map(String::as_str).eq(expected_parent))
+                && commit_parents(repo, id).is_ok_and(|actual| actual == parents)
             {
                 (json(id), json(&reviewed.reference))
             } else {
