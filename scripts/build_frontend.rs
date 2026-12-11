@@ -1,4 +1,4 @@
-use std::{env, fs::OpenOptions, path::Path, process::Command};
+use std::{env, path::Path, process::Command};
 
 pub fn prepare(root: &Path, relative_root: &str) {
     println!("cargo:rerun-if-env-changed=BRANCHWORK_SKIP_FRONTEND_BUILD");
@@ -20,15 +20,6 @@ pub fn prepare(root: &Path, relative_root: &str) {
     if env::var_os("BRANCHWORK_SKIP_FRONTEND_BUILD").is_some() {
         return;
     }
-
-    // Cargo can run the browser and desktop build scripts in parallel.
-    let lock = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(root.join("ui/.dist-lock"))
-        .expect("open frontend build lock");
-    lock.lock().expect("lock frontend build");
 
     let status = Command::new("node")
         .arg("build.mjs")

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import lockfile from 'proper-lockfile';
 
 // Keep these paths in sync with Cargo's inputs in scripts/build_frontend.rs.
 const inputs = [
@@ -45,13 +46,22 @@ function bundleIsCurrent(source) {
   }
 }
 
-const source = fingerprint(inputs);
-if (!bundleIsCurrent(source)) {
-  rmSync(stamp, { force: true });
-  const { build } = await import('vite');
-  await build();
-  if (source !== fingerprint(inputs)) {
-    throw new Error('Frontend sources changed during the build. Run the build again.');
+// Cargo and the Tauri hook can reach this script from separate processes.
+const release = await lockfile.lock('build.mjs', {
+  lockfilePath: '.dist-build-lock',
+  retries: { retries: 120, factor: 1, minTimeout: 500 }
+});
+try {
+  const source = fingerprint(inputs);
+  if (!bundleIsCurrent(source)) {
+    rmSync(stamp, { force: true });
+    const { build } = await import('vite');
+    await build();
+    if (source !== fingerprint(inputs)) {
+      throw new Error('Frontend sources changed during the build. Run the build again.');
+    }
+    writeFileSync(stamp, bundleStamp(source));
   }
-  writeFileSync(stamp, bundleStamp(source));
+} finally {
+  await release();
 }
