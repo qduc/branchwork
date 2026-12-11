@@ -1,2 +1,4 @@
 /target/
 /atlas/
+/ui/node_modules/
+/ui/dist/

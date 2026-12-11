@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.dist-fingerprint
+.dist-lock
+.dist-build-lock/
+.verify/
