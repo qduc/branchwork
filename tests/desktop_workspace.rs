@@ -1,9 +1,10 @@
 use git_workbench::{DesktopResponse, DesktopWorkspace};
 use std::env;
+use std::fmt::Write as _;
 use std::fs;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const FIXTURE: &str = "BRANCHWORK_DESKTOP_TEST_FIXTURE";
@@ -50,6 +51,38 @@ fn git(repo: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap()
+}
+
+fn git_batch(repo: &Path, args: &[&str], commands: &str) {
+    let mut child = Command::new("git")
+        .current_dir(repo)
+        .args(args)
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("could not run Git");
+    let written = child.stdin.take().unwrap().write_all(commands.as_bytes());
+    let status = child.wait().expect("could not wait for Git");
+    assert!(status.success(), "git {args:?} in {}: {status}", repo.display());
+    written.expect("could not write Git commands");
+}
+
+// The fixture commits inherit the first parent's tree, so one fast-import can
+// build the full graph without starting Git separately for each commit.
+fn append_fixture_commit(commands: &mut String, reference: &str, subject: &str, parents: &[&str]) {
+    // Keep these commits newer than the initial fixtures even within the same second.
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() + 1;
+    writeln!(
+        commands,
+        "commit {reference}\ncommitter Branchwork Test <branchwork@example.test> {timestamp} +0000\ndata {}\n{subject}",
+        subject.len()
+    ).unwrap();
+    if let Some((first, rest)) = parents.split_first() {
+        writeln!(commands, "from {first}").unwrap();
+        for parent in rest {
+            writeln!(commands, "merge {parent}").unwrap();
+        }
+    }
+    commands.push('\n');
 }
 
 fn create_checkout(root: &Path, name: &str, files: &[&str]) -> PathBuf {
@@ -114,15 +147,22 @@ fn commit_request(checkout: &str, status: &str) -> String {
 fn desktop_searches_history_backups_beyond_the_first_hundred() {
     let scratch = Scratch::new();
     let repo = create_checkout(&scratch.0, "history backups", &["base.txt"]);
-    let tree = git(&repo, &["write-tree"]);
     let older = git(&repo, &["rev-parse", "HEAD"]);
     let older = older.trim();
-    git(&repo, &["update-ref", &format!("refs/branchwork/backups/{older}"), older]);
+    let mut commits = String::new();
     for number in 1..=105 {
-        let commit = git(&repo, &["commit-tree", tree.trim(), "-p", older, "-m", &format!("Saved topic {number:03}")]);
-        let commit = commit.trim();
-        git(&repo, &["update-ref", &format!("refs/branchwork/backups/{commit}"), commit]);
+        append_fixture_commit(
+            &mut commits, &format!("refs/fixture/backups/{number:03}"),
+            &format!("Saved topic {number:03}"), &[older],
+        );
     }
+    git_batch(&repo, &["fast-import", "--quiet"], &commits);
+    let mut refs = format!("create refs/branchwork/backups/{older} {older}\n");
+    for line in git(&repo, &["for-each-ref", "--format=%(refname) %(objectname)", "refs/fixture/backups"]).lines() {
+        let (reference, oid) = line.split_once(' ').unwrap();
+        writeln!(refs, "create refs/branchwork/backups/{oid} {oid}\ndelete {reference} {oid}").unwrap();
+    }
+    git_batch(&repo, &["update-ref", "--stdin"], &refs);
     let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
     let id = workspace.register(&repo).unwrap();
     let route = format!("/r/{id}/api/rewrite?op=backups");
@@ -133,6 +173,7 @@ fn desktop_searches_history_backups_beyond_the_first_hundred() {
     let last = get("&page=9");
     assert!(last.contains(r#""total":106,"page":3,"pages":4,"start":90,"end":106"#), "{last}");
     assert_eq!(last.matches("\"id\":").count(), 16);
+    assert!(last.contains(&format!(r#""id":"{older}","subject":"Initial fixture""#)), "{last}");
     let searched = get(&format!("&page=0&q={}", older[..12].to_uppercase()));
     assert!(searched.contains(&format!(r#""id":"{older}","subject":"Initial fixture""#)), "{searched}");
     assert!(searched.contains(r#""total":1,"page":0,"pages":1"#), "{searched}");
@@ -379,9 +420,11 @@ fn desktop_pages_tag_refs_and_resolves_only_the_visible_targets() {
     let scratch = Scratch::new();
     let repo = create_checkout(&scratch.0, "release tags", &["notes.txt"]);
     let head = git(&repo, &["rev-parse", "HEAD"]);
+    let mut tags = String::new();
     for i in 1..=105 {
-        git(&repo, &["tag", &format!("release/v{i}")]);
+        writeln!(tags, "create refs/tags/release/v{i} {}", head.trim()).unwrap();
     }
+    git_batch(&repo, &["update-ref", "--stdin"], &tags);
     git(&repo, &["tag", "-a", "release/annotated", "-m", "Annotated release"]);
     git(&repo, &["tag", "-a", "release/nested", "refs/tags/release/annotated", "-m", "Nested release"]);
     let blob = git(&repo, &["rev-parse", "HEAD:notes.txt"]);
@@ -758,15 +801,15 @@ fn desktop_locates_an_older_commit_in_its_existing_history() {
     let scratch = Scratch::new();
     let repo = create_checkout(&scratch.0, "history", &["guide.txt"]);
     let initial = git(&repo, &["rev-parse", "HEAD"]);
-    let tree = git(&repo, &["rev-parse", "HEAD^{tree}"]);
     git(&repo, &["branch", "initial", initial.trim()]);
-    let mut commits = vec![initial.trim().to_owned()];
-    for i in 1..=310 {
-        let commit = git(&repo, &["commit-tree", tree.trim(), "-p", commits.last().unwrap(),
-            "-m", &format!("Fixture {i}")]);
-        commits.push(commit.trim().to_owned());
+    let mut history = String::new();
+    append_fixture_commit(&mut history, "refs/heads/main", "Fixture 1", &[initial.trim()]);
+    for i in 2..=310 {
+        append_fixture_commit(&mut history, "refs/heads/main", &format!("Fixture {i}"), &[]);
     }
-    git(&repo, &["update-ref", "refs/heads/main", commits.last().unwrap()]);
+    git_batch(&repo, &["fast-import", "--quiet"], &history);
+    let commits = git(&repo, &["rev-list", "--reverse", "HEAD"]);
+    let commits = commits.lines().collect::<Vec<_>>();
 
     let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
     let checkout = workspace.register(&repo).unwrap();
@@ -788,7 +831,7 @@ fn desktop_locates_an_older_commit_in_its_existing_history() {
     let filtered_jump = workspace.request("GET", &format!("{history}&branch=refs/heads/main&page=3&q=Fixture"), vec![]);
     assert_ne!(filtered_jump.status, 200);
     assert_eq!(request(&format!("branch=initial&locate={}", commits[65])), "{\"found\":false}");
-    git(&repo, &["tag", "history-marker", &commits[65]]);
+    git(&repo, &["tag", "history-marker", commits[65]]);
     let stale = workspace.request("GET",
         &format!("{history}&branch=refs/heads/main&cursor={previous}"), vec![]);
     assert_ne!(stale.status, 200);
@@ -1713,9 +1756,11 @@ fn desktop_branch_catalog_tracks_tip_changes_and_excludes_non_branches() {
     assert!(!changed.contains(&format!("\"branchVersion\":\"{version}\"")));
     assert!(changed.contains(&format!("\"kind\":\"local\",\"oid\":\"{}\"",next.trim())));
     assert_eq!(json(workspace.request("GET", &routes("branch-tips"), vec![])), "{\"branches\":[]}");
+    let mut decorations = String::new();
     for i in 0..12 {
-        git(&repo, &["branch", &format!("decoration-{i:02}"), next.trim()]);
+        writeln!(decorations, "create refs/heads/decoration-{i:02} {}", next.trim()).unwrap();
     }
+    git_batch(&repo, &["update-ref", "--stdin"], &decorations);
     let history = format!("/r/{checkout}/api/history?paged=1&q=decoration-11");
     let found = json(workspace.request("GET", &history, vec![]));
     assert!(found.contains("Next revision"));
@@ -1724,16 +1769,17 @@ fn desktop_branch_catalog_tracks_tip_changes_and_excludes_non_branches() {
 
     let tree = git(&repo, &["rev-parse","HEAD^{tree}"]);
     let independent = git(&repo, &["commit-tree",tree.trim(),"-m","Independent root"]);
+    let mut commits = String::new();
     for i in 0..130 {
         let name = format!("wide-{i:03}");
         let parent = if i % 2 == 0 { next.trim() } else { independent.trim() };
-        let mut args = vec!["commit-tree", tree.trim(), "-p", parent, "-m", &name];
-        if i % 3 == 0 && parent == independent.trim() {
-            args.extend(["-p", next.trim()]);
+        let mut parents = vec![parent];
+        if i % 6 == 3 {
+            parents.push(next.trim());
         }
-        let tip = git(&repo, &args);
-        git(&repo, &["branch", &name, tip.trim()]);
+        append_fixture_commit(&mut commits, &format!("refs/heads/{name}"), &name, &parents);
     }
+    git_batch(&repo, &["fast-import", "--quiet"], &commits);
     let expected = git(&repo, &["for-each-ref","--format=%(refname)%00%(symref)","--contains",next.trim(),"refs/heads","refs/remotes"]);
     let wide = json(workspace.request("GET", &format!("{action}?op=branch-members&ref={}", next.trim()), vec![]));
     let refs = expected.lines().filter_map(|line| line.strip_suffix('\0')).collect::<Vec<_>>();
