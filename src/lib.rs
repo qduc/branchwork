@@ -61,7 +61,9 @@ fn cmd(repo: &Path) -> Command {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         git.creation_flags(CREATE_NO_WINDOW);
     }
-    git.current_dir(repo).args(["--no-pager", "--literal-pathspecs", "-c", "color.ui=false"]);
+    git.current_dir(repo)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args(["--no-pager", "--literal-pathspecs", "-c", "color.ui=false"]);
     for variable in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
         "GIT_NAMESPACE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
         "GIT_PREFIX", "GIT_QUARANTINE_PATH"] {
@@ -624,6 +626,7 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
     // These reads call `git write-tree`, which also locks the index to update its cache.
     let snapshots_index = match r.path.as_str() {
         "/api/status" => r.query.get("summary").is_none_or(|mode| mode != "1"),
+        "/api/commit" => r.query.get("amend").is_some_and(|mode| mode == "1"),
         "/api/discard-unstaged" | "/api/discard-hunk" | "/api/delete-untracked" => true,
         _ => false,
     };
