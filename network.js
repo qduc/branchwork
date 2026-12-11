@@ -6,11 +6,13 @@
     'pull-rebase': 'Pull with rebase…',
     'switch-update': 'Switch and update…',
     'switch-rebase': 'Switch and pull with rebase…',
-    push: 'Push to upstream…'
+    push: 'Push to upstream…',
+    'push-lease': 'Force push with lease…'
   };
   const buttons = {checkout:'Check out', fetch:'Fetch branch', update:'Update branch',
     'pull-rebase':'Pull with rebase', 'switch-update':'Switch and update',
-    'switch-rebase':'Switch and pull with rebase', push:'Push branch'};
+    'switch-rebase':'Switch and pull with rebase', push:'Push branch',
+    'push-lease':'Force push with lease'};
   const verbs = {fetch:'Fetching', pull:'Pulling', push:'Pushing', delete:'Deleting'};
   const indicator = document.createElement('span');
   indicator.className = 'reponame network-progress';
@@ -160,12 +162,13 @@
       syncGroup.hidden = true;
       return;
     }
-    const snapshot = network.ticket || network.head;
     const {ahead,behind} = network.counts || {};
+    const diverged = Boolean(ahead && behind);
+    const snapshot = (network.ticket || network.head) + ':' + (ahead || 0) + ':' + (behind || 0);
     syncTarget = {ref,label,network};
     refreshSyncActions();
     const tracking = network.remote+'/'+network.branch;
-    const counts = network.counts ? ahead.toLocaleString()+' ahead, '+behind.toLocaleString()+' behind' : '';
+    const counts = network.counts ? ahead.toLocaleString()+' ahead, '+behind.toLocaleString()+' behind'+(diverged?' (diverged)':'') : '';
     syncGroup.hidden = false;
     syncStatus.hidden = !network.current;
     syncStatus.textContent = counts ? counts+' against local '+tracking : 'Local upstream comparison unavailable. Fetch to update it.';
@@ -182,7 +185,10 @@
     syncActions.replaceChildren(syncStatus);
     if (network.current) {
       const target = syncTarget;
-      for (const [op, text] of [['fetch','Fetch…'],['update','Update…'],['pull-rebase','Pull with rebase…'],['push','Push…']]) {
+      const items = diverged
+        ? [['fetch','Fetch…'],['pull-rebase','Pull with rebase…'],['push','Push…'],['push-lease','Force push with lease…']]
+        : [['fetch','Fetch…'],['update','Update…'],['pull-rebase','Pull with rebase…'],['push','Push…']];
+      for (const [op, text] of items) {
         if (network[op]) syncActions.append(syncButton(text, () => review(target, op), true));
       }
     } else {
@@ -311,9 +317,82 @@
     (remotes.length>1?remote:cancel).focus();
   }
 
+  function showSyncBlocked(target, op, failure) {
+    if (document.querySelector('dialog[open]')) return;
+    const active = syncTarget?.ref === target.ref ? syncTarget : target;
+    const {network} = active;
+    const destination = network.remote + '/' + network.branch;
+    const title = op === 'push' ? 'Push rejected for ' + destination
+      : op === 'push-lease' ? 'Force push stopped for ' + destination
+      : 'Update stopped for ' + active.label;
+    const canRebase = Boolean(network.current && network['pull-rebase']);
+    const canLease = Boolean(op === 'push' && network['push-lease'] && network.upstreamOid);
+    const dialog = document.createElement('dialog');
+    dialog.className = 'branch-form operation-form';
+    dialog.setAttribute('aria-label', title);
+    dialog.innerHTML = '<form><h2>' + esc(title) + '</h2>' + repositoryContext() +
+      '<p>' + esc(failure.message) + '</p>' +
+      '<p class="sub">Fetch updates your local view of ' + esc(destination) + ' so you can inspect remote commits before integrating or force-pushing.</p>' +
+      '<p class="form-error" role="alert"></p><nav>' +
+      '<button type="button" class="action" data-close autofocus>Close</button>' +
+      (canRebase ? '<button type="button" class="action" data-rebase>Pull with rebase…</button>' : '') +
+      (canLease ? '<button type="button" class="action" data-lease>Force push with lease…</button>' : '') +
+      (network.fetch ? '<button type="submit" class="action primary">Fetch & review changes</button>' : '') +
+      '</nav></form>';
+    const form = dialog.querySelector('form');
+    const close = form.querySelector('[data-close]');
+    const rebase = form.querySelector('[data-rebase]');
+    const lease = form.querySelector('[data-lease]');
+    const submit = form.querySelector('[type=submit]');
+    const error = form.querySelector('[role=alert]');
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove(), {once: true});
+    dialog.addEventListener('keydown', event => event.stopPropagation());
+    close.onclick = () => dialog.close();
+    if (rebase) rebase.onclick = () => { dialog.close(); review(active, 'pull-rebase'); };
+    if (lease) lease.onclick = () => { dialog.close(); review(active, 'push-lease'); };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (!submit || submit.disabled) return;
+      submit.disabled = close.disabled = true;
+      if (rebase) rebase.disabled = true;
+      if (lease) lease.disabled = true;
+      error.textContent = '';
+      try {
+        const latest = await req('network', {ref: active.ref, counts: '1'});
+        await req('network', {op: 'fetch', ref: active.ref, head: latest.head, oid: latest.oid, ticket: latest.ticket}, '');
+        dialog.close();
+        await refresh();
+        if (window.branchworkInspection) {
+          await window.branchworkInspection.inspect(undefined, 'tracking', {side: 'right'});
+        }
+      } catch (err) {
+        if (dialog.open) error.textContent = err.message;
+        else fail(err);
+      } finally {
+        submit.disabled = close.disabled = false;
+        if (rebase) rebase.disabled = false;
+        if (lease) lease.disabled = false;
+      }
+    };
+    dialog.showModal();
+  }
+
   function review(target, op) {
+    if (document.querySelector('dialog[open]')) return;
     const {network} = target;
     const destination = network.remote + '/' + network.branch;
+    const {ahead, behind} = network.counts || {};
+    const diverged = Boolean(ahead && behind);
+    const pushDetail = diverged
+      ? 'Local tracking shows ' + target.label + ' has diverged (' + ahead.toLocaleString() + ' ahead, ' +
+        behind.toLocaleString() + ' behind ' + destination + '). A normal push will be rejected unless you pull first or force-push with lease.'
+      : ahead
+        ? 'Push ' + ahead.toLocaleString() + (ahead === 1 ? ' outgoing commit' : ' outgoing commits') +
+          ' from ' + target.label + ' (' + network.oid.slice(0,8) + ') to ' + destination + '. Git will reject a non-fast-forward push.'
+        : 'Push ' + target.label + ' at ' + network.oid.slice(0,8) + ' to branch ' +
+          network.branch + ' on remote ' + network.remote + '. Git will reject a non-fast-forward push.';
+    const expectedShort = network.upstreamOid ? network.upstreamOid.slice(0,8) : '';
     const details = {
       checkout: 'Create a local branch at ' + target.label + ' (' + network.oid.slice(0,8) +
         '), track ' + destination + ', and switch to it.',
@@ -329,26 +408,31 @@
       'switch-rebase': 'Fetch ' + destination + ' first, then switch to ' + target.label +
         ' and replay its local commits on the fetched upstream. The current branch stays checked out if Git cannot switch safely. ' +
         'Replayed commits get new IDs. If Git finds conflicts during rebase, it pauses so you can resolve them in Local Changes.',
-      push: 'Push ' + target.label + ' at ' + network.oid.slice(0,8) + ' to branch ' +
-        network.branch + ' on remote ' + network.remote + '. Git will reject a non-fast-forward push.'
+      push: pushDetail,
+      'push-lease': 'Replace ' + destination + (expectedShort ? ' (currently ' + expectedShort + ')' : '') +
+        ' with ' + target.label + ' (' + network.oid.slice(0,8) + '). Git uses --force-with-lease so the push stops if anyone else pushed newer commits. The remote’s default branch is protected.'
     };
+    const offerLease = op === 'push' && diverged && network['push-lease'] && network.upstreamOid;
     const dialog = document.createElement('dialog');
     dialog.className = 'branch-form';
     dialog.setAttribute('aria-label',buttons[op]);
     dialog.innerHTML = '<form><h2>'+esc(buttons[op])+'</h2>'+repositoryContext()+'<p>'+esc(details[op])+'</p>'+
       (op === 'checkout' ? '<label>Local branch name<input name="branch" required autocomplete="off"></label>' : '')+
-      '<div class="form-error" role="alert"></div><nav><button type="button" class="action">Cancel</button>'+
+      '<div class="form-error" role="alert"></div><nav><button type="button" class="action" data-cancel>Cancel</button>'+
+      (offerLease ? '<button type="button" class="action" data-switch-lease>Force push with lease…</button>' : '')+
       '<button class="action primary" type="submit">'+esc(buttons[op])+'</button></nav></form>';
     const form = dialog.querySelector('form');
     const input = form.elements.branch;
     const submit = form.querySelector('[type=submit]');
-    const cancel = form.querySelector('[type=button]');
+    const cancel = form.querySelector('[data-cancel]');
+    const switchLease = form.querySelector('[data-switch-lease]');
     if (input) input.value = network.branch;
     document.body.append(dialog);
     dialog.addEventListener('close', () => dialog.remove(), {once:true});
     dialog.addEventListener('keydown', event => event.stopPropagation());
     dialog.addEventListener('cancel', event => { if (submit.disabled) event.preventDefault(); });
     cancel.onclick = () => dialog.close();
+    if (switchLease) switchLease.onclick = () => { dialog.close(); review(target, 'push-lease'); };
     form.onsubmit = async event => {
       event.preventDefault();
       if (submit.disabled) return;
@@ -358,9 +442,10 @@
       const background = op !== 'checkout';
       if (background && pending.has(repo)) return;
       cancel.disabled = submit.disabled = true;
+      if (switchLease) switchLease.disabled = true;
       const error = form.querySelector('[role=alert]');
       if (background) {
-        const operation = op === 'push' ? 'push' : ['pull-rebase', 'switch-rebase'].includes(op) ? 'pull' : 'fetch';
+        const operation = op === 'push' || op === 'push-lease' ? 'push' : ['pull-rebase', 'switch-rebase'].includes(op) ? 'pull' : 'fetch';
         pending.set(repo, {operation, branch:network.branch,
           remote:network.remote, message:'Starting…', state:'active'});
         showProgress(pending.get(repo));
@@ -369,7 +454,9 @@
         error.textContent = 'Working…';
       }
       try {
-        const request = req('network',{op, ref:target.ref, head:network.head, oid:network.oid, ticket:network.ticket},name);
+        const params = {op, ref:target.ref, head:network.head, oid:network.oid, ticket:network.ticket};
+        if (op === 'push-lease') params.expectedUpstream = network.upstreamOid || '';
+        const request = req('network', params, name);
         if (background) progressChanged();
         const result = await request;
         if (dialog.open) dialog.close();
@@ -393,17 +480,27 @@
           op === 'pull-rebase' ? 'Rebased '+target.label+' onto '+destination :
           op === 'switch-update' ? 'Switched to '+target.label+' and updated it from '+destination :
           op === 'switch-rebase' ? 'Switched to '+target.label+' and rebased it onto '+destination :
+          op === 'push-lease' ? 'Force-pushed '+target.label+' to '+destination+' with lease' :
           'Pushed '+target.label+' to '+destination);
       } catch (failure) {
         if (dialog.open) error.textContent = failure.message;
         else notify(buttons[op]+' for '+destination+' failed. '+failure.message);
-        if (op === 'pull-rebase' && repo === checkoutId) await refresh().catch(() => {});
+        if (['push', 'push-lease', 'update', 'pull-rebase'].includes(op) && repo === checkoutId) {
+          await refresh().catch(() => {});
+          const recoverable = (op === 'push' && (failure.message.includes('commits that are missing locally') || failure.message.includes('non-fast-forward')))
+            || (op === 'push-lease' && failure.message.includes('remote branch moved'))
+            || (op === 'update' && failure.message.includes('diverged'));
+          if (recoverable && !dialog.open && repo === checkoutId) {
+            showSyncBlocked(target, op, failure);
+          }
+        }
       } finally {
         if (background) {
           pending.delete(repo);
           progressChanged();
         }
         cancel.disabled = submit.disabled = false;
+        if (switchLease) switchLease.disabled = false;
       }
     };
     dialog.showModal();

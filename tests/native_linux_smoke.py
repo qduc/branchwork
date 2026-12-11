@@ -764,6 +764,9 @@ def verify_local_changes_discard(app, repo):
     staged_names = subprocess.run(["git", "-C", str(repo), "diff", "--cached", "--name-only"],
                                   env=app.env, check=True, text=True, capture_output=True).stdout.splitlines()
     assert "docs/trails.md" in staged_names, staged_names
+    app.expect("![...document.querySelectorAll('#changesFiles button.file[data-unstaged]')]"
+               ".some(button => button.title === 'docs/trails.md')",
+               "Discarded file remained in unstaged list after refresh")
 
     app.js("document.querySelector('#toggleFileSelection').click()")
     app.expect("!!document.querySelector('#batchDiscard')", "Bulk Discard button did not appear in selection mode")
@@ -788,6 +791,50 @@ def verify_local_changes_discard(app, repo):
     wait(lambda: head_only.read_text() == original_head_only, "Tracked file was not restored to HEAD")
     assert untracked.read_text() == "Keep untracked file\n"
     print("Local Changes discard restores staged and HEAD versions while preserving untracked files.", flush=True)
+    verify_diverged_sync_and_push_lease(app, repo)
+
+
+def verify_diverged_sync_and_push_lease(app, repo):
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], env=app.env, check=True,
+                              text=True, capture_output=True).stdout.strip()
+
+    bare = repo.parent / "sync-origin.git"
+    subprocess.run(["git", "init", "--bare", "--initial-branch=main", str(bare)], env=app.env, check=True,
+                   stdout=subprocess.DEVNULL)
+    git("remote", "set-url", "origin", str(bare))
+    git("push", "-u", "origin", "main")
+    git("switch", "-c", "feature/rewrite-sync")
+    (repo / "README.md").write_text((repo / "README.md").read_text() + "\nFeature line\n")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-am", "Original feature commit")
+    git("push", "-u", "origin", "feature/rewrite-sync")
+    (repo / "README.md").write_text((repo / "README.md").read_text() + "Amended line\n")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--amend", "-am", "Amended feature commit")
+    amended = git("rev-parse", "HEAD")
+
+    app.js("document.querySelector('#refresh').click()")
+    app.expect("document.querySelector('.current-branch-network button')?.textContent.includes('↑1 ↓1')",
+               "Diverged branch counts did not appear in the checkout header")
+    app.js("document.querySelector('.current-branch-sync summary').click()")
+    app.expect("[...document.querySelectorAll('.current-branch-sync[open] button')]"
+               ".some(button => button.textContent === 'Force push with lease…')",
+               "Force push with lease was not offered for a diverged branch")
+    app.js("""
+        [...document.querySelectorAll('.current-branch-sync[open] button')]
+            .find(button => button.textContent === 'Push…').click();
+    """)
+    app.expect("document.querySelector('dialog[open]')?.textContent.includes('has diverged')"
+               " && !!document.querySelector('dialog[open] [data-switch-lease]')",
+               "Diverged Push dialog did not warn or offer Force push with lease")
+    app.js("document.querySelector('dialog[open] [data-switch-lease]').click()")
+    app.expect("document.querySelector('dialog[open] h2')?.textContent === 'Force push with lease'"
+               " && document.querySelector('dialog[open]').textContent.includes('--force-with-lease')",
+               "Force push with lease review dialog did not open")
+    app.js("document.querySelector('dialog[open] button[type=submit]').click()")
+    wait(lambda: subprocess.run(["git", "-C", str(bare), "rev-parse", "refs/heads/feature/rewrite-sync"],
+                                env=app.env, check=True, text=True, capture_output=True).stdout.strip() == amended,
+         "Force push with lease did not update the remote feature branch")
+    print("Diverged branch sync warns on Push and updates remote safely via Force push with lease.", flush=True)
 
 
 def run(binary):

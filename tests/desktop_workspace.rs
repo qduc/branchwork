@@ -1993,3 +1993,75 @@ fn desktop_switch_and_integrate_reports_the_actual_checkout_and_protects_local_f
     assert_eq!(git(&repo, &["rev-parse", "HEAD"]), topic);
     assert_eq!(fs::read(repo.join("ignored.txt")).unwrap(), b"my settings\n");
 }
+
+#[test]
+fn desktop_force_push_with_lease_protects_default_branch_and_stale_tips() {
+    let scratch = Scratch::new();
+    let remote = scratch.0.join("origin.git");
+    fs::create_dir(&remote).unwrap();
+    git(&remote, &["init", "--bare", "--initial-branch=main"]);
+    let repo = create_checkout(&scratch.0, "lease-push", &["guide.txt"]);
+    git(&repo, &["checkout", "--", "guide.txt"]);
+    git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    git(&repo, &["push", "-u", "origin", "main"]);
+
+    // Create a pushed feature branch and then rewrite it locally so it diverges.
+    git(&repo, &["switch", "-c", "topic"]);
+    fs::write(repo.join("guide.txt"), "first topic commit\n").unwrap();
+    git(&repo, &["commit", "-am", "Original topic"]);
+    git(&repo, &["push", "-u", "origin", "topic"]);
+    let pushed_topic = git(&repo, &["rev-parse", "HEAD"]).trim().to_owned();
+
+    fs::write(repo.join("guide.txt"), "amended topic commit\n").unwrap();
+    git(&repo, &["commit", "--amend", "-am", "Amended topic"]);
+    let amended_topic = git(&repo, &["rev-parse", "HEAD"]).trim().to_owned();
+    assert_ne!(pushed_topic, amended_topic);
+
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let api = format!("/r/{id}/api/network");
+    let review_branch = |name: &str| {
+        json(workspace.request("GET", &format!("{api}?ref=refs%2Fheads%2F{name}&counts=1"), vec![]))
+    };
+
+    // Normal push on diverged topic is rejected; review advertises push-lease and upstreamOid.
+    let topic_review = review_branch("topic");
+    assert!(topic_review.contains("\"push-lease\":true"), "{topic_review}");
+    assert!(topic_review.contains(&format!("\"upstreamOid\":\"{pushed_topic}\"")), "{topic_review}");
+    let normal_push = network_review(&format!("{api}?ref=refs%2Fheads%2Ftopic&op=push"), &topic_review);
+    let rejected = workspace.request("POST", &normal_push, vec![]);
+    assert_ne!(rejected.status, 200);
+    assert!(String::from_utf8_lossy(&rejected.body).contains("commits that are missing locally"));
+
+    // Simulate another collaborator pushing to origin/topic so the lease is stale.
+    let tree = git(&remote, &["rev-parse", &format!("{pushed_topic}^{{tree}}")]);
+    let collaborator = git(&remote, &["commit-tree", tree.trim(), "-p", &pushed_topic, "-m", "Collaborator update"]);
+    git(&remote, &["update-ref", "refs/heads/topic", collaborator.trim()]);
+    let stale_lease = format!(
+        "{}&expectedUpstream={pushed_topic}",
+        network_review(&format!("{api}?ref=refs%2Fheads%2Ftopic&op=push-lease"), &topic_review)
+    );
+    let stale_res = workspace.request("POST", &stale_lease, vec![]);
+    assert_ne!(stale_res.status, 200);
+    assert!(String::from_utf8_lossy(&stale_res.body).contains("remote branch moved"));
+    assert_eq!(git(&remote, &["rev-parse", "refs/heads/topic"]).trim(), collaborator.trim());
+
+    // Restore remote topic to the reviewed tip; lease push now succeeds.
+    git(&remote, &["update-ref", "refs/heads/topic", &pushed_topic]);
+    assert_eq!(json(workspace.request("POST", &stale_lease, vec![])), "{\"ok\":true}");
+    assert_eq!(git(&remote, &["rev-parse", "refs/heads/topic"]).trim(), amended_topic);
+
+    // The remote's default branch (main) must never be force-pushed here.
+    git(&repo, &["switch", "main"]);
+    let pushed_main = git(&repo, &["rev-parse", "HEAD"]).trim().to_owned();
+    git(&repo, &["commit", "--amend", "--allow-empty", "-m", "Rewritten main"]);
+    let main_review = review_branch("main");
+    let main_lease = format!(
+        "{}&expectedUpstream={pushed_main}",
+        network_review(&format!("{api}?ref=refs%2Fheads%2Fmain&op=push-lease"), &main_review)
+    );
+    let blocked_main = workspace.request("POST", &main_lease, vec![]);
+    assert_ne!(blocked_main.status, 200);
+    assert!(String::from_utf8_lossy(&blocked_main.body).contains("default branch cannot be force-pushed"));
+    assert_eq!(git(&remote, &["rev-parse", "refs/heads/main"]).trim(), pushed_main);
+}

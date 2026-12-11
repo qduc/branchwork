@@ -252,9 +252,10 @@ const HTTPS_CREDENTIALS: &str = "Git could not authenticate over HTTPS. Sign in 
 const SSH_CREDENTIALS: &str = "Git could not authenticate over SSH. Load the correct key into your SSH agent or configure it for this host, verify access from a terminal, then retry in Branchwork.";
 const SSH_HOST_KEY: &str = "Git could not verify the SSH host key. Verify the host fingerprint and update your known hosts in a terminal, then retry in Branchwork.";
 const PUSH_BEHIND: &str = "The upstream has commits that are missing locally. Fetch and update the branch, or review Pull with rebase if the branches diverged, then retry Push.";
+const PUSH_LEASE_STALE: &str = "The remote branch moved since you reviewed it. Fetch and review the new commits before force-pushing.";
 
 fn transfer_failure<'a>(error: &str, fallback: &'a str) -> &'a str {
-    [HTTPS_CREDENTIALS, SSH_CREDENTIALS, SSH_HOST_KEY, PUSH_BEHIND].into_iter()
+    [HTTPS_CREDENTIALS, SSH_CREDENTIALS, SSH_HOST_KEY, PUSH_BEHIND, PUSH_LEASE_STALE].into_iter()
         .find(|message| *message == error).unwrap_or(fallback)
 }
 
@@ -271,7 +272,11 @@ pub(super) fn checked_transport(output: Output) -> Result<String> {
             stderr.contains("authentication failed for 'http") || stderr.contains("requested url returned error: 401") {
             return Err(HTTPS_CREDENTIALS.into());
         }
-        if String::from_utf8_lossy(&output.stdout).lines().any(|line| {
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if stdout.lines().any(|line| line.starts_with("!\t") && line.ends_with("\t[rejected] (stale info)")) {
+            return Err(PUSH_LEASE_STALE.into());
+        }
+        if stdout.lines().any(|line| {
             line.starts_with("!\t") && (line.ends_with("\t[rejected] (fetch first)") ||
                 line.ends_with("\t[rejected] (non-fast-forward)"))
         }) {
@@ -999,8 +1004,13 @@ pub(super) fn api(repo: &Path, r: &Request) -> Result<String> {
     let branch = s.source.strip_prefix("refs/heads/").unwrap_or("");
     if r.method == "GET" {
         let can_switch = s.kind == "local" && s.update && !s.current;
+        let upstream_oid = if s.push || s.current {
+            revision(repo, &s.tracking).ok()
+        } else {
+            None
+        };
         let counts = if s.current && r.query.get("counts").is_some_and(|value| value == "1") {
-            revision(repo, &s.tracking).ok().and_then(|upstream| {
+            upstream_oid.as_deref().and_then(|upstream| {
                 inspect::divergence_counts(repo, &format!("{}...{upstream}", s.oid)).ok()
             })
         } else {
@@ -1009,12 +1019,13 @@ pub(super) fn api(repo: &Path, r: &Request) -> Result<String> {
         let counts = counts.map_or_else(|| "null".into(), |(ahead, behind)| {
             format!("{{\"ahead\":{ahead},\"behind\":{behind}}}")
         });
+        let push_lease = s.push && upstream_oid.is_some();
         return Ok(format!(concat!("{{\"kind\":{},\"checkout\":{},\"fetch\":{},\"update\":{},\"current\":{},\"worktree\":{},",
             "\"switch-update\":{},\"switch-rebase\":{},",
-            "\"pull-rebase\":{},\"push\":{},\"publish\":{},\"delete-remote\":{},\"head\":{},\"oid\":{},\"remote\":{},\"branch\":{},\"ticket\":{},\"counts\":{}}}"),
+            "\"pull-rebase\":{},\"push\":{},\"push-lease\":{},\"publish\":{},\"delete-remote\":{},\"head\":{},\"oid\":{},\"upstreamOid\":{},\"remote\":{},\"branch\":{},\"ticket\":{},\"counts\":{}}}"),
             json(s.kind), s.checkout, s.fetch, s.update, s.current, json(&s.worktree), can_switch, can_switch,
-            s.current, s.push, s.publish, s.delete_remote, json(&s.head), json(&s.oid),
-            json(&s.remote), json(branch), json(&s.ticket), counts));
+            s.current, s.push, push_lease, s.publish, s.delete_remote, json(&s.head), json(&s.oid),
+            json(upstream_oid.as_deref().unwrap_or("")), json(&s.remote), json(branch), json(&s.ticket), counts));
     }
     reviewed_selection(r, &s)?;
     match r.get("op")? {
@@ -1043,6 +1054,45 @@ pub(super) fn api(repo: &Path, r: &Request) -> Result<String> {
                     operation.message("Contacting the push destination…");
                     transport(operation,&["push","--progress","--porcelain","--no-force","--no-follow-tags","--recurse-submodules=no",
                         "--",&s.remote,&spec])?;
+                    Ok(())
+                })?;
+        }
+        "push-lease" if s.push => {
+            let expected = r.get("expectedUpstream")?;
+            let current_tracking = revision(repo, &s.tracking)
+                .map_err(|_| "The local upstream tracking ref is missing. Fetch the branch before force-pushing.")?;
+            if expected.is_empty() || !expected.eq_ignore_ascii_case(&current_tracking) {
+                return Err(PUSH_LEASE_STALE.into());
+            }
+            ActiveOperation::start(repo, "push", branch, &s.remote, "Verifying the upstream branch…")
+                .run("Branch force-pushed with lease.", "Git could not force-push the branch.", |operation| {
+                    let address = run(repo, &["remote", "get-url", "--push", "--", &s.remote])?;
+                    let existing = transport(operation, &[
+                        "ls-remote", "--symref", "--", address.trim_end(), "HEAD", &s.source,
+                    ])?;
+                    let mut live_tip = None;
+                    for line in existing.lines() {
+                        let (value, reference) = line.split_once('\t')
+                            .ok_or("The remote returned an invalid branch listing.")?;
+                        if reference == "HEAD" && value.strip_prefix("ref: ") == Some(&s.source) {
+                            return Err("The remote’s default branch cannot be force-pushed here.".into());
+                        }
+                        if reference == s.source {
+                            live_tip = Some(value);
+                        }
+                    }
+                    let live_tip = live_tip
+                        .ok_or("The upstream branch no longer exists at the push destination.")?;
+                    if !live_tip.eq_ignore_ascii_case(expected) {
+                        return Err(PUSH_LEASE_STALE.into());
+                    }
+                    let lease = format!("--force-with-lease={}:{}", s.source, live_tip);
+                    let spec = format!("{}:{}", s.oid, s.source);
+                    operation.message("Contacting the push destination…");
+                    transport(operation, &[
+                        "push", "--progress", "--porcelain", "--no-follow-tags",
+                        "--recurse-submodules=no", &lease, "--", &s.remote, &spec,
+                    ])?;
                     Ok(())
                 })?;
         }
