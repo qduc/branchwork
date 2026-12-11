@@ -566,7 +566,7 @@ function shell() {
   const count=status.changedCount;
   $('repo').innerHTML=ic('repo')+esc(status.repo||status.name||'Repository');
   const checkoutBranch=status.branch||'Detached HEAD';
-  $('current').innerHTML=ic('branch')+'<span class="current-label truncate">'+esc(checkoutBranch)+
+  $('current').innerHTML=ic('branch')+'<span class="sr-only">Checked out: </span><span class="current-label truncate">'+esc(checkoutBranch)+
     '</span>'+ic('chevronDown');
   $('current').title='Switch branch ('+checkoutBranch+')';
   $('current').setAttribute('aria-label','Switch branch. Checked out: '+checkoutBranch);
