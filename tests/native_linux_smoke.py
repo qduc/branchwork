@@ -570,6 +570,9 @@ def verify_workflow(app, checkouts, binary):
     """)
     app.expect("!!document.querySelector('.checkout-app')", "Returning from Workspace did not open Atlas One")
     app.js("document.querySelector('#historyNav').click()")
+    app.js("document.querySelector('[aria-label=\"Show sidebar\"]')?.click()")
+    app.expect("!!document.querySelector('.explorer-sidebar')",
+               "The compact sidebar could not be opened")
     app.js("document.querySelector('[aria-label=\"Hide sidebar\"]').click()")
     app.expect("!document.querySelector('.explorer-sidebar')",
                "Compact navigation did not hide the sidebar")
