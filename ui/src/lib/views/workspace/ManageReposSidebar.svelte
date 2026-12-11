@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { FolderOpen, Plus, Search } from '@lucide/svelte';
   import Button from '../../components/ui/Button.svelte';
   import { workspaceStore } from '../../stores/workspace.svelte';
@@ -28,7 +29,12 @@
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
     } finally {
-      if (trigger.isConnected) trigger.focus();
+      if (purpose === 'clone-parent' && cloneInput?.isConnected) {
+        // Move the cursor to the end of the path so the user can type the folder name.
+        await tick();
+        cloneInput.focus({ preventScroll: true });
+        cloneInput.setSelectionRange(cloneInput.value.length, cloneInput.value.length);
+      } else if (trigger.isConnected) trigger.focus();
     }
   }
   async function run(op: string, body: string, extra: Record<string, unknown> = {}) {
