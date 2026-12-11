@@ -8,6 +8,7 @@
   let discoverPath = $state('');
   let source = $state('');
   let destination = $state('');
+  let cloneInput = $state<HTMLInputElement>();
   let candidates = $state<Array<{ id: string; name: string; path: string }>>([]);
   let busy = $state('');
   let error = $state('');
@@ -17,7 +18,13 @@
       if (!selection) return;
       if (purpose === 'checkout') addPath = selection.path;
       else if (purpose === 'discover') discoverPath = selection.path;
-      else destination = `${selection.path}${selection.path.endsWith(selection.separator) ? '' : selection.separator}${destination.split(/[\\/]/).pop() ?? ''}`;
+      else {
+        // A picked parent has no folder name yet, so the clone field stays invalid until one is typed.
+        const leaf = destination.split(/[\\/]/).pop() ?? '';
+        const name = leaf !== '.' && leaf !== '..' && !/^[A-Za-z]:$/.test(leaf) ? leaf : '';
+        destination = `${selection.path}${selection.path.endsWith(selection.separator) ? '' : selection.separator}${name}`;
+        cloneInput?.setCustomValidity(name ? '' : 'Enter a name for the new folder.');
+      }
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
     } finally {
@@ -42,7 +49,7 @@
   </form>
   <details><summary>Clone a repository</summary><form id="clone" onsubmit={(event) => { event.preventDefault(); void run('clone', source, { destination }); }}>
     <label>Git URL or source path<input id="clone-source" bind:value={source} required /></label>
-    <div class="folder-picker-row"><label>New checkout path<input id="clone-destination" bind:value={destination} required /></label>{#if isNative()}<button id="browse-clone-parent" type="button" onclick={(event) => browse('clone-parent', destination, event.currentTarget)}>Choose parent…</button>{/if}</div>
+    <div class="folder-picker-row"><label>New checkout path<input id="clone-destination" bind:this={cloneInput} bind:value={destination} required oninput={() => cloneInput?.setCustomValidity('')} /></label>{#if isNative()}<button id="browse-clone-parent" type="button" onclick={(event) => browse('clone-parent', destination, event.currentTarget)}>Choose parent…</button>{/if}</div>
     <Button type="submit" disabled={busy !== ''}>{#snippet icon()}<FolderOpen size={15} />{/snippet}Clone repository</Button>
   </form></details>
   <section id="candidate-list" class="discover-results" aria-label="Repositories found">{#if candidates.length}<h3>Repositories found</h3>{#each candidates as candidate}<button onclick={() => void run('add', candidate.path)}><strong>{candidate.name}</strong><span>{candidate.path}</span></button>{/each}{/if}</section>
