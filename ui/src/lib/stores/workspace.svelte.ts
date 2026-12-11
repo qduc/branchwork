@@ -1,17 +1,18 @@
 import { BranchworkClient } from '../api/client';
-import type { WorkspaceEntry, WorkspaceResponse } from '../types/git';
+import type { WorkspaceEntry } from '../types/git';
 
 class WorkspaceStore {
   repos = $state<WorkspaceEntry[]>([]);
   loading = $state(true);
   checking = $state(false);
   error = $state('');
+  canAdd = $state(false);
   query = $state('');
   status = $state('');
   attentionOnly = $state(false);
   private client = new BranchworkClient();
   private revision = 0;
-  private queue: WorkspaceEntry[] = [];
+  private queue: Array<{ id: string; revision: number }> = [];
   private active = 0;
   get filtered() {
     const query = this.query.trim().toLocaleLowerCase();
@@ -32,43 +33,60 @@ class WorkspaceStore {
   }
   async load(force = false) {
     const revision = ++this.revision;
+    this.queue = [];
     this.loading = true;
     this.error = '';
     try {
-      const response = await this.client.workspace({ summary: force ? '1' : '0' });
+      const response = await this.client.workspace({ summary: '0', cached: force ? '0' : '1' });
       if (revision !== this.revision) return;
       this.repos = response.repos;
-      localStorage.setItem('branchwork.saved-repositories', JSON.stringify(response.repos.filter(repo => !repo.error)));
-      this.queue = this.repos.filter(repo => !repo.error);
-      this.pump(force);
+      this.canAdd = response.canAdd;
+      this.queue = response.repos.map(({ id }) => ({ id, revision }));
+      this.pump();
     } catch (error) {
-      this.error = error instanceof Error ? error.message : String(error);
+      if (revision === this.revision) this.showError(error);
     } finally {
       if (revision === this.revision) this.loading = false;
     }
   }
-  private pump(priority = false) {
-    this.checking = this.active > 0 || this.queue.length > 0;
-    if (!priority && this.queue.length > 12) this.active = Math.min(this.active, 3);
+  private pump() {
     while (this.active < 4 && this.queue.length) {
-      const repo = priority ? this.queue.shift()! : this.queue.pop()!;
+      const { id, revision } = this.queue.shift()!;
       this.active++;
-      new BranchworkClient(repo.id).getStatus(true)
-        .then(status => {
-          if (this.repos.find(entry => entry.id === repo.id)) {
-            Object.assign(repo, status, { changed: status.changedCount });
-          }
+      this.client.workspaceSummary(id)
+        .then(summary => {
+          if (revision !== this.revision) return;
+          const repo = this.repos.find(entry => entry.id === id);
+          if (repo) Object.assign(repo, summary, { summaryError: undefined });
         })
-        .catch(error => { repo.summaryError = error instanceof Error ? error.message : String(error); })
+        .catch(error => {
+          if (revision !== this.revision) return;
+          const repo = this.repos.find(entry => entry.id === id);
+          if (repo) repo.summaryError = error instanceof Error ? error.message : String(error);
+        })
         .finally(() => { this.active--; this.pump(); });
     }
     this.checking = this.active > 0 || this.queue.length > 0;
   }
-  async action(op: string, path = '', extra: Record<string, unknown> = {}): Promise<Record<string, unknown> & WorkspaceResponse> {
-    const result = await this.client.workspaceAction(op, path, extra) as Record<string, unknown> & WorkspaceResponse;
-    await this.load(true);
-    return { ...result, workspaceRepos: this.repos };
+  private showError(error: unknown) {
+    this.error = error instanceof Error ? error.message : String(error);
   }
-  async forget(id: string) { await this.client.workspaceAction('forget', '', { id }); await this.load(true); }
+  async action(op: string, path = '', extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    const result = await this.client.workspaceAction(op, path, extra);
+    if (op !== 'discover') await this.load();
+    return result;
+  }
+  async forget(id: string) {
+    this.error = '';
+    try {
+      await this.client.workspaceAction('remove', '', { id });
+      if (localStorage.getItem('branchwork.last-checkout') === JSON.stringify(id)) {
+        localStorage.removeItem('branchwork.last-checkout');
+      }
+      await this.load();
+    } catch (error) {
+      this.showError(error);
+    }
+  }
 }
 export const workspaceStore = new WorkspaceStore();

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import Modal from '../components/ui/Modal.svelte';
   import Button from '../components/ui/Button.svelte';
   import SearchInput from '../components/ui/SearchInput.svelte';
@@ -16,34 +17,53 @@
   let error = $state('');
   let actionOpen = $state(false);
   let action = $state<'save' | 'apply' | 'pop' | 'drop'>('apply');
-  const client = $derived(new BranchworkClient(checkoutStore.id));
-  $effect(() => { if (open) void load(); });
+  let actionEntry = $state<StashEntry>();
+  let client: BranchworkClient;
+  onMount(() => {
+    client = new BranchworkClient(checkoutStore.id);
+    void load();
+  });
   async function load() {
     loading = true; error = '';
-    try { entries = await client.stashes(); if (entries.length && !selected) await choose(entries[0]); }
-    catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
+    const previous = selected;
+    selected = null; files = []; patch = '';
+    try {
+      entries = await client.stashes();
+      const entry = entries.find(row => row.id === previous?.id && row.slot === previous?.slot)
+        ?? entries.find(row => row.id === previous?.id) ?? entries[0];
+      if (entry) {
+        selected = entry;
+        files = (await client.stashFiles(entry.id)).files;
+      }
+    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
     finally { loading = false; }
   }
   async function choose(entry: StashEntry) {
-    selected = entry; loading = true; error = ''; patch = '';
+    if (loading || actionOpen) return;
+    selected = entry; loading = true; error = ''; files = []; patch = '';
     try { files = (await client.stashFiles(entry.id)).files; }
     catch (cause) { error = cause instanceof Error ? cause.message : String(cause); files = []; }
     finally { loading = false; }
   }
   async function filePatch(file: {path: string; source?: string}) {
-    if (!selected) return;
-    loading = true; error = '';
+    if (!selected || loading || actionOpen) return;
+    loading = true; error = ''; patch = '';
     try { patch = await client.stashFilePatch(selected.id, file.path, file.source || 'tracked'); }
     catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
     finally { loading = false; }
   }
-  function act(value: typeof action) { action = value; actionOpen = true; }
+  function act(value: typeof action) {
+    if (loading || actionOpen) return;
+    action = value;
+    actionEntry = value === 'save' ? undefined : selected ?? undefined;
+    actionOpen = true;
+  }
 </script>
 <Modal title="Stash preview" subtitle={selected ? `${selected.slot} · ${selected.title}` : checkoutStore.status?.repo} size="xl" bind:open busy={loading} {error}>
   <SearchInput bind:value={query} label="Find stashes" />
-  <div class="inline">{#each entries.filter(entry => `${entry.title} ${entry.slot} ${entry.id}`.toLowerCase().includes(query.toLowerCase())) as entry}<Button onclick={() => choose(entry)}>{entry.slot} · {entry.title}</Button>{/each}</div>
-  {#if selected}<div class="workflow-list">{#each files as file}<button class="file" onclick={() => filePatch(file)}>{file.status} · <code>{file.path}</code>{#if file.source}<small>{file.source}</small>{/if}</button>{:else}<p class="empty-inline">No changes in this stash.</p>{/each}</div>{/if}
+  <div class="inline">{#each entries.filter(entry => `${entry.title} ${entry.slot} ${entry.id}`.toLowerCase().includes(query.toLowerCase())) as entry (entry.slot)}<Button onclick={() => choose(entry)} disabled={loading} variant={selected?.slot === entry.slot ? 'primary' : 'secondary'}>{entry.slot} · {entry.title}</Button>{/each}</div>
+  {#if selected}<div class="workflow-list">{#each files as file}<button class="file" disabled={loading} onclick={() => filePatch(file)}>{file.status} · <code>{file.path}</code>{#if file.source}<small>{file.source}</small>{/if}</button>{:else}<p class="empty-inline">{loading ? 'Loading stash files…' : 'No changes in this stash.'}</p>{/each}</div>{:else if !loading}<p>No saved stashes.</p>{/if}
   {#if patch}<pre class="workflow-preview">{patch}</pre>{/if}
-  {#snippet footer()}<Button onclick={() => open = false}>Close</Button><Button onclick={() => act('save')} disabled={!checkoutStore.status?.changedCount}>Stash changes…</Button><Button onclick={() => act('drop')} variant="danger" disabled={!selected}>Drop…</Button><Button onclick={() => act('pop')} disabled={!selected}>Apply and remove…</Button><Button onclick={() => act('apply')} variant="primary" disabled={!selected}>Apply and keep…</Button>{/snippet}
+  {#snippet footer()}<Button onclick={() => open = false}>Close</Button><Button onclick={() => act('save')} disabled={loading || !checkoutStore.status?.changedCount}>Stash changes…</Button><Button onclick={() => act('drop')} variant="danger" disabled={loading || !selected}>Drop…</Button><Button onclick={() => act('pop')} disabled={loading || !selected}>Apply and remove…</Button><Button onclick={() => act('apply')} variant="primary" disabled={loading || !selected}>Apply and keep…</Button>{/snippet}
 </Modal>
-{#if actionOpen && (selected || action === 'save')}<StashActionModal bind:open={actionOpen} entry={selected ?? undefined} {action} onapplied={load} />{/if}
+{#if actionOpen && (actionEntry || action === 'save')}<StashActionModal bind:open={actionOpen} entry={actionEntry} {action} onapplied={load} />{/if}

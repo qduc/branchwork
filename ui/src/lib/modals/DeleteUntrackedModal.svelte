@@ -1,0 +1,60 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import Modal from '../components/ui/Modal.svelte';
+  import Button from '../components/ui/Button.svelte';
+  import { BranchworkClient, type CheckoutRevision } from '../api/client';
+  import { checkoutStore } from '../stores/checkout.svelte';
+  import { toasts } from '../stores/toast.svelte';
+
+  let { client, revision, paths, onclose }: {
+    client: BranchworkClient;
+    revision: CheckoutRevision;
+    paths: string[];
+    onclose: () => void;
+  } = $props();
+  let open = $state(true);
+  let review = $state<Awaited<ReturnType<BranchworkClient['reviewDeleteUntracked']>>>();
+  let busy = $state(false);
+  let loading = $state(true);
+  let error = $state('');
+
+  onMount(() => {
+    void client.reviewDeleteUntracked(revision, paths).then(value => {
+      review = value;
+    }).catch(cause => {
+      error = cause instanceof Error ? cause.message : String(cause);
+    }).finally(() => {
+      loading = false;
+    });
+  });
+
+  async function remove() {
+    if (!review || busy) return;
+    busy = true;
+    try {
+      await client.deleteUntracked(revision, paths, review.token);
+      onclose();
+      await checkoutStore.refreshAfterDiscard(client.checkout ?? '', paths);
+      toasts.notify(`Deleted ${paths.length} untracked ${paths.length === 1 ? 'file' : 'files'}.`, 'success');
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+      review = undefined;
+      await checkoutStore.refreshAfterDiscard(client.checkout ?? '', paths);
+    } finally { busy = false; }
+  }
+</script>
+
+<Modal title="Delete untracked files" bind:open {onclose} {busy} {error}>
+  {#if loading}<p role="status">Reviewing untracked files…</p>{/if}
+  <ul class="workflow-list">
+    {#each paths as path (path)}
+      {@const file = review?.files.find(file => file.path === path)}
+      <li><code>{path}</code>{#if file} · {file.symlink ? 'Symbolic link' : `${file.bytes.toLocaleString()} bytes`}{/if}</li>
+    {/each}
+  </ul>
+  <p class="muted">These files will be removed from the working copy. Git cannot recover them.</p>
+  {#snippet footer()}
+    <Button onclick={onclose} disabled={busy}>Cancel</Button>
+    <Button variant="danger" onclick={remove} disabled={busy || loading || !review}>Delete {paths.length === 1 ? 'file' : 'files'}</Button>
+  {/snippet}
+</Modal>

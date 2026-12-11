@@ -71,7 +71,7 @@ export async function saveNativeFilePatch(checkout: string, area: string, paths:
   return window.__TAURI__!.core.invoke('save_file_patch', { checkout, area, paths, token });
 }
 
-export const rememberNativeCheckout = (id: string) => isNative() && window.__TAURI__!.core.invoke('remember_checkout', { id });
+export const rememberNativeCheckout = (id: string | null) => isNative() && window.__TAURI__!.core.invoke('remember_checkout', { id });
 export const revealNativeRepository = (id: string) => isNative() && window.__TAURI__!.core.invoke('reveal_repository', { id });
 export function listenNative(event: 'branchwork://open-repository' | 'branchwork://switch-repository', handler: (payload: unknown) => void) {
   return window.__TAURI__?.event?.listen(event, ({ payload }) => handler(payload));

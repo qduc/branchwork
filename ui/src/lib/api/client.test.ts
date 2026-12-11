@@ -31,6 +31,41 @@ it('sends the selected files in bulk discard apply mode', async () => {
     expect.objectContaining({ method: 'POST', body: 'one.txt\0two.txt' }));
 });
 
+it('uses the reviewed checkout revision and exact files for untracked deletion', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response('{"token":"review-token","files":[]}'))
+    .mockResolvedValueOnce(new Response('{"ok":true}'));
+  vi.stubGlobal('fetch', fetcher);
+  const client = new BranchworkClient('checkout');
+  const revision = { tree: 'index', head: '', currentRef: 'refs/heads/main' };
+  const paths = ['one.txt', 'two [literal].txt'];
+  const review = await client.reviewDeleteUntracked(revision, paths);
+  await client.deleteUntracked(revision, paths, review.token);
+
+  const [[reviewUrl, reviewRequest], [applyUrl, applyRequest]] = fetcher.mock.calls;
+  expect(Object.fromEntries(new URLSearchParams(reviewUrl.split('?')[1]))).toEqual({ ...revision, mode: 'review' });
+  expect(Object.fromEntries(new URLSearchParams(applyUrl.split('?')[1]))).toEqual({ ...revision, mode: 'apply', token: 'review-token' });
+  for (const request of [reviewRequest, applyRequest]) {
+    expect(request).toMatchObject({ method: 'POST', body: paths.join('\0') });
+  }
+});
+
+it('supports message-only amendments against the reviewed commit and index', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response('{"message":"original","paths":["staged.txt"],"count":1}'))
+    .mockResolvedValueOnce(new Response('{"ok":true,"id":"new-commit","currentRef":""}'));
+  vi.stubGlobal('fetch', fetcher);
+  const client = new BranchworkClient('checkout');
+  const revision = { tree: 'reviewed-index', head: 'reviewed-commit', currentRef: '' };
+  await client.previewAmend(revision);
+  await client.commit('updated', revision, 'message');
+
+  const [[reviewUrl], [applyUrl, request]] = fetcher.mock.calls;
+  expect(Object.fromEntries(new URLSearchParams(reviewUrl.split('?')[1]))).toEqual({ ...revision, amend: '1' });
+  expect(Object.fromEntries(new URLSearchParams(applyUrl.split('?')[1]))).toEqual({ ...revision, amend: 'message' });
+  expect(request).toMatchObject({ method: 'POST', body: 'updated' });
+});
+
 it('advances patch pages using a boolean next flag and stops at the last page', async () => {
   const fetcher = vi.fn()
     .mockResolvedValueOnce(new Response(JSON.stringify({ text: 'first page\n', page: 0, next: true, token: 'patch' })))

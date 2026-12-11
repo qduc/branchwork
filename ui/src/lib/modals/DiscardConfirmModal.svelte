@@ -7,7 +7,8 @@
   import { toasts } from '../stores/toast.svelte';
 
   type Review = { token: string; files: Array<{ path: string; restoreFrom: string; status: string }>; head?: string };
-  let { open = $bindable(false) }: { open?: boolean } = $props();
+  let { checkout, onclose }: { checkout: string; onclose: () => void } = $props();
+  let open = $state(true);
   let client: BranchworkClient;
   let revision: CheckoutRevision;
   let subtitle = $state('');
@@ -21,7 +22,7 @@
 
   onMount(() => {
     const { id, status } = checkoutStore;
-    if (!status?.tree || status.head === undefined || status.currentRef === undefined) {
+    if (id !== checkout || !status?.tree || status.head === undefined || status.currentRef === undefined) {
       error = 'The checkout is still loading.';
       return;
     }
@@ -65,7 +66,7 @@
     try {
       if (paths.length === 1) await client.discardUnstagedFile({ ...revision, file: paths[0], token });
       else await client.discardUnstagedFiles({ ...revision, token }, paths.join('\0'));
-      open = false;
+      onclose();
       await checkoutStore.refreshAfterDiscard(client.checkout ?? '', paths);
       toasts.notify(`Discarded unstaged changes in ${paths.length} ${paths.length === 1 ? 'file' : 'files'}.`, 'success');
     } catch (cause) {
@@ -75,7 +76,7 @@
   }
 </script>
 
-<Modal title="Discard local changes" {subtitle} size="lg" bind:open {busy} {error}>
+<Modal title="Discard local changes" {subtitle} size="lg" bind:open {onclose} {busy} {error}>
   <p>Discard selected unstaged tracked changes. Staged changes are restored to the working copy when present.</p>
   {#if !files.length && !error}<p>No tracked files with unstaged changes.</p>{/if}
   <div class="workflow-list">
@@ -96,7 +97,7 @@
     <p class="muted">Git cannot undo this discard. Save a stash first if you need a recovery copy.</p>
   {/if}
   {#snippet footer()}
-    <Button onclick={() => open = false} disabled={busy}>Cancel</Button>
+    <Button onclick={onclose} disabled={busy}>Cancel</Button>
     <Button onclick={discard} variant="danger" disabled={busy || loading || !review}>Discard selected changes</Button>
   {/snippet}
 </Modal>

@@ -1,37 +1,84 @@
 <script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
   import Modal from '../components/ui/Modal.svelte';
   import Button from '../components/ui/Button.svelte';
   import { BranchworkClient } from '../api/client';
-  import { checkoutStore } from '../stores/checkout.svelte';
+  import type { LineInspectionTarget } from '../types/git';
+
   type BlameRow = { id: string; line: number; originalLine: number; author: string; subject: string; text: string };
   type HistoryRow = { id: string; author: string; subject: string };
-  let { open = $bindable(false) }: { open?: boolean } = $props();
-  let ref = $state('HEAD');
-  let path = $state('');
-  let start = $state(1);
-  let end = $state(40);
-  let blame = $state<BlameRow[]>([]);
-  let history = $state<HistoryRow[]>([]);
-  let truncated = $state(false);
-  let loading = $state('');
+  type Result = { kind: 'blame'; rows: BlameRow[] } | { kind: 'line-history'; rows: HistoryRow[]; truncated: boolean };
+
+  let { open = $bindable(false), checkoutId, target, oncommit }: {
+    open?: boolean;
+    checkoutId: string;
+    target: LineInspectionTarget;
+    oncommit: (id: string) => void;
+  } = $props();
+  let start = $state<number | undefined>(1);
+  let end = $state<number | undefined>(1);
+  let result = $state<Result | null>(null);
+  let loading = $state(false);
   let error = $state('');
-  const client = $derived(new BranchworkClient(checkoutStore.id));
-  $effect(() => { if (open) { ref = checkoutStore.activeCommit?.id || 'HEAD'; path = checkoutStore.selectedFile; } });
-  async function inspect(op: 'blame' | 'line-history') {
-    loading = op; error = '';
+  let request: AbortController | undefined;
+  const rangeValid = $derived(start !== undefined && end !== undefined && Number.isSafeInteger(start)
+    && Number.isSafeInteger(end) && start > 0 && end >= start && end - start < 200);
+
+  onMount(() => { ({ start, end } = target); });
+  onDestroy(() => request?.abort());
+
+  async function inspect(op: Result['kind']) {
+    if (!rangeValid) return;
+    request?.abort();
+    request = new AbortController();
+    const { signal } = request;
+    loading = true;
+    error = '';
+    result = null;
+    const client = new BranchworkClient(checkoutId);
+    const params = { op, ref: target.ref, path: target.path, start, end };
     try {
-      const result = await client.inspect({ op, ref, path, start, end }) as unknown as { rows: BlameRow[] | HistoryRow[]; truncated?: boolean };
-      if (op === 'blame') blame = result.rows as BlameRow[];
-      else { history = result.rows as HistoryRow[]; truncated = Boolean(result.truncated); }
-    } catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
-    finally { loading = ''; }
+      if (op === 'blame') {
+        const data = await client.inspect<{ rows: BlameRow[] }>(params, signal);
+        if (!signal.aborted) result = { kind: op, rows: data.rows };
+      } else {
+        const data = await client.inspect<{ rows: HistoryRow[]; truncated: boolean }>(params, signal);
+        if (!signal.aborted) result = { kind: op, rows: data.rows, truncated: data.truncated };
+      }
+    } catch (cause) {
+      if (!signal.aborted) error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      if (!signal.aborted) loading = false;
+    }
   }
 </script>
-<Modal title="Line inspection" subtitle={`${checkoutStore.status?.repo ?? ''} · ${ref}`} size="xl" bind:open busy={Boolean(loading)} {error}>
-  <div class="inline"><label>Exact commit<input bind:value={ref} /></label><label>Path<input bind:value={path} /></label></div>
-  <div class="inline"><label>Start line<input type="number" min="1" bind:value={start} /></label><label>End line<input type="number" min="1" bind:value={end} /></label></div>
-  <div class="inline"><Button variant="primary" onclick={() => inspect('blame')} disabled={Boolean(loading) || !path}>Show blame</Button><Button onclick={() => inspect('line-history')} disabled={Boolean(loading) || !path}>Show line history</Button></div>
-  {#if blame.length}<h3>Blame</h3><pre class="workflow-preview">{#each blame as row}{`${row.line}  ${row.id.slice(0,10)}  ${row.author}  ${row.text}\n`}{/each}</pre>{/if}
-  {#if history.length}<h3>History</h3><ul>{#each history as row}<li><code>{row.id.slice(0,12)}</code> {row.subject} · {row.author}</li>{/each}</ul>{#if truncated}<p class="muted">Showing the latest 50 commits that affected this range.</p>{/if}{/if}
+
+<Modal title="Line inspection" subtitle={`${target.path} · ${target.ref.slice(0, 12)}`} size="xl" bind:open {error}>
+  <div class="inline">
+    <label>Start line<input type="number" min="1" bind:value={start} /></label>
+    <label>End line<input type="number" min="1" bind:value={end} /></label>
+  </div>
+  {#if !rangeValid}<p>Choose an ordered range of up to 200 lines.</p>{/if}
+  <div class="inline">
+    <Button variant="primary" onclick={() => inspect('blame')} disabled={!rangeValid}>Show blame</Button>
+    <Button onclick={() => inspect('line-history')} disabled={!rangeValid}>Show line history</Button>
+  </div>
+  {#if loading}<p role="status">Inspecting lines…</p>{/if}
+  {#if result?.kind === 'blame'}
+    <h3>Blame</h3>
+    <div class="workflow-list">
+      {#each result.rows as row}
+        <div><Button size="sm" onclick={() => oncommit(row.id)}>{row.id.slice(0, 12)}</Button><span>Line {row.line} · {row.author} · {row.subject}</span><pre>{row.text}</pre></div>
+      {:else}<p>No blame results.</p>{/each}
+    </div>
+  {:else if result?.kind === 'line-history'}
+    <h3>Line history</h3>
+    <ul>
+      {#each result.rows as row}
+        <li><Button size="sm" onclick={() => oncommit(row.id)}>{row.id.slice(0, 12)}</Button> {row.subject} · {row.author}</li>
+      {:else}<li>No commits found for these lines.</li>{/each}
+    </ul>
+    {#if result.truncated}<p class="muted">Showing the latest 50 commits that affected this range.</p>{/if}
+  {/if}
   {#snippet footer()}<Button onclick={() => open = false}>Close</Button>{/snippet}
 </Modal>

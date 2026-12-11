@@ -7,7 +7,8 @@
   import SegmentedControl from '../../components/ui/SegmentedControl.svelte';
   import { toasts } from '../../stores/toast.svelte';
 
-  let { patch, file = '', readonly = false, staged = false, onstage, ondiscard, onstagelines }: {
+  type Side = 'before' | 'after';
+  let { patch, file = '', readonly = false, staged = false, onstage, ondiscard, onstagelines, inspectBefore = false, oninspect }: {
     patch: string;
     file?: string;
     readonly?: boolean;
@@ -15,6 +16,8 @@
     onstage?: (hunk: number) => Promise<void>;
     ondiscard?: (hunk: number) => void;
     onstagelines?: (hunk: number, lines: number[]) => Promise<void>;
+    inspectBefore?: boolean;
+    oninspect?: (side: Side, start: number, end: number) => void;
   } = $props();
 
   const parsed = $derived(parsePatch(patch));
@@ -27,17 +30,23 @@
   const search = $derived(findOpen ? find.toLowerCase() : '');
   let selection = $state<Record<number, number[]>>({});
   let mutating = $state(false);
+  let review = $state<{ side: Side; anchor: number; end: number } | null>(null);
+  const first = $derived(review && Math.min(review.anchor, review.end));
+  const last = $derived(review && Math.max(review.anchor, review.end));
+  const invalidRange = $derived(first !== null && last !== null && last - first >= 200);
 
   $effect(() => {
     patch;
     file;
     staged;
     selection = {};
+    review = null;
   });
 
   async function copyHunk(hunk: PatchHunk) {
     try {
-      await navigator.clipboard.writeText(hunk.header + '\n' + hunk.unified.map(line => line.raw).join(''));
+      const header = [...parsed.header, hunk.header].join('\n');
+      await navigator.clipboard.writeText(header + '\n' + hunk.unified.map(line => line.raw).join(''));
       toasts.notify('Hunk copied.', 'success');
     } catch (error) { toasts.notifyError(error); }
   }
@@ -53,11 +62,42 @@
   function toggle(hunk: number, index: number, selected: number[]) {
     selection[hunk] = selected.includes(index) ? selected.filter(line => line !== index) : [...selected, index];
   }
+  function reviewLine(side: Side, line: number, extend: boolean) {
+    review = { side, anchor: extend && review?.side === side ? review.anchor : line, end: line };
+  }
+  function reviewKey(event: KeyboardEvent & { currentTarget: HTMLButtonElement }, side: Side, line: number) {
+    if (event.shiftKey && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      reviewLine(side, line, true);
+      return;
+    }
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const { currentTarget } = event;
+    const layout = currentTarget.closest('.unified-lines') ? 'unified-lines' : 'split-lines';
+    const buttons = Array.from(currentTarget.closest('.diff-viewer')?.querySelectorAll<HTMLButtonElement>(
+      `.${layout} [data-review-side="${side}"]`) ?? []);
+    const adjacent = buttons[buttons.indexOf(currentTarget) + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (!adjacent) return;
+    adjacent.focus();
+    if (event.shiftKey) {
+      if (review?.side !== side) reviewLine(side, line, false);
+      reviewLine(side, Number(adjacent.textContent), true);
+    }
+  }
 </script>
 
+{#snippet lineNumber(number: number | undefined, side: Side)}
+  {#if number !== undefined && readonly && oninspect && (side === 'after' || inspectBefore)}
+    <button type="button" class="line-number review-line" data-review-side={side} aria-label={`${side === 'before' ? 'Before' : 'After'} line ${number}`}
+      aria-pressed={review?.side === side && first !== null && last !== null && number >= first && number <= last}
+      onclick={(event) => reviewLine(side, number, event.shiftKey)} onkeydown={(event) => reviewKey(event, side, number)}>{number}</button>
+  {:else}<span class="line-number">{number ?? ''}</span>{/if}
+{/snippet}
+
 {#snippet lineContent(line: PatchLine, layout: 'unified' | 'before' | 'after')}
-  {#if layout !== 'after'}<span class="line-number">{line.oldLine ?? ''}</span>{/if}
-  {#if layout !== 'before'}<span class="line-number">{line.newLine ?? ''}</span>{/if}
+  {#if layout !== 'after'}{@render lineNumber(line.oldLine, 'before')}{/if}
+  {#if layout !== 'before'}{@render lineNumber(line.newLine, 'after')}{/if}
   {#if layout === 'unified'}<span class="line-marker">{line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '}</span>{/if}
   <code>{line.text}</code>
 {/snippet}
@@ -65,7 +105,7 @@
 {#snippet diffLine(line: PatchLine, layout: 'unified' | 'before' | 'after', hunk: number, selected: number[], selectable: boolean)}
   {@const match = search !== '' && line.text.toLowerCase().includes(search)}
   {@const index = line.bodyIndex}
-  {#if selectable && index !== undefined && (readonly || line.kind === 'add' || line.kind === 'del')}
+  {#if selectable && index !== undefined && (line.kind === 'add' || line.kind === 'del')}
     <button
       type="button"
       class="diff-code {line.kind}"
@@ -104,21 +144,21 @@
             {#if !readonly && onstage}
               <Button size="sm" disabled={mutating} onclick={() => mutate(() => onstage(hunk.index))}>{staged ? 'Unstage hunk' : 'Stage hunk'}</Button>
             {/if}
-            {#if !readonly && !staged && ondiscard}
+            {#if !readonly && !staged && partialFile && ondiscard}
               <Button size="sm" variant="ghost" disabled={mutating} onclick={() => ondiscard(hunk.index)}>{#snippet icon()}<Undo2 size={12} />{/snippet}Discard hunk</Button>
             {/if}
           </div>
         </header>
         <div class="unified-lines">
           {#each hunk.unified as line}
-            {@render diffLine(line, 'unified', hunk.index, selected, readonly || selectable)}
+            {@render diffLine(line, 'unified', hunk.index, selected, selectable)}
           {/each}
         </div>
         <div class="split-lines">
           {#each hunk.rows as row}
             <div class="diff-pair">
-              {@render diffLine(row.before, 'before', hunk.index, selected, readonly || selectable)}
-              {@render diffLine(row.after, 'after', hunk.index, selected, readonly || selectable)}
+              {@render diffLine(row.before, 'before', hunk.index, selected, selectable)}
+              {@render diffLine(row.after, 'after', hunk.index, selected, selectable)}
             </div>
           {/each}
         </div>
@@ -134,9 +174,19 @@
       </section>
     {/each}
   {/if}
+  {#if oninspect && patch && parsed.hunks.length}
+    <div class="line-review-tools">
+      {#if review && first !== null && last !== null}
+        <span aria-live="polite">{invalidRange ? 'Choose up to 200 lines.' : `${review.side === 'before' ? 'Before' : 'After'} ${first === last ? 'line ' + first : 'lines ' + first + '–' + last}`}</span>
+        <Button size="sm" disabled={invalidRange} onclick={() => { if (review && first !== null && last !== null) oninspect(review.side, first, last); }}>Inspect lines</Button>
+        <Button size="sm" variant="ghost" onclick={() => review = null}>Clear</Button>
+      {:else}<span>Select a line number. Hold Shift to select a range.</span>{/if}
+    </div>
+  {/if}
 </div>
 
 <style>
   button.diff-code:not(:disabled) { cursor: pointer; }
-  button.diff-code[aria-pressed='true'] .line-number { background: var(--color-accent); color: var(--color-panel); }
+  .review-line { cursor: pointer; }
+  .review-line[aria-pressed='true'], button.diff-code[aria-pressed='true'] .line-number { background: var(--color-accent); color: var(--color-panel); }
 </style>

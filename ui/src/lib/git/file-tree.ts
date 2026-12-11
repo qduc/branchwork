@@ -15,6 +15,10 @@ export function buildFileTree(files: ChangedFile[]): FileTreeNode[] {
       if (!node) {
         node = { name, path, folder: !last, children: [], file: last ? file : undefined };
         children.push(node);
+      } else if (last) {
+        node.file = file;
+      } else {
+        node.folder = true;
       }
       children = node.children;
     });
