@@ -682,6 +682,7 @@ def verify_destination_pickers(app, checkouts):
                "?.textContent.includes('Worktree removed.') "
                "&& !!document.querySelector('[role=dialog] button[aria-label=\"Close\"]:enabled')",
                "The worktree manager did not finish refreshing after removal")
+    app.xdo("windowfocus", "--sync", app.window(MAIN_WINDOW))
     app.key("Escape")
     app.expect("!document.querySelector('[role=dialog]')", "The worktree manager did not close")
 
