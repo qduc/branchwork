@@ -767,9 +767,10 @@ def verify_destination_pickers(app, checkouts):
     app.expect("document.querySelector('[role=dialog][aria-label=\"Stash preview\"]')"
                "?.textContent.includes('native smoke')",
                "The stash preview did not list the saved change")
-    app.expect("!!document.querySelector('[role=dialog][aria-label=\"Stash preview\"] button.file:enabled')",
-               "The stash preview did not list its files")
-    app.js("document.querySelector('[role=dialog][aria-label=\"Stash preview\"] button.file').click()")
+    stash_file_button = ("[...document.querySelectorAll('[role=dialog][aria-label=\"Stash preview\"] button:enabled')]"
+                         ".find(button => button.textContent.includes('untracked.txt'))")
+    app.expect("!!(" + stash_file_button + ")", "The stash preview did not list its files")
+    app.js("(" + stash_file_button + ").click()")
     app.expect("document.querySelector('[role=dialog] .workflow-preview')?.textContent.includes('An untracked change')",
                "The saved untracked patch did not load")
     app.key("Escape")
