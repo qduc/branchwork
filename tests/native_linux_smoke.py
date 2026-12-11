@@ -365,6 +365,8 @@ def verify_workflow(app, checkouts, binary):
                "Local Changes did not expose its file search")
     file_action = '[title="Stage file: src/filters.js"]:enabled'
     undo_file_action = '[title="Unstage file: src/filters.js"]:enabled'
+    app.expect("!!document.querySelector(arguments[0])",
+               "The file row did not finish refreshing after switching branches", file_action)
     app.js("document.querySelector(arguments[0]).focus()", file_action)
     app.key("Return")
     app.expect("!!document.querySelector(arguments[0])", "File row did not stage the file",
