@@ -621,7 +621,17 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
         network::dismiss_progress(repo);
         return Ok(answer(JSON, "{\"ok\":true}".into()));
     }
-    let lock = if r.method == "POST" { Some(workspace.mutation_lock(repo)?) } else { None };
+    // These reads call `git write-tree`, which also locks the index to update its cache.
+    let snapshots_index = match r.path.as_str() {
+        "/api/status" => r.query.get("summary").is_none_or(|mode| mode != "1"),
+        "/api/discard-unstaged" | "/api/discard-hunk" | "/api/delete-untracked" => true,
+        _ => false,
+    };
+    let lock = if r.method == "POST" || snapshots_index {
+        Some(workspace.mutation_lock(repo)?)
+    } else {
+        None
+    };
     let _guard = lock.as_ref().map(|lock| lock.lock().map_err(|_| "Repository lock failed.")).transpose()?;
     let recovery = r.path == "/api/action" && matches!(
         r.query.get("op").map(String::as_str), Some("abort-cherry-pick" | "recover" | "resolve-conflict")
