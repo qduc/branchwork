@@ -69,7 +69,8 @@
       const request = client.network({ op, ticket: settings.ticket, ...params }, body);
       if (op === 'fetch-remote' || op === 'publish') await checkoutStore.trackNetworkProgress(client.checkout, request);
       else await request;
-      if (!await checkoutStore.refreshAfterOperation(client.checkout) || !open) return;
+      await checkoutStore.refreshAfterOperation(client.checkout);
+      if (!open || client.checkout !== checkoutStore.id) return;
       await load(preferredRemote);
       if (op === 'publish') resultMessage = 'Branch published.';
     } catch (cause) {

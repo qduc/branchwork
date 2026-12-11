@@ -586,8 +586,7 @@ def verify_workflow(app, checkouts, binary):
     app.js("document.querySelector('[aria-label=\"Hide sidebar\"]').click()")
     app.expect("!document.querySelector('.explorer-sidebar')",
                "Compact navigation did not hide the sidebar")
-    app.expect("""
-        (() => {
+    app.expect("""(() => {
             const inspector = document.querySelector('.commit-inspector');
             const search = inspector?.querySelector('.search-input');
             return search && inspector.scrollWidth === inspector.clientWidth
@@ -695,7 +694,7 @@ def verify_destination_pickers(app, checkouts):
         document.querySelector('#clone-destination').value = arguments[1];
         document.querySelector('#clone-destination').dispatchEvent(new Event('input', {bubbles:true}));
         document.querySelector('#browse-clone-parent').click();
-    """, str(checkouts / "atlas-one"), str(destinations)+"/")
+    """, str(checkouts / "atlas-one"), str(destinations) + "/.")
     app.choose_folder("^Choose Parent Folder for Clone$", 0)
     app.expect("document.querySelector('#clone-destination').value === arguments[0] "
                "&& !document.querySelector('#clone-destination').checkValidity()",
@@ -1043,8 +1042,7 @@ def verify_diverged_sync_and_push_lease(app, repo):
     app.expect("document.querySelector('[role=dialog][aria-label=\"Remotes\"] input[placeholder]')"
                "?.placeholder === arguments[0]",
                "The Remotes control did not open the configured remote", str(bare))
-    app.expect("""
-        (() => {
+    app.expect("""(() => {
             const button = [...document.querySelectorAll('[role=dialog] footer button')]
                 .find(button => button.textContent.trim() === 'Close');
             if (!button) return false;
