@@ -18,7 +18,7 @@
       '<p class="sub">Branches checked out in any worktree are excluded.</p>'+
       '<input type="search" data-query aria-label="Find branches to clean up" placeholder="Find branches to clean up…">'+
       '<p class="sub" data-count></p><div class="cleanup-results" data-results></div>'+
-      '<nav><button type="button" class="action" data-refresh>Refresh list</button>'+
+      '<nav><button type="button" class="iconbtn" data-refresh aria-label="Refresh list" title="Refresh list">'+(window.branchworkIcons?window.branchworkIcons.icon('refresh'):'↻')+'<span class="sr-only">Refresh list</span></button>'+
       '<button type="button" class="action" data-close>Close</button>'+
       '<button type="button" class="action primary" data-review disabled>Review deletion</button></nav></section>'+
       '<section data-confirm hidden><h3>Delete these local branches?</h3>'+

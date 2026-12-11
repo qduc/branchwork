@@ -299,8 +299,8 @@
       (details.choices.includes('edit')?
         '<div data-resolution-editor hidden><label for="conflict-text">Resolved text</label>'+
         '<p data-conflict-status class="sub" role="status"></p><div class="conflict-block-tools" data-conflict-blocks hidden>'+
-        '<button class="action" type="button" data-conflict-prev>Previous conflict</button>'+
-        '<button class="action" type="button" data-conflict-next>Next conflict</button>'+
+        '<div class="iconbtn-group"><button class="iconbtn" type="button" data-conflict-prev aria-label="Previous conflict" title="Previous conflict">'+(window.branchworkIcons?window.branchworkIcons.icon('arrowUp'):'↑')+'<span class="sr-only">Previous conflict</span></button>'+
+        '<button class="iconbtn" type="button" data-conflict-next aria-label="Next conflict" title="Next conflict">'+(window.branchworkIcons?window.branchworkIcons.icon('arrowDown'):'↓')+'<span class="sr-only">Next conflict</span></button></div>'+
         '<button class="action" type="button" data-take-conflict="ours">Keep Ours in conflict</button>'+
         '<button class="action" type="button" data-take-conflict="theirs">Keep Theirs in conflict</button>'+
         '<button class="action" type="button" data-take-conflict="both">Keep both in conflict</button></div>'+

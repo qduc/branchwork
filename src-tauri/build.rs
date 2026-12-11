@@ -9,6 +9,7 @@ fn main() {
     for (source, asset) in [
         ("index.html", "index.html"),
         ("workspace.html", "workspace.html"),
+        ("icons.js", "icons.js"),
         ("desktop.js", "desktop.js"),
         ("desktop.css", "desktop.css"),
         ("ui.css", "ui.css"),

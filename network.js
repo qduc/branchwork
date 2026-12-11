@@ -55,8 +55,9 @@
   const sync = document.createElement('details');
   sync.className = 'current-branch-sync';
   const syncToggle = document.createElement('summary');
-  syncToggle.className = 'action';
-  syncToggle.textContent = 'Sync branch';
+  syncToggle.className = 'action sync-trigger';
+  syncToggle.innerHTML = (window.branchworkIcons ? window.branchworkIcons.icon('syncArrows') : '') + '<span>Sync</span><span class="sr-only"> branch</span>';
+  syncToggle.title = 'Sync branch';
   const syncActions = document.createElement('div');
   syncActions.className = 'branch-sync-actions';
   const syncStatus = document.createElement('p');
@@ -64,7 +65,7 @@
   sync.append(syncToggle, syncActions);
   syncGroup.append(syncReview, syncPrimary, sync);
   syncGroup.hidden = true;
-  $('current').after(syncGroup);
+  (document.querySelector('.top-utilities') || $('keyboardHelp'))?.before(syncGroup);
   document.addEventListener('pointerdown', event => {
     if (sync.open && !sync.contains(event.target)) sync.open = false;
   });
@@ -111,6 +112,7 @@
   }
 
   const quickSyncLabels={update:'Update…',push:'Push…',fetch:'Fetch…',publish:'Publish branch…'};
+  const quickSyncIcons={update:'arrowDown',push:'arrowUp',fetch:'arrowDown',publish:'arrowUp'};
   syncPrimary.onclick=()=>{
     const op=quickSyncOperation();
     if(!op||syncPrimary.disabled) return;
@@ -123,7 +125,7 @@
     const op=quickSyncOperation();
     syncPrimary.hidden=!op;
     syncPrimary.disabled=busy;
-    if(op) syncPrimary.textContent=quickSyncLabels[op];
+    if(op) syncPrimary.innerHTML=(window.branchworkIcons?window.branchworkIcons.icon(quickSyncIcons[op]):'')+'<span>'+quickSyncLabels[op]+'</span>';
     const outgoing=$('reviewOutgoing'), push=$('pushCommitted');
     if(!outgoing||!push) return;
     const target=commitSyncTarget();

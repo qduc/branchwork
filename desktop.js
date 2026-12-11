@@ -35,10 +35,14 @@
 
   function bindRowSpacing(select, rows) {
     const key = 'branchwork.row-spacing';
+    const buttons = [...document.querySelectorAll('[data-row-spacing-option]')];
     function apply(value) {
       select.value = value;
       if (!select.value) select.value = 'standard';
       rows.dataset.rowSpacing = select.value;
+      for (const btn of buttons) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.rowSpacingOption === select.value));
+      }
     }
     const restore = () => apply(read(key, 'standard'));
     restore();
@@ -46,6 +50,15 @@
       apply(select.value);
       write(key, select.value);
     });
+    for (const btn of buttons) {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.rowSpacingOption;
+        if (next && select.value !== next) {
+          select.value = next;
+          select.dispatchEvent(new Event('change', {bubbles: true}));
+        }
+      });
+    }
     window.addEventListener('storage', event => {
       if (event.key === key || event.key === null) restore();
     });
