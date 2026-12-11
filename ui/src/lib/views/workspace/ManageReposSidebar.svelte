@@ -10,18 +10,27 @@
   let source = $state('');
   let destination = $state('');
   let destinationInput = $state<HTMLInputElement>();
+  let pickedParent = $state('');
   let windowsPath = $state(isNative() && navigator.platform.startsWith('Win'));
   let candidates = $state<Array<{ id: string; name: string; path: string }>>([]);
   let busy = $state('');
   let error = $state('');
+  function clonePath(path: string, windows: boolean) {
+    return windows ? path.replaceAll('\\', '/') : path;
+  }
+
   function cloneLeaf(path: string, windows: boolean) {
-    const normalized = windows ? path.replaceAll('\\', '/') : path;
-    const leaf = normalized.split('/').at(-1) ?? '';
+    const leaf = path.split('/').at(-1) ?? '';
     return leaf === '.' || leaf === '..' || (windows && /^[A-Za-z]:$/.test(leaf)) ? '' : leaf;
   }
 
   $effect(() => {
-    destinationInput?.setCustomValidity(cloneLeaf(destination.trimEnd(), windowsPath)
+    const path = clonePath(destination.trimEnd(), windowsPath).replace(/\/+$/, '');
+    const parent = clonePath(pickedParent, windowsPath).replace(/\/+$/, '');
+    const atPickedParent = pickedParent && (windowsPath
+      ? path.toLowerCase() === parent.toLowerCase()
+      : path === parent);
+    destinationInput?.setCustomValidity(!atPickedParent && cloneLeaf(path, windowsPath)
       ? ''
       : 'Enter a name for the new checkout folder.');
   });
@@ -35,7 +44,8 @@
       else if (purpose === 'discover') discoverPath = selection.path;
       else {
         windowsPath = selection.separator === '\\';
-        const leaf = cloneLeaf(current, windowsPath);
+        const leaf = cloneLeaf(clonePath(current, windowsPath), windowsPath);
+        pickedParent = selection.path;
         const parent = selection.path.endsWith(selection.separator) ? selection.path : selection.path + selection.separator;
         destination = parent + leaf;
         await tick();

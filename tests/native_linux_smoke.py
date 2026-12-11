@@ -707,6 +707,10 @@ def verify_destination_pickers(app, checkouts):
     app.expect("document.querySelector('#clone-destination').value === arguments[0] "
                "&& document.querySelector('#clone-destination').checkValidity()",
                "Typing the clone name did not complete the path", str(clone_parent / "atlas-clone"))
+    app.type_text("/")
+    app.expect("document.querySelector('#clone-destination').value === arguments[0] "
+               "&& document.querySelector('#clone-destination').checkValidity()",
+               "A complete clone path with a trailing slash was rejected", str(clone_parent / "atlas-clone") + "/")
     app.js("document.querySelector('#clone').requestSubmit()")
     app.expect("document.querySelector('#repos')?.textContent.includes('atlas-clone')",
                "The cloned checkout was not saved to the workspace")
