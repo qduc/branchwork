@@ -14,6 +14,9 @@ jobs:
     name: Desktop · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
+    env:
+      # The validation binary only needs to run tests and smoke checks.
+      CARGO_PROFILE_DEV_DEBUG: '0'
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +36,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
             librsvg2-dev libxdo-dev webkit2gtk-driver xvfb xdotool dbus-x11
+
+      - name: Cache compiled Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri -> target
+          env-vars: ImageOS
+          cache-bin: false
+          save-if: >-
+            ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+                || (github.event_name == 'pull_request'
+                    && github.event.pull_request.head.repo.full_name == github.repository) }}
 
       - name: Test shared Git backend and desktop workspace
         run: cargo test --locked
