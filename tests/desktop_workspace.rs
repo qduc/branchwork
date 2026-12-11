@@ -683,7 +683,11 @@ fn desktop_publishes_a_new_branch_and_leaves_existing_remote_branches_alone() {
 #[test]
 fn desktop_counts_each_changed_path_once_across_staging_areas() {
     let scratch = Scratch::new();
-    let recreated = " recreated\tfile.txt";
+    let (recreated, expected_json) = if cfg!(windows) {
+        (" recreated file.txt", " recreated file.txt")
+    } else {
+        (" recreated\tfile.txt", r#" recreated\tfile.txt"#)
+    };
     let repo = create_checkout(&scratch.0, "status", &[recreated, "mixed.txt"]);
     git(&repo, &["rm", "--cached", "--", recreated]);
     git(&repo, &["add", "--", "mixed.txt"]);
@@ -699,8 +703,8 @@ fn desktop_counts_each_changed_path_once_across_staging_areas() {
     for body in [&summary, &full] {
         assert!(body.contains("\"changedCount\":3") && body.contains("\"stagedCount\":2"), "{body}");
     }
-    assert!(full.contains(r#""staged":[" recreated\tfile.txt","mixed.txt"]"#), "{full}");
-    assert!(full.contains(r#""unstaged":["mixed.txt"," recreated\tfile.txt","another.txt"]"#), "{full}");
+    assert!(full.contains(&format!(r#""staged":["{expected_json}","mixed.txt"]"#)), "{full}");
+    assert!(full.contains(&format!(r#""unstaged":["mixed.txt","{expected_json}","another.txt"]"#)), "{full}");
     assert!(full.contains(r#""stagedCodes":"DM""#), "{full}");
     assert!(full.contains(r#""unstagedCodes":"M??""#), "{full}");
 }
@@ -848,6 +852,7 @@ fn discarding_unstaged_changes_preserves_the_index_and_untracked_files() {
     };
     let original = review(&file);
     assert!(original.contains("\"staged\":true"), "{original}");
+    assert!(original.contains("\"restoreFrom\":\"staged\""), "{original}");
     fs::write(&tracked, "newer contents\n").unwrap();
     assert_ne!(apply(&original).status, 200);
     assert_eq!(fs::read_to_string(&tracked).unwrap(), "newer contents\n");
@@ -858,6 +863,49 @@ fn discarding_unstaged_changes_preserves_the_index_and_untracked_files() {
     assert_eq!(fs::read_to_string(repo.join("unrelated.txt")).unwrap(), "edited contents\n");
     assert_ne!(workspace.request("GET", &format!("{route}&file=new.txt"), vec![]).status, 200);
     assert_eq!(fs::read_to_string(repo.join("new.txt")).unwrap(), "untracked contents\n");
+}
+
+#[test]
+fn discarding_multiple_unstaged_files_reports_restore_targets_and_preserves_index() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "batch discard", &["partial.txt", "head-only.txt", "keep.txt"]);
+    fs::write(repo.join("partial.txt"), "staged version\n").unwrap();
+    git(&repo, &["add", "--", "partial.txt"]);
+    fs::write(repo.join("partial.txt"), "unstaged extra\n").unwrap();
+    fs::write(repo.join("head-only.txt"), "unstaged edit\n").unwrap();
+    fs::write(repo.join("untracked.txt"), "brand new\n").unwrap();
+
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let api = format!("/r/{id}/api");
+    let state = json(workspace.request("GET", &format!("{api}/status"), vec![]));
+    let base = format!("{api}/discard-unstaged?tree={}&head={}&currentRef=refs%2Fheads%2Fmain",
+        object_id(&state, "tree"), object_id(&state, "head"));
+
+    // Untracked paths in a batch must be rejected.
+    let with_untracked = workspace.request("POST", &format!("{base}&mode=review"), b"partial.txt\0untracked.txt".to_vec());
+    assert_ne!(with_untracked.status, 200);
+
+    let selection = b"partial.txt\0head-only.txt".to_vec();
+    let reviewed = json(workspace.request("POST", &format!("{base}&mode=review"), selection.clone()));
+    assert!(reviewed.contains(r#"{"path":"partial.txt","restoreFrom":"staged","status":"M"}"#), "{reviewed}");
+    assert!(reviewed.contains(r#"{"path":"head-only.txt","restoreFrom":"head","status":"M"}"#), "{reviewed}");
+
+    let token = reviewed.split_once("\"token\":\"").unwrap().1.split('"').next().unwrap();
+    fs::write(repo.join("head-only.txt"), "changed after review\n").unwrap();
+    assert_ne!(workspace.request("POST", &format!("{base}&mode=apply&token={token}"), selection.clone()).status, 200);
+
+    let refreshed = json(workspace.request("POST", &format!("{base}&mode=review"), selection.clone()));
+    let refreshed_token = refreshed.split_once("\"token\":\"").unwrap().1.split('"').next().unwrap();
+    assert_eq!(
+        json(workspace.request("POST", &format!("{base}&mode=apply&token={refreshed_token}"), selection)),
+        "{\"ok\":true}"
+    );
+    assert_eq!(fs::read_to_string(repo.join("partial.txt")).unwrap(), "staged version\n");
+    assert_eq!(fs::read_to_string(repo.join("head-only.txt")).unwrap(), "initial\n");
+    assert_eq!(git(&repo, &["write-tree"]).trim(), object_id(&state, "tree"));
+    assert_eq!(fs::read_to_string(repo.join("keep.txt")).unwrap(), "edited contents\n");
+    assert_eq!(fs::read_to_string(repo.join("untracked.txt")).unwrap(), "brand new\n");
 }
 
 #[test]

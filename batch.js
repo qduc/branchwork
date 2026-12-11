@@ -405,12 +405,29 @@
       '" aria-label="Select '+esc(area+' '+path)+'" '+(s.busy?'disabled ':'')+(files[area].has(path)?'checked':'')+'>'+button+'</div>';
   }
 
+  function selectedDiscardableFiles() {
+    const untracked=new Set(s.status.untracked||[]);
+    const discardable=[], skippedUntracked=[];
+    for(const path of files.unstaged) {
+      if(untracked.has(path)) skippedUntracked.push(path);
+      else discardable.push(path);
+    }
+    const skippedStaged=[...files.staged].filter(path=>!files.unstaged.has(path));
+    return {discardable,skippedUntracked,skippedStaged};
+  }
+
   function updateFileControls() {
     for(const [area,verb,id] of [['unstaged','Stage','batchStage'],['staged','Unstage','batchUnstage']]) {
       const button=$(id);
       if(!button) continue;
       button.disabled=s.busy||!files[area].size;
       button.textContent=verb+' selected ('+files[area].size+')';
+    }
+    const discardButton=$('batchDiscard');
+    if(discardButton) {
+      const {discardable}=selectedDiscardableFiles();
+      discardButton.disabled=s.busy||!discardable.length;
+      discardButton.textContent='Discard unstaged ('+discardable.length+')…';
     }
     const exportButton=$('batchFilePatch');
     if(exportButton) exportButton.disabled=s.busy||!(files.staged.size||files.unstaged.size);
@@ -446,6 +463,7 @@
       (choosingFiles?'Done selecting':'Select files')+'</button>'+
       (choosingFiles?'<button id="batchStage" class="action">Stage selected</button>'+
         '<button id="batchUnstage" class="action">Unstage selected</button>'+
+        '<button id="batchDiscard" class="action" aria-haspopup="dialog">Discard unstaged (0)…</button>'+
         '<button id="clearFileSelection" class="action">Clear selection</button>'+
         '<button id="batchFilePatch" class="action">Export selected patch…</button>'+
         '<span id="fileSelectionOutsideFilter" class="sub" role="status" hidden></span>'+
@@ -1116,7 +1134,20 @@
     review();
   }
 
+  function discardSelected(opener=$('batchDiscard')) {
+    const {discardable,skippedUntracked,skippedStaged}=selectedDiscardableFiles();
+    if(!discardable.length||s.busy||s.operation) return;
+    return window.branchworkDiscard?.review({
+      files:discardable,
+      skippedUntracked:skippedUntracked.length,
+      skippedStaged:skippedStaged.length,
+      onApplied(applied) {
+        for(const path of applied) files.unstaged.delete(path);
+      }
+    },opener);
+  }
+
   window.branchworkBatch={commitAttributes,updateCommitControls,beginCommitToggle,selectCommit,selectCommitPage,clearCommitSelection,deselectOffPageCommits,
-    reviewSeries,pickBranch,planHistory,fileControls,mountFiles,updateFileControls,beginFileToggle,applyFiles,exportFilePatch,
+    reviewSeries,pickBranch,planHistory,fileControls,mountFiles,updateFileControls,beginFileToggle,applyFiles,discardSelected,exportFilePatch,
     fileView,restoreFileView,focusConflictFiles,resetConflictFiles};
 })();

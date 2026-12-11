@@ -277,7 +277,11 @@
 .commit-folder-path > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .commit-folder-path [aria-current] { color: var(--text); }
 .folder-location { overflow-wrap: anywhere; }
+.discard-dialog { width: min(520px, 95vw); }
+.discard-list { list-style: none; padding: 0; margin: 8px 0; border-top: 1px solid var(--line); }
+.discard-item { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .discard-path { display: block; overflow-wrap: anywhere; }
+.discard-meta { display: block; margin-top: 2px; font-size: var(--fs-meta); color: var(--muted); }
 .history-backups section { padding: 8px 0; }
 .history-backups section + section { border-top: 1px solid var(--line); }
 .history-backups h3 { margin: 0 0 6px; font-size: var(--fs-meta); overflow-wrap: anywhere; }

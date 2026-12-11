@@ -73,70 +73,162 @@
 
   function discardAction(file,area,opener) {
     if (area!=='unstaged'||s.status.untracked?.includes(file)) return [];
-    const {tree,head,currentRef,repo,branch}=s.status;
     const shown=s.active?.file===file&&s.active.area===area&&$('workPatch')?.dataset.loaded==='true';
-    const params={file,tree,head,currentRef,...(shown&&s.patchToken&&{snapshot:s.patchToken})};
-    return [['Discard unstaged changes…',()=>reviewDiscard(params,repo,branch,opener)]];
+    return [['Discard unstaged changes…',()=>reviewDiscard({
+      files:[file],
+      snapshot:shown&&s.patchToken?s.patchToken:''
+    },opener)]];
   }
 
-  async function reviewDiscard(params,repo,branch,opener) {
-    if (s.busy||document.querySelector('dialog[open]')) return;
+  function discardSummary(reviewed,head) {
+    const partial=reviewed.filter(item=>item.restoreFrom==='staged').length;
+    const fromHead=reviewed.length-partial;
+    const commitLabel=head?'last commit ('+head+')':'last commit';
+    const noun=count=>count===1?'file':'files';
+    if (partial&&fromHead) {
+      return 'Restore the staged version for '+partial+' partially staged '+noun(partial)+
+        ' (keeping staged changes) and the '+commitLabel+' for '+fromHead+' unstaged '+noun(fromHead)+'.';
+    }
+    if (partial) {
+      return 'Restore the staged version to your working copy. Your staged changes stay staged, and only the unstaged edits '+
+        (reviewed.length===1?'in this file are removed.':'in these files are removed.');
+    }
+    return 'Restore the '+commitLabel+' version to your working copy. All working-tree edits '+
+      (reviewed.length===1?'in this file are removed.':'in these files are removed.');
+  }
+
+  function skippedSummary(skippedUntracked,skippedStaged) {
+    const parts=[];
+    if (skippedUntracked) parts.push(skippedUntracked+(skippedUntracked===1?' untracked file':' untracked files'));
+    if (skippedStaged) parts.push(skippedStaged+(skippedStaged===1?' staged-only file':' staged-only files'));
+    return parts.length?'Left untouched from your selection: '+parts.join(' and ')+'.':'';
+  }
+
+  async function reviewDiscard(options,opener) {
+    const paths=[...(options?.files||[])];
+    if (!paths.length||s.busy||s.operation||document.querySelector('dialog[open]')) return;
+    const single=paths.length===1;
     const dialog=document.createElement('dialog');
-    dialog.className='branch-form operation-form';
-    dialog.setAttribute('aria-label','Discard unstaged changes');
-    dialog.innerHTML='<h2>Discard unstaged changes</h2><p class="sub" data-checkout></p>'+
-      '<code class="discard-path" data-path></code><p data-effect role="status">Reviewing the file…</p>'+
+    dialog.className='branch-form operation-form discard-dialog';
+    dialog.setAttribute('aria-labelledby','discardTitle');
+    dialog.innerHTML='<h2 id="discardTitle">Discard unstaged changes</h2><p class="sub" data-checkout></p>'+
+      '<p data-effect role="status">'+(single?'Reviewing the file…':'Reviewing selected files…')+'</p>'+
+      '<ul class="file-patch-selection discard-list" aria-label="Files to discard" tabindex="0" hidden></ul>'+
+      '<p class="sub" data-skipped hidden></p>'+
+      '<p class="sub" data-recovery hidden>Discarded unstaged changes cannot be undone by Git. Use Stash changes if you want to keep a copy.</p>'+
       '<p class="form-error" role="alert" hidden></p><nav><button type="button" class="action" data-cancel autofocus>Cancel</button>'+
-      '<button type="button" class="action" data-discard disabled>Discard unstaged changes</button></nav>';
-    dialog.querySelector('[data-checkout]').textContent=repo+' · '+branch;
-    dialog.querySelector('[data-path]').textContent=params.file;
+      '<button type="button" class="action" data-review hidden>Review current changes</button>'+
+      '<button type="button" class="action" data-discard disabled>'+(single?'Discard unstaged changes':'Discard '+paths.length+' files')+'</button></nav>';
+    const checkoutNote=dialog.querySelector('[data-checkout]');
     const effect=dialog.querySelector('[data-effect]');
+    const list=dialog.querySelector('.discard-list');
+    const skipped=dialog.querySelector('[data-skipped]');
+    const recovery=dialog.querySelector('[data-recovery]');
     const error=dialog.querySelector('[role=alert]');
     const cancel=dialog.querySelector('[data-cancel]');
+    const retry=dialog.querySelector('[data-review]');
     const discard=dialog.querySelector('[data-discard]');
-    let saving=false;
+    const skippedText=skippedSummary(options.skippedUntracked||0,options.skippedStaged||0);
+    if (skippedText) {
+      skipped.textContent=skippedText;
+      skipped.hidden=false;
+    }
+    let saving=false, generation=0, current=null;
     function showError(failure) {
+      current=null;
+      discard.disabled=true;
       effect.hidden=true;
+      recovery.hidden=true;
       error.hidden=false;
       error.textContent=failure.message;
+      retry.hidden=false;
+    }
+    async function loadReview(refreshStatus=false) {
+      const own=++generation;
+      current=null;
+      discard.disabled=true;
+      retry.hidden=true;
+      error.hidden=true;
+      error.textContent='';
+      effect.hidden=false;
+      effect.textContent=single?'Reviewing the file…':'Reviewing selected files…';
+      recovery.hidden=true;
+      try {
+        if (refreshStatus) await refresh();
+        if (!dialog.open||own!==generation) return;
+        const {tree,head,currentRef,repo,branch}=s.status;
+        checkoutNote.textContent=repo+' · '+branch;
+        const base={tree,head,currentRef};
+        const snapshot=!refreshStatus&&single&&options.snapshot?options.snapshot:'';
+        const result=single
+          ?await req('discard-unstaged',{file:paths[0],...base,...(snapshot&&{snapshot})})
+          :await req('discard-unstaged',{mode:'review',...base},paths.join('\0'));
+        if (!dialog.open||own!==generation) return;
+        const reviewed=Array.isArray(result.files)&&result.files.length
+          ?result.files
+          :paths.map(path=>({path,restoreFrom:result.staged?'staged':'head',status:'M'}));
+        list.replaceChildren(...reviewed.map(item=>{
+          const row=document.createElement('li');
+          row.className='discard-item';
+          const pathEl=document.createElement('code');
+          pathEl.className='discard-path';
+          pathEl.textContent=item.path;
+          const meta=document.createElement('span');
+          meta.className='discard-meta';
+          const statusLabel=fileStatuses[item.status]||'Modified';
+          const restoreLabel=item.restoreFrom==='staged'
+            ?'Restore staged version'
+            :'Restore last commit'+(result.head?' ('+result.head+')':'');
+          meta.textContent=statusLabel+' · '+restoreLabel;
+          row.append(pathEl,meta);
+          return row;
+        }));
+        list.hidden=false;
+        effect.textContent=discardSummary(reviewed,result.head||'');
+        recovery.hidden=false;
+        current={base,snapshot,token:result.token};
+        discard.disabled=false;
+      } catch(failure) {
+        if (dialog.open&&own===generation) showError(failure);
+      }
     }
     cancel.onclick=()=>dialog.close();
+    retry.onclick=()=>{ void loadReview(true); };
     dialog.oncancel=event=>{ if (saving) event.preventDefault(); };
     dialog.onclose=()=>{
       dialog.remove();
-      if (opener.isConnected) opener.focus({preventScroll:true});
+      if (opener?.isConnected) opener.focus({preventScroll:true});
+    };
+    discard.onclick=async()=>{
+      if (s.busy||saving||!current) return;
+      const review=current;
+      saving=s.busy=cancel.disabled=discard.disabled=retry.disabled=true;
+      commitState();
+      try {
+        if (single) {
+          await req('discard-unstaged',{file:paths[0],...review.base,...(review.snapshot&&{snapshot:review.snapshot}),token:review.token},'');
+        } else {
+          await req('discard-unstaged',{mode:'apply',...review.base,token:review.token},paths.join('\0'));
+        }
+        options.onApplied?.(paths);
+        dialog.close();
+        notify(single?'Discarded unstaged changes in '+paths[0]:'Discarded unstaged changes in '+paths.length+' files');
+        await refresh();
+      } catch(failure) {
+        if (dialog.open) showError(failure);
+        else fail(failure);
+      } finally {
+        saving=s.busy=cancel.disabled=retry.disabled=false;
+        commitState();
+        if (dialog.open) (retry.hidden?cancel:retry).focus();
+        else if (document.activeElement===document.body) $('changedFileSearch')?.focus();
+      }
     };
     document.body.append(dialog);
     dialog.showModal();
-    try {
-      const {token,staged}=await req('discard-unstaged',params);
-      if (!dialog.open) return;
-      effect.textContent=(staged?'Restore the staged version to your working copy.':'Restore the index version to your working copy.')+
-        ' This removes the unstaged changes in this file.';
-      discard.disabled=false;
-      discard.onclick=async()=>{
-        if (s.busy||saving) return;
-        saving=s.busy=cancel.disabled=discard.disabled=true;
-        commitState();
-        try {
-          await req('discard-unstaged',{...params,token},'');
-          dialog.close();
-          notify('Discarded unstaged changes in '+params.file);
-          await refresh();
-        } catch(failure) {
-          if (dialog.open) showError(failure);
-          else fail(failure);
-        } finally {
-          saving=s.busy=cancel.disabled=false;
-          commitState();
-          if (dialog.open) cancel.focus();
-          else if (document.activeElement===document.body) $('changedFileSearch')?.focus();
-        }
-      };
-    } catch(failure) {
-      if (dialog.open) showError(failure);
-    }
+    void loadReview(false);
   }
+  window.branchworkDiscard={review:reviewDiscard};
 
   // Snapshot the path and index revision belonging to the actual menu target.
   function fileMenu(button) {

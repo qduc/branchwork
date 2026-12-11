@@ -26,7 +26,7 @@ The placement priorities below are based on the workflow. Branchwork has no usag
 | Resolve and continue a stopped operation | Direct from the operation banner. Resolve the affected files, then use **Review staged** when resolutions are ready. Review **Continue**, **Skip commit**, or **Abort** as applicable. | Immediately when Git stops |
 | Compare branches, merge, or rebase | From **Branch actions** or the target branch’s context menu. The branch supplies the comparison or operation target. | On the branch involved |
 | Cherry-pick, revert, or reset | From the selected commit’s actions. Use the commit selection toolbar for supported series actions. Reset mode is chosen in its review. | On the selected commit or series |
-| Discard unstaged edits | From **File actions** on a tracked file in Local Changes. Review the affected path before confirming. | On the affected file |
+| Discard unstaged edits | Click **Discard…** in the unstaged diff header, use **File actions** on a tracked file, or choose **Select files → Discard unstaged…** in Local Changes. Review each affected path and the version Git will restore before confirming. | 1 click on the open file or selected scope |
 | Manage worktrees, remotes, or history backups | From **Repository tools**, with shortcuts into Remotes from tracking status. | When managing or recovering a checkout |
 
 ## Placement of view and selection controls

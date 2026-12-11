@@ -683,6 +683,12 @@ def verify_destination_pickers(app, checkouts):
     app.expect("document.querySelector('#changedFileStatus').value === 'A' "
                "&& document.querySelector(arguments[0])?.getAttribute('aria-current') === 'true'",
                "Switching back did not reveal the staged file", staged_row)
+    app.js("""
+        const filter = document.querySelector('#changedFileStatus');
+        filter.value = '';
+        filter.dispatchEvent(new Event('change', {bubbles:true}));
+    """)
+    verify_local_changes_discard(app, clone_parent / "atlas-clone")
 
 
 def verify_compact_conflict_navigation(app, repo):
@@ -723,6 +729,65 @@ def verify_compact_conflict_navigation(app, repo):
     app.expect("!document.querySelector('#content').hasAttribute('data-compact-detail')"
                " && document.activeElement.dataset.conflictFile === 'conflict-a.txt'",
                "Conflict review did not return to the file list and focus a conflict")
+
+
+def verify_local_changes_discard(app, repo):
+    partial = repo / "docs" / "trails.md"
+    head_only = repo / "README.md"
+    untracked = repo / "scratch-note.txt"
+    original_head_only = head_only.read_text()
+    staged_text = "Staged trail notes\n"
+    partial.write_text(staged_text)
+    subprocess.run(["git", "-C", str(repo), "add", "--", "docs/trails.md"], env=app.env, check=True)
+    partial.write_text(staged_text + "Unstaged draft line\n")
+    head_only.write_text(original_head_only + "\nTemporary edit\n")
+    untracked.write_text("Keep untracked file\n")
+
+    app.js("document.querySelector('#refresh').click()")
+    app.expect("[...document.querySelectorAll('#changesFiles button.file[data-unstaged]')]"
+               ".some(button => button.title === 'docs/trails.md')",
+               "Partially staged file did not appear in unstaged changes")
+    app.js("""
+        [...document.querySelectorAll('#changesFiles button.file[data-unstaged]')].find(
+            button => button.title === 'docs/trails.md').click();
+    """)
+    app.expect("document.querySelector('#discardFile')?.disabled === false",
+               "Direct Discard button did not enable for tracked unstaged file")
+    app.js("document.querySelector('#discardFile').click()")
+    app.expect("document.querySelector('.discard-dialog [data-discard]')?.disabled === false"
+               " && document.querySelector('.discard-dialog').textContent.includes('Restore staged version')"
+               " && document.querySelector('.discard-dialog').textContent.includes('docs/trails.md')",
+               "Single-file discard review did not identify the staged restore target")
+    app.js("document.querySelector('.discard-dialog [data-discard]').click()")
+    app.expect("!document.querySelector('.discard-dialog')", "Discard dialog did not close")
+    wait(lambda: partial.read_text() == staged_text, "Partially staged file did not restore to staged version")
+    staged_names = subprocess.run(["git", "-C", str(repo), "diff", "--cached", "--name-only"],
+                                  env=app.env, check=True, text=True, capture_output=True).stdout.splitlines()
+    assert "docs/trails.md" in staged_names, staged_names
+
+    app.js("document.querySelector('#toggleFileSelection').click()")
+    app.expect("!!document.querySelector('#batchDiscard')", "Bulk Discard button did not appear in selection mode")
+    app.js("""
+        for (const path of ['README.md', 'scratch-note.txt']) {
+            const box = [...document.querySelectorAll('#changesFiles input[data-file-batch="unstaged"]')]
+                .find(input => input.value === path);
+            if (box && !box.checked) box.click();
+        }
+    """)
+    app.expect("document.querySelector('#batchDiscard')?.textContent === 'Discard unstaged (1)…'"
+               " && !document.querySelector('#batchDiscard').disabled",
+               "Bulk Discard button did not count only tracked unstaged files")
+    app.js("document.querySelector('#batchDiscard').click()")
+    app.expect("document.querySelector('.discard-dialog [data-discard]')?.disabled === false"
+               " && document.querySelector('.discard-dialog').textContent.includes('README.md')"
+               " && document.querySelector('.discard-dialog').textContent.includes('Restore last commit')"
+               " && document.querySelector('.discard-dialog').textContent.includes('1 untracked file')",
+               "Bulk discard review did not explain restore target and untouched untracked selection")
+    app.js("document.querySelector('.discard-dialog [data-discard]').click()")
+    app.expect("!document.querySelector('.discard-dialog')", "Bulk discard dialog did not close")
+    wait(lambda: head_only.read_text() == original_head_only, "Tracked file was not restored to HEAD")
+    assert untracked.read_text() == "Keep untracked file\n"
+    print("Local Changes discard restores staged and HEAD versions while preserving untracked files.", flush=True)
 
 
 def run(binary):

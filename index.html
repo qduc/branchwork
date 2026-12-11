@@ -1157,6 +1157,7 @@ function mountPatchPager(container, {endpoint,params,isCurrent,area,review,onPag
         if (endpoint==='patch') {
           delete container.dataset.loaded;
           if ($('indexFile')) $('indexFile').disabled=true;
+          if ($('discardFile')) $('discardFile').disabled=true;
         }
         container.querySelector('button').onclick=()=>{
           if (endpoint==='patch') {
@@ -1620,9 +1621,11 @@ function worktreePatch() {
   const code=active&&s.status[active.area+'Codes']?.[s.status[active.area].indexOf(active.file)];
   const peer=active&&!s.operation&&s.status[other].includes(active.file)
     ?'<button id="otherFileDiff" type="button" class="action" data-area="'+other+'">View '+other+' diff</button>':'';
+  const canDiscard=active&&!s.operation&&active.area==='unstaged'&&!s.status.untracked?.includes(active.file);
   const header=active?'<div class="patchhead">'+ic('file')+'<strong class="truncate">'+esc(active.file)+
     '</strong><span class="chip">'+area+(fileStatuses[code]?' · '+fileStatuses[code]:'')+
     '</span>'+peer+'<span class="grow"></span><button class="action" type="button" data-file-context="worktree" aria-haspopup="menu" aria-expanded="false">File actions</button>'+
+    (canDiscard?'<button id="discardFile" type="button" class="action" aria-haspopup="dialog" disabled>Discard…</button>':'')+
     (s.operation?'':'<button id="indexFile" class="action" disabled>'+
       (active.area==='staged'?'Unstage file':'Stage file')+'</button>')+'</div>':'';
   return header+'<div class="patcharea" id="workPatch"><div class="empty">'+(active?'Loading diff…':
@@ -1744,6 +1747,7 @@ async function loadPatch() {
       if (area) {
         window.bindIndexLineSelection(content,active,tree,result.token);
         $('indexFile').disabled=false;
+        if ($('discardFile')) $('discardFile').disabled=false;
       }
       if (moved) {
         patch.scrollTop=0;
@@ -2284,6 +2288,7 @@ async function click(event) {
     case 'toggleFileSelection': return window.branchworkBatch.beginFileToggle();
     case 'batchStage': return window.branchworkBatch.applyFiles('unstaged');
     case 'batchUnstage': return window.branchworkBatch.applyFiles('staged');
+    case 'batchDiscard': return window.branchworkBatch.discardSelected(button);
     case 'batchFilePatch': return window.branchworkBatch.exportFilePatch();
     case 'networkSettings': return window.openNetworkSettings?.();
     case 'worktreesNav': return window.openWorktreeManager?.();
@@ -2307,6 +2312,13 @@ async function click(event) {
       return loaded;
     }
     case 'indexFile': return editIndex();
+    case 'discardFile': {
+      if ($('workPatch')?.dataset.loaded!=='true'||!s.active||s.active.area!=='unstaged') return;
+      return window.branchworkDiscard?.review({
+        files:[s.active.file],
+        snapshot:s.patchToken||''
+      },button);
+    }
     case 'stashChanges': return window.saveWorkStash();
     case 'reviewStaged': return $('changesFiles').fileView.reviewStaged();
     case 'reviewPartiallyStaged': return $('changesFiles').fileView.reviewPartiallyStaged();
