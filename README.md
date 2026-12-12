@@ -64,6 +64,15 @@ Run `src-tauri/target/debug/branchwork` (`branchwork.exe` on Windows). For an in
     cargo install tauri-cli --version "^2" --locked
     cargo tauri build
 
+On Linux and macOS, `make build` makes a debug build and `make install` builds
+and installs it for your user. Use `make install RELEASE=1` for an optimized build
+or set `APP_DIR` to change the installation directory. On Linux, the Makefile
+skips distro-specific packaging and installs the `branchwork` executable in
+`~/.local/bin` by default. Run `~/.local/bin/branchwork`, or add that directory
+to your `PATH` and run `branchwork`. On macOS it installs `Branchwork.app` in
+`~/Applications`. Linux still requires the system libraries listed in the Tauri
+prerequisites for your distro.
+
 For frontend development, `pnpm -C ui run dev` starts Vite with API proxying to the browser server. Cargo and the Tauri CLI both prepare the production bundle in `ui/dist/` as part of their builds. They reuse it while the frontend inputs and bundle files match.
 
 ### Desktop validation
