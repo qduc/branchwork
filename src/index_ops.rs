@@ -334,6 +334,7 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
     if matches!(op, "stage-batch" | "unstage-batch") {
         return batch(repo, r, op == "stage-batch");
     }
+    if r.query.contains_key("head") { reviewed_checkout(repo, r)?; }
     let area = match op {
         "stage-file" | "stage-lines" => "unstaged",
         "unstage-file" | "unstage-hunk" | "unstage-lines" => "staged",
@@ -366,7 +367,18 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
         args.push("-");
         with_input(repo, &args, patch.as_bytes())?;
     }
-    Ok(answer(JSON, "{\"ok\":true}".into()))
+    index_result(repo, r)
+}
+
+// Record the post-write tree for a guarded undo. A successful index mutation
+// stays successful even when its optional undo snapshot cannot be recorded.
+fn index_result(repo: &Path, r: &Request) -> Result<Response> {
+    if r.query.get("returnTree").is_some_and(|value| value == "1") {
+        if let Ok(oid) = tree(repo) {
+            return Ok(answer(JSON, format!(r#"{{"ok":true,"tree":{}}}"#, json(&oid))));
+        }
+    }
+    Ok(answer(JSON, r#"{"ok":true}"#.into()))
 }
 
 pub(super) fn selected_files<'a>(body: &'a [u8], available: &[String]) -> Result<Vec<&'a str>> {
@@ -390,16 +402,27 @@ fn matching_files<'a>(body: &'a [u8], available: &[String]) -> Result<Vec<&'a st
     Ok(files)
 }
 
-fn batch(repo: &Path, request: &Request, stage: bool) -> Result<Response> {
-    let changed = status(repo)?;
-    let available = if stage { changed.unstaged } else { changed.staged };
-    let files = matching_files(&request.body, &available)?;
+fn reviewed_checkout(repo: &Path, request: &Request) -> Result<CommitCheckout> {
     let checkout = commit_checkout(repo)?;
     if let Some(head) = request.query.get("head") {
         if head != &checkout.head || request.get("currentRef")? != checkout.reference {
             return Err("The branch or HEAD changed. Refresh and review the files again.".into());
         }
     }
+    Ok(checkout)
+}
+
+fn batch(repo: &Path, request: &Request, stage: bool) -> Result<Response> {
+    let changed = status(repo)?;
+    let available = if stage { changed.unstaged } else { changed.staged };
+    let files = matching_files(&request.body, &available)?;
+    if let Some(path) = request.query.get("file") {
+        if !files.contains(&path.as_str()) {
+            return Err("The reviewed file is no longer selected.".into());
+        }
+        reviewed_patch(repo, request, path, if stage { "unstaged" } else { "staged" }, None)?;
+    }
+    let checkout = reviewed_checkout(repo, request)?;
     if stage {
         if files.iter().any(|file| fs::symlink_metadata(repo.join(file)).is_ok_and(|metadata| metadata.is_dir())) {
             return Err("Stage directories or submodules individually.".into());
@@ -425,7 +448,7 @@ fn batch(repo: &Path, request: &Request, stage: bool) -> Result<Response> {
         };
         with_input(repo, &["restore", "--staged", "--source", &source, "--pathspec-from-file=-", "--pathspec-file-nul"], &request.body)?;
     }
-    Ok(answer(JSON, "{\"ok\":true}".into()))
+    index_result(repo, request)
 }
 
 fn selected_lines(full: &str, hunk: usize, indices: &str, reverse: bool) -> Result<String> {

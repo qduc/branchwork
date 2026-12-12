@@ -1,37 +1,57 @@
 <script lang="ts">
-  import { FileCode2, Copy, MoreHorizontal } from '@lucide/svelte';
+  import { untrack } from 'svelte';
+  import { savedInspector, type InspectorState } from '../../stores/historySession';
+  import { copyText } from '../../clipboard';
+  import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
+  import { FileCode2, Copy, MoreHorizontal, FolderSearch } from '@lucide/svelte';
   import type { CommitRow, PagedFilesResponse } from '../../types/git';
   import { BranchworkClient } from '../../api/client';
+  import SplitPanes from '../../components/ui/SplitPanes.svelte';
   import PaneHeader from '../../components/ui/PaneHeader.svelte';
   import SearchInput from '../../components/ui/SearchInput.svelte';
   import FileStatusBadge from '../../components/ui/FileStatusBadge.svelte';
   import IconButton from '../../components/ui/IconButton.svelte';
   import PaginationBar from '../../components/ui/PaginationBar.svelte';
-  let { checkoutId, commit, onaction, ondiff }: {
+  let { openSelectedDiff = $bindable(), checkoutId, commit, onaction, ondiff, onstate }: {
+    openSelectedDiff?: () => void;
     checkoutId: string;
     commit: CommitRow | null;
     onaction: (action: string) => void;
-    ondiff: (id: string, path: string, parent?: string, oldPath?: string) => void;
+    onstate?: (commit: string, state: InspectorState, record: boolean) => void;
+    ondiff: (id: string, path: string, parent?: string, oldPath?: string, pin?: boolean) => void;
   } = $props();
+  // The parent keys the inspector by the exact inspected commit.
+  const saved = untrack(() => commit && savedInspector(checkoutId, commit.id));
   let files = $state<PagedFilesResponse | null>(null);
-  let query = $state('');
-  let folderOpen = $state(false);
-  let directory = $state('');
-  let folderInput = $state('');
-  let parent = $state('');
+  let query = $state(saved?.query ?? '');
+  let folderOpen = $state(Boolean(saved?.directory));
+  let directory = $state(saved?.directory ?? '');
+  let folderInput = $state(saved?.directory ?? '');
+  let parent = $state(saved?.parent ?? '');
   let parents = $state<{ parents: string[]; subjects: Record<string, string> } | null>(null);
-  let page = $state(0);
+  let page = $state(saved?.page ?? 0);
   let loading = $state(false);
   let error = $state('');
+  let activePath = $state(saved?.path ?? '');
+  function remember(record = false) {
+    if (commitId) onstate?.(commitId, { query, directory, parent, page, path: activePath }, record);
+  }
+  function selectPath(path: string) {
+    if (activePath === path) return;
+    activePath = path;
+    remember(true);
+  }
+  $effect(() => {
+    const id = commit?.id;
+    const file = activePath ? files?.files.find(item => item.path === activePath) : files?.files[0];
+    openSelectedDiff = id && file && !loading ? () => ondiff(id, file.path, parent, file.oldPath) : undefined;
+    return () => { openSelectedDiff = undefined; };
+  });
   const commitId = $derived(commit?.id);
   $effect(() => {
     const client = new BranchworkClient(checkoutId);
     const id = commitId;
     let cancelled = false;
-    query = '';
-    directory = folderInput = parent = '';
-    parents = null;
-    page = 0;
     if (id) void client.getCommitParents(id, true)
       .then(value => { if (!cancelled) parents = value; })
       .catch(() => {});
@@ -56,41 +76,90 @@
     });
     return () => { if (!settled) job.cancel(); };
   });
-  async function copy() { if (commitId) await navigator.clipboard.writeText(commitId); }
+  function navigateFiles(event: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const file = event.currentTarget;
+    if (event.key === 'ArrowLeft') file.closest('.history-view')?.querySelector<HTMLButtonElement>('.commit-row.selected')?.focus();
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const rows = Array.from(file.closest('.commit-files')?.querySelectorAll<HTMLButtonElement>('button[data-path]') ?? []);
+      rows[rows.indexOf(file) + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+    } else return;
+    event.preventDefault();
+  }
+  async function copy() { if (commitId) await copyText(commitId, 'Commit ID'); }
 </script>
 <section class="commit-inspector">
-  <PaneHeader title="Commit">
-    {#snippet trailing()}<IconButton label="Copy commit ID" size="sm" onclick={copy}><Copy size={14} /></IconButton><IconButton label="Commit actions" size="sm" onclick={() => onaction('commit-actions')}><MoreHorizontal size={14} /></IconButton>{/snippet}
-  </PaneHeader>
   {#if commit}
-    <div class="commit-details"><div class="hash">{commit.id.slice(0, 12)}</div><h2>{commit.subject}</h2><div class="commit-meta"><span class="avatar">{commit.author.slice(0, 1)}</span><span>{commit.author}<br /><small>{new Date(commit.date).toLocaleString()}</small></span></div><div class="inline-actions"><button onclick={() => onaction(`tree:${commit.id}`)}>Browse tree</button><button onclick={() => onaction('compare')}>Compare</button></div></div>
-    {#if parents && parents.parents.length > 1}
-      <label class="inspector-filter">Compare against parent
-        <select value={parent || parents.parents[0]} onchange={(event) => { parent = event.currentTarget.value; page = 0; }}>
-          {#each parents.parents as id}<option value={id}>{id.slice(0, 12)} {parents.subjects[id] ?? ''}</option>{/each}
-        </select>
-      </label>
-    {/if}
-    <div class="files-heading"><span>Changed files</span><button aria-expanded={folderOpen} onclick={() => folderOpen = !folderOpen}>Filter by folder</button></div>
-    {#if folderOpen}
-      <form class="inspector-filter" onsubmit={(event) => { event.preventDefault(); directory = folderInput.trim().replace(/\/+$/, ''); page = 0; }}>
-        <label>Folder path<input bind:value={folderInput} /></label><button type="submit">Apply</button>
-        {#if directory}<button type="button" onclick={() => { directory = folderInput = ''; page = 0; }}>Clear</button>{/if}
-      </form>
-    {/if}
-    <SearchInput bind:value={query} label="Find changed files" oninput={() => page = 0} />
-    <div class="commit-files">
-      {#if loading}<p class="empty-inline">Loading files…</p>
-      {:else if error}<p class="empty-inline" role="alert">{error}</p>
-      {:else if files}
-        {#each files.files as file}
-          <button onclick={() => ondiff(commit.id, file.path, parent, file.oldPath)}><FileCode2 size={14} /><span>{file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}</span><FileStatusBadge status={file.status} /></button>
-        {:else}<p class="empty-inline">No changed files.</p>{/each}
-      {/if}
-    </div>
-    {#if files && files.pages > 1}
-      <PaginationBar page={files.page + 1} pages={files.pages} previous={files.page > 0} next={files.page + 1 < files.pages}
-        onprevious={() => page--} onnext={() => page++} />
-    {/if}
+    {@const selected = commit}
+    <SplitPanes storageKey="commit-details" ratio={0.70}>
+      {#snippet first()}
+        <div class="inspector-list">
+          <PaneHeader title="Changed files">
+            {#snippet trailing()}
+              <IconButton label="Filter by folder" size="sm" active={folderOpen || !!directory} onclick={() => folderOpen = !folderOpen}><FolderSearch size={15}/></IconButton>
+            {/snippet}
+          </PaneHeader>
+          {#if parents && parents.parents.length > 1}
+            <label class="inspector-filter">Compare against parent
+              <select value={parent || parents.parents[0]} onchange={(event) => { parent = event.currentTarget.value; page = 0; activePath = ''; remember(); }}>
+                {#each parents.parents as id}<option value={id}>{id.slice(0, 12)} {parents.subjects[id] ?? ''}</option>{/each}
+              </select>
+            </label>
+          {/if}
+          {#if folderOpen}
+            <form class="inspector-filter" onsubmit={(event) => { event.preventDefault(); directory = folderInput.trim().replace(/\/+$/, ''); page = 0; remember(); }}>
+              <label>Folder path<input bind:value={folderInput} /></label><button type="submit">Apply</button>
+              {#if directory}<button type="button" onclick={() => { directory = folderInput = ''; page = 0; remember(); }}>Clear</button>{/if}
+            </form>
+          {/if}
+          <SearchInput bind:value={query} label="Find changed files" placeholder="Find file" oninput={(value) => { query = value; page = 0; remember(); }} />
+          <div class="commit-files">
+            {#if loading}<p class="empty-inline">Loading files…</p>
+            {:else if error}<p class="empty-inline" role="alert">{error}</p>
+            {:else if files}
+              {#each files.files as file (file.path)}
+                {@const slash = file.path.lastIndexOf('/')}
+                <ActionContextMenu label={file.path} items={[
+                  { label: 'Show diff', action: () => { selectPath(file.path); ondiff(selected.id, file.path, parent, file.oldPath); } },
+                  { label: 'Open in pinned tab', action: () => { selectPath(file.path); ondiff(selected.id, file.path, parent, file.oldPath, true); } },
+                  { label: 'Copy path', action: () => copyText(file.path, 'Path') }
+                ]}>
+                <button data-path={file.path} title={file.path} aria-current={activePath === file.path}
+                  onfocus={() => selectPath(file.path)} onkeydown={navigateFiles}
+                  onclick={() => { selectPath(file.path); ondiff(selected.id, file.path, parent, file.oldPath); }}>
+
+                  <FileCode2 size={14} />
+                  <span class="file-name" class:added={file.status?.includes('A')} class:deleted={file.status?.includes('D')}>
+                    {file.oldPath ? `${file.oldPath} → ${file.path}` : file.path.slice(slash + 1)}
+                  </span>
+                  {#if !file.oldPath && slash >= 0}<span class="file-dir">{file.path.slice(0, slash)}</span>{/if}
+                  <FileStatusBadge status={file.status} />
+                </button>
+                </ActionContextMenu>
+              {:else}<p class="empty-inline">No changed files.</p>{/each}
+            {/if}
+          </div>
+          {#if files && files.pages > 1}
+            <PaginationBar page={files.page + 1} pages={files.pages} previous={files.page > 0} next={files.page + 1 < files.pages}
+              onprevious={() => { page--; activePath = ''; remember(); }} onnext={() => { page++; activePath = ''; remember(); }} />
+          {/if}
+        </div>
+      {/snippet}
+      {#snippet second()}
+        <div class="commit-details">
+          <div class="commit-tools">
+            <span class="hash">{selected.id.slice(0, 12)}</span>
+            <IconButton label="Copy commit ID" size="sm" onclick={copy}><Copy size={14} /></IconButton>
+            <IconButton label="Commit actions" size="sm" onclick={() => onaction('commit-actions')}><MoreHorizontal size={15} /></IconButton>
+          </div>
+          <h2>{selected.subject}</h2>
+          <div class="commit-meta">{selected.author} · {new Date(selected.date).toLocaleString()}</div>
+          <div class="inline-actions">
+            <button onclick={() => onaction(`tree:${selected.id}`)}>Browse tree</button>
+            <button onclick={() => onaction('compare')}>Compare</button>
+          </div>
+        </div>
+      {/snippet}
+    </SplitPanes>
   {:else}<p class="empty-inline">Select a commit to inspect it.</p>{/if}
 </section>

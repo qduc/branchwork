@@ -126,6 +126,8 @@ struct Selection {
     delete_remote: bool,
     push_url: String,
     ticket: String,
+    fetch_identity: String,
+    fetch_url: String,
 }
 
 fn selection(repo: &Path, name: &str) -> Result<Selection> {
@@ -211,6 +213,10 @@ fn selection(repo: &Path, name: &str) -> Result<Selection> {
         s.push &= single_push_destination;
         s.delete_remote &= single_push_destination;
         if single_push_destination { s.push_url = push.trim_end_matches('\n').into(); }
+        if s.current && s.fetch {
+            s.fetch_url = display_url(fetch.lines().next().unwrap_or_default());
+            s.fetch_identity = with_input(repo, &["hash-object", "--stdin"], fetch.as_bytes())?.trim_end().into();
+        }
         let snapshot = [s.reference.as_str(), &s.head, &s.oid, &s.remote, &s.source, &s.tracking,
             &s.worktree, &fetch, &push, &mirror, &mappings].join("\0");
         s.ticket = with_input(repo, &["hash-object", "--stdin"], snapshot.as_bytes())?.trim_end().into();
@@ -865,7 +871,7 @@ impl UpstreamAction {
     fn merges(self) -> bool { matches!(self, Self::PullMerge) }
 }
 
-enum UpdateOutcome { Complete, Diverged, Paused, StoppedAfterSwitch(String) }
+enum UpdateOutcome { Complete, ReviewChanged, Diverged, Paused, StoppedAfterSwitch(String) }
 
 fn ancestor(repo: &Path, older: &str, newer: &str) -> Result<bool> {
     let out = cmd(repo).args(["merge-base", "--is-ancestor", older, newer]).output()
@@ -874,7 +880,7 @@ fn ancestor(repo: &Path, older: &str, newer: &str) -> Result<bool> {
     checked(out).map(|_| true)
 }
 
-fn integrate_upstream(repo: &Path, active: &ActiveOperation<'_>, s: &Selection, action: UpstreamAction) -> Result<UpdateOutcome> {
+fn integrate_upstream(repo: &Path, active: &ActiveOperation<'_>, s: &Selection, action: UpstreamAction, reviewed: Option<&str>) -> Result<UpdateOutcome> {
     if action.rebases() { require_clean_tree(repo)?; }
     if !valid_branch_ref(&s.source) || run(repo, &["symbolic-ref", "--quiet", &s.tracking]).is_ok() {
         return Err("Choose a branch with a direct upstream tracking ref.".into());
@@ -890,6 +896,9 @@ fn integrate_upstream(repo: &Path, active: &ActiveOperation<'_>, s: &Selection, 
     let after = selection(repo, &s.reference)?;
     if after.ticket != s.ticket || !after.update {
         return Err("The branch, checkout, or upstream changed during fetch. Review the branch before updating.".into());
+    }
+    if reviewed.is_some_and(|expected| expected != tip) {
+        return Ok(UpdateOutcome::ReviewChanged);
     }
     actions::require_idle(repo)?;
     if action.rebases() {
@@ -956,7 +965,7 @@ fn integrate_upstream(repo: &Path, active: &ActiveOperation<'_>, s: &Selection, 
     }
 }
 
-fn update_from_upstream(repo: &Path, s: &Selection, action: UpstreamAction) -> Result<String> {
+fn update_from_upstream(repo: &Path, s: &Selection, action: UpstreamAction, request: &Request) -> Result<String> {
     let branch = s.source.strip_prefix("refs/heads/").unwrap_or("");
     let local = s.reference.strip_prefix("refs/heads/").unwrap_or("");
     let (kind, success, failure) = match action {
@@ -968,10 +977,15 @@ fn update_from_upstream(repo: &Path, s: &Selection, action: UpstreamAction) -> R
         UpstreamAction::Update => ("fetch", "Local branch updated.", "Git could not update the local branch."),
     };
     let active = ActiveOperation::start(repo, kind, branch, &s.remote, "Contacting remote…");
-    let (ok, paused, message) = match integrate_upstream(repo, &active, s, action) {
+    let (ok, paused, message) = match integrate_upstream(repo, &active, s, action, request.query.get("reviewedUpstream").map(String::as_str)) {
         Ok(UpdateOutcome::Complete) => {
             active.finish(Completion::Succeeded, success);
             (true, false, success.to_owned())
+        }
+        Ok(UpdateOutcome::ReviewChanged) => {
+            let message = "The upstream changed. Review the fetched commits before pulling again.";
+            active.finish(Completion::Succeeded, message);
+            return Ok(format!(r#"{{"ok":false,"reviewedUpstreamChanged":true,"message":{}}}"#, json(message)));
         }
         Ok(UpdateOutcome::Diverged) => {
             let message = if s.current {
@@ -1033,10 +1047,10 @@ pub(super) fn api(repo: &Path, r: &Request) -> Result<String> {
         let push_lease = s.push && upstream_oid.is_some();
         return Ok(format!(concat!("{{\"kind\":{},\"checkout\":{},\"fetch\":{},\"update\":{},\"current\":{},\"worktree\":{},",
             "\"switch-update\":{},\"switch-rebase\":{},",
-            "\"pull-rebase\":{},\"pull-merge\":{},\"push\":{},\"push-lease\":{},\"publish\":{},\"delete-remote\":{},\"head\":{},\"oid\":{},\"upstreamOid\":{},\"remote\":{},\"branch\":{},\"ticket\":{},\"counts\":{}}}"),
+            "\"pull-rebase\":{},\"pull-merge\":{},\"push\":{},\"push-lease\":{},\"publish\":{},\"delete-remote\":{},\"head\":{},\"oid\":{},\"upstreamOid\":{},\"remote\":{},\"branch\":{},\"ticket\":{},\"fetchIdentity\":{},\"fetchUrl\":{},\"pushUrl\":{},\"counts\":{}}}"),
             json(s.kind), s.checkout, s.fetch, s.update, s.current, json(&s.worktree), can_switch, can_switch,
             s.current, s.current, s.push, push_lease, s.publish, s.delete_remote, json(&s.head), json(&s.oid),
-            json(upstream_oid.as_deref().unwrap_or("")), json(&s.remote), json(branch), json(&s.ticket), counts));
+            json(upstream_oid.as_deref().unwrap_or("")), json(&s.remote), json(branch), json(&s.ticket), json(&s.fetch_identity), json(&s.fetch_url), json(&display_url(&s.push_url)), counts));
     }
     reviewed_selection(r, &s)?;
     match r.get("op")? {
@@ -1048,19 +1062,22 @@ pub(super) fn api(repo: &Path, r: &Request) -> Result<String> {
             }
             run(repo, &["switch","--no-overwrite-ignore","--track=direct","-c", name,"--",&s.reference])?;
         }
-        "fetch" if s.fetch => return update_from_upstream(repo, &s, UpstreamAction::Fetch),
-        "update" if s.update => return update_from_upstream(repo, &s, UpstreamAction::Update),
-        "pull-rebase" if s.current => return update_from_upstream(repo, &s, UpstreamAction::PullRebase),
-        "pull-merge" if s.current => return update_from_upstream(repo, &s, UpstreamAction::PullMerge),
-        "switch-update" if s.update && !s.current => return update_from_upstream(repo, &s, UpstreamAction::SwitchUpdate),
-        "switch-rebase" if s.update && !s.current => return update_from_upstream(repo, &s, UpstreamAction::SwitchRebase),
+        "fetch" if s.fetch => return update_from_upstream(repo, &s, UpstreamAction::Fetch, r),
+        "update" if s.update => return update_from_upstream(repo, &s, UpstreamAction::Update, r),
+        "pull-rebase" if s.current => return update_from_upstream(repo, &s, UpstreamAction::PullRebase, r),
+        "pull-merge" if s.current => return update_from_upstream(repo, &s, UpstreamAction::PullMerge, r),
+        "switch-update" if s.update && !s.current => return update_from_upstream(repo, &s, UpstreamAction::SwitchUpdate, r),
+        "switch-rebase" if s.update && !s.current => return update_from_upstream(repo, &s, UpstreamAction::SwitchRebase, r),
         "push" if s.push => {
             ActiveOperation::start(repo, "push", branch, &s.remote, "Checking the upstream branch…")
                 .run("Branch pushed.", "Git could not push the branch.", |operation| {
                     let address = run(repo,&["remote","get-url","--push","--",&s.remote])?;
                     let existing = transport(operation, &["ls-remote","--heads","--",address.trim_end(),&s.source])?;
-                    if !existing.lines().any(|row| row.split_once('\t').is_some_and(|(_, reference)| reference == s.source)) {
-                        return Err("The upstream branch no longer exists at the push destination.".into());
+                    let (tip, _) = existing.lines().filter_map(|row| row.split_once('\t'))
+                        .find(|(_, reference)| *reference == s.source)
+                        .ok_or("The upstream branch no longer exists at the push destination.")?;
+                    if r.query.get("expectedUpstream").is_some_and(|expected| expected != tip) {
+                        return Err("The push destination differs from the reviewed tip. Fetch and review the commits again.".into());
                     }
                     let spec = format!("{}:{}", s.oid, s.source);
                     operation.message("Contacting the push destination…");

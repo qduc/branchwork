@@ -8,27 +8,29 @@ The placement priorities below are based on the workflow. Branchwork has no usag
 
 | Action | Current route | When to surface it |
 | --- | --- | --- |
-| Open a checkout or switch between Local Changes and Commit history | Direct from the Workspace repository name or changed-file count. In a checkout, use the sidebar or the destination button beside the view heading on narrow screens. | Daily navigation |
-| Switch local branch | Direct via the checked-out branch in the header. Search and choose a destination in the switcher. | Daily navigation |
+| Open a checkout or switch views | Open the repository from Workspace. **Log** and **Local Changes** stay above the checkout. | Daily navigation |
+| Switch local branch | Direct via the checked-out branch in the header or status bar. Alt+P returns to the previous branch. Search and choose a destination in the switcher. | Daily navigation |
 | Recover a branch switch blocked by local edits | Use **Review local changes** or open **Stash changes…** from the blocked-switch dialog. **Retry switch** remembers the destination in Local Changes and offers a fresh review if the branch moved. | When Git would overwrite local edits |
 | Create a branch from HEAD | Direct via **New branch…** beside the checkout. The dialog shows the starting commit and offers switching after creation. | Daily branch work, once HEAD exists |
 | Find or inspect a commit | Direct via commit search or a Log row. Open a changed file from the selected commit. | Daily review |
-| Stage or unstage one file | Direct from the file row or the open file diff in Local Changes. | Daily staging |
+| Open a file diff | **Diff** opens the focused or first commit file, or expands the local patch. F8 and Shift+F8 traverse commit files. Use the file menu to pin a commit diff. | While reviewing |
+| Find or customize commands | **Find action** (Ctrl/⌘+Shift+P) includes hidden actions. Right-click the daily toolbar to customize. **Workspace layout** provides presets and named layouts per checkout. Use a command’s context menu to assign its shortcut. | In a checkout |
+| Stage or unstage one file | Direct from the file row or the open file diff in Local Changes. Space toggles the focused file. Drag between groups or use **Undo staging** for eligible whole files. | Daily staging |
 | Stage or unstage a hunk or selected lines | Direct hunk action in the diff. For lines, select the lines first, then use the hunk action. | When the diff is open |
 | Stage or unstage a group | Direct from **Stage all** or **Unstage all** above the relevant group. A filter changes the button to **matching** and shows the count. Tree view also offers the action per folder. | When files are shown |
-| Commit or review staged files | Direct from the Local Changes composer. **Review staged** takes you to the staged diff. **Commit staged** requires a message. | When files are staged |
+| Commit or review staged files | **Commit** focuses the composer. **Review staged** opens the staged diff. **Commit staged** requires a message. The result offers **View commit** and **Push…**. | Daily staging |
 | Review partially staged files | **Review partially staged** in the composer shows only files with both kinds of changes. Each file row labels the other staging area, and the diff header opens the counterpart. | When a file has staged and unstaged changes |
 | Edit the last commit | Direct from the composer via **Edit latest message…** or **Amend latest…**. Choose whether to include staged changes and review the new message. | When HEAD exists and Git is idle |
-| Review ahead or behind commits | Direct from the checkout’s **Review** button or the Workspace ahead and behind counts. Counts use local tracking data. | When the branch has commits to review |
-| Fetch, update, push, or publish | Direct from the checkout header when branch state offers a primary action. Use **Sync branch** for other available choices, including **Pull with rebase…**, **Pull with merge…**, and **Force push with lease…** when a branch has diverged. A rejected push or diverged update opens recovery with **Fetch & review changes**, **Pull with rebase…**, **Pull with merge…**, or **Force push with lease…**. | When the current branch is eligible |
+| Review ahead or behind commits | **Outgoing commits** and **Incoming commits** on the checkout toolbar or in Find action. Counts use local tracking data. | When the branch has commits to review |
+| Fetch, update, push, or publish | **Pull** and **Push** open separate reviews. Click the status bar fetch time to fetch or use the interval menu for automatic fetch. Use **Sync** for advanced choices. Push review offers fetch and pull when behind. Use **Remotes** to set up an upstream. | On the current branch |
 | Configure or recover upstream | Direct via the Workspace tracking status. Remotes opens at setup for the current branch. Fetch and upstream selection remain in the same dialog. | When tracking is missing or unavailable |
 | Recover from Detached HEAD | Direct from the **Detached HEAD** banner below the header via **Create branch here…** or **Switch branch…**. | Whenever HEAD is detached and Git is idle |
 | Stash local changes or inspect saved stashes | Direct in Local Changes when they are available. Apply and drop actions are scoped to the stash entry. | When there is work to set aside or a stash to revisit |
 | Resolve and continue a stopped operation | Direct from the operation banner. Resolve the affected files, then use **Review staged** when resolutions are ready. Review **Continue**, **Skip commit**, or **Abort** as applicable. | Immediately when Git stops |
-| Compare branches, merge, or rebase | From **Branch actions** or the target branch’s context menu. The branch supplies the comparison or operation target. | On the branch involved |
+| Compare branches, merge, or rebase | **Compare** opens a file list and patch. **Merge** opens the incoming branch chooser. The branch menu targets that branch for compare, merge or rebase. | On the branch involved |
 | Cherry-pick, revert, or reset | From the selected commit’s actions. Use the commit selection toolbar for supported series actions. Reset mode is chosen in its review. | On the selected commit or series |
 | Discard unstaged edits or delete untracked files | Click **Discard…** (tracked) or **Delete…** (untracked) in the unstaged diff header, **Discard hunk…** on a text hunk, **File actions**, or **Select files → Discard unstaged… / Delete untracked…**. Review every affected path and restore target before confirming. | 1 click on the open file, hunk, or selected scope |
-| Manage worktrees, remotes, or history backups | From **Repository tools**, with shortcuts into Remotes from tracking status. | When managing or recovering a checkout |
+| Manage worktrees, remotes, or history backups | Checkout toolbar or **Find action**. | When managing or recovering a checkout |
 
 ## Placement of view and selection controls
 

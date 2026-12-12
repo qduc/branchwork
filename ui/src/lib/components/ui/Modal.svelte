@@ -10,7 +10,7 @@
   $effect(() => {
     if (!open) return;
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    document.addEventListener('keydown', dismissOnEscape, true);
+    document.addEventListener('keydown', dismissOnEscape);
     void tick().then(() => {
       const initial = panel?.querySelector<HTMLElement>('[autofocus]:not(:disabled)')
         ?? panel?.querySelector<HTMLElement>('input:not([type=hidden]):not(:disabled), textarea:not(:disabled), select:not(:disabled)')
@@ -19,13 +19,14 @@
       initial?.focus();
     });
     return () => {
-      document.removeEventListener('keydown', dismissOnEscape, true);
+      document.removeEventListener('keydown', dismissOnEscape);
       if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };
   });
   function close() { if (!busy) { open = false; onclose?.(); } }
   function dismissOnEscape(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || event.isComposing || !panel) return;
+    if (event.defaultPrevented || event.key !== 'Escape' || event.isComposing || !panel) return;
+    if (event.target instanceof Element && event.target.closest('.context-menu')) return;
     const dialogs = document.querySelectorAll('.modal-layer > [role="dialog"]');
     if (dialogs[dialogs.length - 1] !== panel) return;
     event.preventDefault();

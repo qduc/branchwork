@@ -43,4 +43,29 @@ describe('history paging', () => {
     expect(checkoutStore.historyLoading).toBe(false);
     expect(checkoutStore.activeCommit?.id).toBe('new');
   });
+
+  it('locates an exact commit whose saved page was invalidated by a history change', async () => {
+    const id = 'a'.repeat(40);
+    const fetch = vi.fn(async (path: string) => {
+      const query = new URL(path, window.location.origin).searchParams;
+      if (query.has('cursor')) return new Response('History changed. Refresh to restart from the first page.', { status: 400 });
+      if (query.get('locate') === id) return Response.json({ rows: [commit(id)], page: 2 });
+      return Response.json({ rows: [commit('other')], page: 1 });
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    await checkoutStore.loadHistory({ branch: 'topic' }, 2, undefined, { commitId: id, cursor: 'stale' });
+
+    expect(fetch.mock.calls[1][0]).toContain('page=2');
+    expect(fetch.mock.calls[2][0]).toContain(`locate=${id}`);
+    expect(checkoutStore.historyPage).toBe(3);
+    expect(checkoutStore.activeCommit?.id).toBe(id);
+  });
+
+  it('keeps a missing search selection empty instead of selecting a different commit', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ rows: [commit('another')] })));
+    await checkoutStore.loadHistory({ q: 'subject' }, 1, undefined, { commitId: 'missing' });
+    expect(checkoutStore.activeCommit).toBeNull();
+    expect(checkoutStore.historyError).toBe('Commit not found in this history.');
+  });
 });

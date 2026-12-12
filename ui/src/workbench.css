@@ -1,0 +1,204 @@
+.checkout-app {
+  display:flex;
+  flex-direction:column;
+  height:100%;
+  background:var(--color-bg);
+}
+.checkout-top, .activity-rail, .history-toolbar {
+  flex:none;
+  display:flex;
+  align-items:center;
+  background:var(--color-side);
+}
+.checkout-top { height:39px; padding:0 10px; gap:5px; background:var(--color-panel); border-bottom:1px solid var(--color-line) }
+.checkout-top #repo { font-weight:600 }
+.checkout-top #current .icon { color:var(--color-green) }
+.checkout-top .top-utilities { font-size:12px }
+.checkout-app ~ .toast-viewport, :root:has(.checkout-status) .toast-viewport { bottom:36px }
+.checkout-top .divider { height:18px; border-left:1px solid var(--color-line-strong); margin:0 6px }
+.checkout-top .top-utilities { flex:none; display:flex; align-items:center; margin-left:auto; gap:3px }
+.checkout-top :is(#repo,#current,.transfer) { min-width:0; max-width:24vw; color:var(--color-text) }
+.checkout-top :is(.button-label,.transfer-label), .nav-row span, .scope, .commit-row :is(.person,.date,.oid),
+.commit-subject>span:first-child, .commit-refs span, .commit-files :is(.file-dir,.file-name) {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.checkout-top .transfer { display:flex; gap:5px; color:var(--color-accent); font-size:12px }
+.checkout-top :is(.icon,.trailing) { display:flex }
+.checkout-app .activity-rail {
+  gap:4px;
+  height:34px;
+  padding:0 10px;
+  border-bottom:1px solid var(--color-line);
+}
+.activity-rail :is(#historyNav,#changesNav) {
+  height:100%;
+  display:flex;
+  align-items:center;
+  gap:7px;
+  padding:0 10px;
+  color:var(--color-muted);
+}
+.activity-rail :is(#historyNav,#changesNav):hover { color:var(--color-text); background:var(--color-raised) }
+.activity-rail :is(#historyNav,#changesNav).active { color:var(--color-text); box-shadow:inset 0 -2px var(--color-primary); font-weight:600 }
+.activity-rail .badge-dot { position:static; font-size:11px; background:var(--color-line); color:var(--color-text); box-shadow:none; border-radius:4px }
+.rail-spacer { flex:1 }
+.rail-rule { height:16px; border-left:1px solid var(--color-line-strong); margin-inline:3px }
+.checkout-layout { display:flex; min-height:0; flex:1; position:relative }
+.explorer-sidebar {
+  flex:none;
+  width:clamp(198px,17vw,290px);
+  display:flex;
+  flex-direction:column;
+  background:var(--color-panel);
+  border-right:1px solid var(--color-line);
+  overflow:auto;
+}
+.sidebar-bottom { margin-top:auto; border-top:1px solid var(--color-line) }
+.explorer-sidebar .disclosure { padding:0 6px }
+.explorer-sidebar .disclosure-heading>button { font-size:13px; font-weight:500; color:var(--color-text) }
+.explorer-sidebar .count-pill { background:none; color:var(--color-dim); padding:0 }
+.explorer-sidebar>.button { align-self:start; margin-left:12px; flex-shrink:0 }
+.branch-search { padding:7px 9px }
+.branch-search .search-input, .inspector-list .search-input { min-width:0; height:26px }
+.nav-row {
+  display:flex;
+  align-items:center;
+  gap:7px;
+  width:100%;
+  height:26px;
+  flex:none;
+  padding:0 8px 0 21px;
+  text-align:left;
+  border-radius:4px;
+}
+.nav-row small { margin-left:auto; font:10px var(--font-mono) }
+.nav-row svg { color:var(--color-muted) }
+.nav-row .current-branch { color:var(--color-green) }
+.nav-row:hover { background:var(--color-raised) }
+.nav-row.selected { background:color-mix(in srgb,var(--color-text) 10%,transparent) }
+.nav-row.selected:focus-visible { background:var(--color-selection) }
+.nav-row.all-branches { padding-left:9px; margin-inline:6px; width:calc(100% - 12px) }
+
+/* The graph and inspector share a toolbar baseline. Only their content scrolls. */
+.log-pane, .commit-inspector, .inspector-list { height:100%; display:flex; flex-direction:column; min-width:0 }
+.log-pane { container-type:inline-size; container-name:log }
+.log-pane .search-input { max-width:340px; min-width:0; flex:1; height:25px }
+.log-pane .pane-header { padding:0 7px; gap:4px }
+.log-pane .scope { min-width:0; min-height:24px; border:none; cursor:pointer; text-align:left; max-width:34%; padding:2px 8px; font-size:12px; color:var(--color-muted) }
+.scope:hover { color:var(--color-accent) }
+.log-pane .scope.filtered { color:var(--color-accent); background:color-mix(in srgb, var(--color-accent) 10%, transparent) }
+.log-pane .scope:hover { background:var(--color-raised) }
+.history-table-pane { flex:1; overflow:auto; scroll-padding-top:26px }
+.commit-table { min-width:calc(440px + var(--graph-width)) }
+.commit-head, .commit-row {
+  display:grid;
+  grid-template-columns:var(--graph-width) minmax(0,1fr) var(--log-columns,);
+  align-items:center;
+  width:100%;
+  padding:0 7px 0 6px;
+  gap:7px;
+}
+.commit-head {
+  position:sticky;
+  top:0;
+  z-index:2;
+  height:26px;
+  font-size:12px;
+  color:var(--color-muted);
+  background:var(--color-panel);
+  border-bottom:1px solid var(--color-line);
+}
+.commit-head :is(.commit-subject-heading,.commit-column-heading) { min-width:0; font:inherit; color:inherit; text-align:left }
+.commit-head :is(.commit-subject-heading,.commit-column-heading):hover { color:var(--color-text) }
+.commit-column-heading { box-shadow:-1px 0 var(--color-line); padding-left:6px; margin-left:-6px; cursor:grab }
+.commit-column-heading:active { cursor:grabbing }
+.commit-row { height:var(--row-height); text-align:left }
+.commit-row:hover,.commit-files button[data-path]:hover { background:var(--color-raised) }
+.commit-row.selected, .commit-files button[data-path]:focus { background:var(--color-selection) }
+.history-view:has(.inspector-list :focus) .commit-row.selected { background:color-mix(in srgb,var(--color-text) 12%,transparent) }
+.commit-table .commit-row:focus-visible { outline-offset:-2px; outline-width:1px }
+.commit-graph path { fill:none; stroke-width:1.5 }
+.commit-graph circle { fill:var(--color-bg); stroke-width:1.8 }
+.lane-1 { stroke:var(--color-lane-1) }
+.lane-2 { stroke:var(--color-lane-2) }
+.lane-3 { stroke:var(--color-lane-3) }
+.lane-4 { stroke:var(--color-lane-4) }
+.lane-5 { stroke:var(--color-lane-5) }
+.lane-6 { stroke:var(--color-lane-6) }
+.commit-subject,.commit-refs { display:flex; align-items:center; gap:6px; min-width:0 }
+.commit-refs { margin-left:auto; flex:none; max-width:42%; padding-right:6px }
+.commit-refs span { color:var(--color-muted); font-size:11px; min-width:0 }
+.commit-refs span:before { content:''; display:inline-block; width:8px; height:8px; border-radius:1px; margin:0 5px 0 2px; background:var(--color-green) }
+.commit-refs .head:before { background:var(--color-amber); border-radius:50% }
+.commit-refs .tag:before { background:var(--color-dim); transform:rotate(45deg) }
+.commit-refs .remote:before { background:var(--color-lane-2) }
+.commit-row :is(.person,.date,.oid) { color:var(--color-muted); font-size:12px }
+.commit-row .oid { font-family:var(--font-mono) }
+.commit-row.selected :is(.person,.date,.oid,.commit-refs span) { color:var(--color-text) }
+.history-filters { display:flex; align-items:end; gap:8px; flex-wrap:wrap; padding:8px; background:var(--color-panel); border-bottom:1px solid var(--color-line); overflow:auto; max-height:50% }
+.history-filters :is(input:not([type=checkbox]),select) { width:138px }
+.history-toolbar { min-height:33px; gap:14px; padding:3px 12px; border-top:1px solid var(--color-line); flex-wrap:wrap }
+.history-toolbar .pagination, .history-toolbar .log-count { flex:1 }
+.history-toolbar .log-count { color:var(--color-muted); font-size:12px }
+.history-view .history-toolbar { background:var(--color-bg); min-height:28px }
+.commit-row.selected .commit-subject>span:first-child { font-weight:500 }
+.commit-files button[aria-current=true]:not(:focus) { background:color-mix(in srgb, var(--color-text) 9%, transparent) }
+.history-toolbar .pagination label { display:flex; align-items:center }
+.history-toolbar>button { color:var(--color-muted); font-size:12px }
+.history-toolbar>button:hover { color:var(--color-accent) }
+
+.commit-inspector { background:var(--color-panel) }
+.inspector-list { overflow:auto }
+.inspector-list>.search-input, .inspector-filter { flex:none; margin:7px 9px }
+.inspector-filter :is(input,select) { width:100%; min-width:0 }
+.inspector-filter button { padding:4px; color:var(--color-accent) }
+.commit-files button[data-path] { display:flex; align-items:center; width:100%; height:26px; padding:0 10px; gap:6px; text-align:left }
+.commit-files svg { color:var(--color-muted) }
+.commit-files .file-name { color:var(--color-accent) }
+.commit-files .added { color:var(--color-green) }
+.commit-files .deleted { color:var(--color-red) }
+.commit-files .file-dir { color:var(--color-dim); font-size:12px; flex-shrink:3 }
+.commit-files .file-status { margin-left:auto }
+.commit-details { height:100%; overflow:auto; padding:10px 12px; overflow-wrap:anywhere }
+.commit-tools,.inline-actions { display:flex; align-items:center; gap:3px }
+.commit-tools .hash { font:12px var(--font-mono); color:var(--color-accent); margin-right:auto }
+.commit-details h2 { margin:7px 0; line-height:1.45; font-weight:600 }
+.commit-meta { color:var(--color-muted); font-size:12px }
+.inline-actions { flex-wrap:wrap; gap:5px 14px; margin-top:12px }
+.inline-actions button { color:var(--color-accent); font-size:12px }
+.inline-actions button:hover { text-decoration:underline }
+@container log (max-width:620px) {
+  .commit-table { min-width:calc(275px + var(--graph-width)) }
+  .commit-head,.commit-row { grid-template-columns:var(--graph-width) minmax(0,1fr) }
+  .commit-table.has-author :is(.commit-head,.commit-row) { grid-template-columns:var(--graph-width) minmax(0,1fr) 100px }
+  .commit-column-heading:not([data-column=author]),.commit-row :is(.date,.oid) { display:none }
+}
+@container log (max-width:420px) {
+  .commit-table { min-width:calc(135px + var(--graph-width)) }
+  .commit-table.has-author :is(.commit-head,.commit-row) { grid-template-columns:var(--graph-width) minmax(0,1fr) }
+  .commit-column-heading,.commit-row .person,.log-pane .scope:not(.filtered) { display:none }
+}
+@media (max-width:880px) {
+  .explorer-sidebar { position:absolute; z-index:var(--z-drawer); left:0; inset-block:0; box-shadow:10px 0 25px #0004 }
+  .checkout-top :is(.brand-button strong,.divider,.transfer,#repo .trailing) { display:none }
+}
+@media (max-width:650px) {
+  .checkout-top { padding-inline:4px; gap:1px }
+  .checkout-top .button.md { padding-inline:4px }
+  .activity-rail { overflow-x:auto }
+  .modal-layer { padding:8px }
+  .modal { width:calc(100vw - 16px)!important; max-height:calc(100dvh - 16px) }
+  .conflict-layout { grid-template-columns:1fr }
+}
+
+.activity-rail > :is(button,.rail-rule) { flex-shrink:0 }
+.activity-rail > button { white-space:nowrap }
+@media (max-width:900px) {
+  .activity-rail > .icon-button:not(#worktreesNav), .activity-rail > .rail-rule { display:none }
+}
+@media (max-width:650px) {
+  .activity-rail :is(#historyNav,#changesNav) { padding-inline:5px }
+  .checkout-app .activity-rail { padding-inline:4px; gap:2px }
+}

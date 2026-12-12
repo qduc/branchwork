@@ -7,7 +7,7 @@
   import { toasts } from '../stores/toast.svelte';
 
   type Review = { token: string; files: Array<{ path: string; restoreFrom: string; status: string }>; head?: string };
-  let { checkout, onclose }: { checkout: string; onclose: () => void } = $props();
+  let { checkout, onclose, paths }: { checkout: string; onclose: () => void; paths?: string[] } = $props();
   let open = $state(true);
   let client: BranchworkClient;
   let revision: CheckoutRevision;
@@ -30,7 +30,13 @@
     revision = { tree: status.tree, head: status.head, currentRef: status.currentRef };
     subtitle = `${status.repo} · ${status.branch}`;
     const untracked = new Set(status.untracked);
-    files = (status.unstaged ?? []).filter(file => !untracked.has(file));
+    const available = (status.unstaged ?? []).filter(file => !untracked.has(file));
+    files = paths ? available.filter(file => paths.includes(file)) : available;
+    if (paths && paths.length !== files.length) {
+      error = 'The selected files changed. Review the local changes again.';
+      files = [];
+      return;
+    }
     selected = [...files];
     void prepare(selected);
   });
@@ -59,7 +65,7 @@
   }
 
   async function discard() {
-    if (!review || busy) return;
+    if (!review || busy || client.checkout !== checkoutStore.id) return;
     const { result: { token }, paths } = review;
     busy = true;
     error = '';

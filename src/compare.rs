@@ -178,6 +178,23 @@ pub(super) fn handle(workspace: &workspace::Workspace, repo: &Path, r: &Request)
     let to = revision(repo, r.get("to")?)?;
     match r.query.get("mode").map(String::as_str) {
         Some("relationship") => relationship(repo, &from, &to),
+        Some("stats") => {
+            // Keep the summary independent of path pagination and avoid collecting
+            // every file name or materializing the patch on large comparisons.
+            let stats = checked(cmd(repo).env("LC_ALL", "C").args([
+                "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--find-renames",
+                "--shortstat", &from, &to, "--",
+            ]).output().map_err(|error| error.to_string())?)?;
+            let mut added = 0u64;
+            let mut removed = 0u64;
+            for field in stats.split(',').skip(1) {
+                let count = field.split_whitespace().next().and_then(|n| n.parse::<u64>().ok())
+                    .ok_or("Unexpected line count.")?;
+                if field.contains("(+)") { added = count; }
+                if field.contains("(-)") { removed = count; }
+            }
+            Ok(answer(JSON, format!(r#"{{"added":{added},"removed":{removed}}}"#)))
+        }
         None | Some("") => {
             let mut args = diff_args();
             args.extend([&from, &to, "--"]);

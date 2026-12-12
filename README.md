@@ -14,13 +14,17 @@ Open a repository, clone one, or choose **Try a sample** to make your first comm
 
 ## A quick tour
 
-**Commit history.** Browse every branch on one graph, with tags and branch labels next to the commits they point at. Select a commit to see its details and changed files.
+**Daily actions.** Pull, Push, Commit, Merge, Compare and Diff each take one click to start. Commit focuses the message box. Pull, Push and Merge open a review. Pull and Push show incoming and outgoing commits known locally. Commit shows staged files. Review the destination, commits, file totals and patches before confirming. If Pull discovers a different upstream tip, inspect the fetched changes and confirm again. Right-click an object or press Shift+F10 to see actions for that branch, commit, file, repository, tag or stash.
+
+**Log.** Select a branch in the sidebar to filter history while staying on your current branch. To switch branches, use the branch name in the top bar. Move through commits with ↑ and ↓, press → to focus changed files, and press Enter to open a diff. Esc returns to the file and ← returns to the log. Use Back and Forward (Alt+← and Alt+→) to retrace selections. Branchwork remembers your place in each checkout during the session.
+
+**Branches.** Right-click a branch to favorite it, or a section to group names by slash. Filter branches by merge status and check where a branch is already in use. Alt+P switches to the previous local branch in this session.
 
 ![Branchwork’s commit history in dark mode, showing the branch graph, the commit list, and the details of the selected commit](docs/screens/history.png)
 
-**Diffs.** Commit diffs and local changes open side by side on a wide window and as one column on a narrow one. Select line numbers to blame a range or follow its history.
+**Diffs.** Commit diffs and local changes open side by side on a wide window and as one column on a narrow one. With focus in the diff, press F7 or Shift+F7 to move between changes. In a commit diff, F8 and Shift+F8 step through files. Show the file list to mark files reviewed or hide it to focus on the patch. Select line numbers to blame a range or follow its history. Commit files share a preview tab. Pin one with Ctrl+Enter or ⌘Enter to keep it while opening another. Esc returns to the log. Use **Reopen pinned diffs** to resume during the same session.
 
-![A split diff of src/filters.js with removed lines on the left and added lines on the right](docs/screens/commit-diff.png)
+![A side-by-side diff of nearbyCards in src/cards.js with README.md marked reviewed](docs/screens/commit-diff.png)
 
 **Conflicts.** When a merge, rebase, or cherry-pick stops, compare the common base, Ours, and Theirs, then keep one side or both for each conflict block.
 
@@ -28,11 +32,19 @@ Open a repository, clone one, or choose **Try a sample** to make your first comm
 
 **Workspace.** Keep all your checkouts in one list and see at a glance which have changed files, unpushed commits, or an interrupted merge.
 
-![The workspace listing two repositories, one with changed files and one with a merge in progress](docs/screens/workspace.png)
+![The repository launcher showing atlas on main with two local changes](docs/screens/workspace.png)
 
 ## Using Branchwork
 
-Open **Local changes** to stage a file, hunk, or individual line. Use the current branch's sync controls to fetch, update, or push.
+Open **Local Changes** to stage a file, hunk, or individual line. Press Space on a file or drag between groups to stage or unstage. Double-click to expand the diff. Choose **Follow staged**, **Next unstaged** or **Keep preview** for whole-file staging. Undo is available for newly staged whole files while the index and branch still match and the targets are visible.
+
+After a successful commit, **Push…** opens review for the current branch. **Sync** includes fetch and additional integration options.
+
+**Status bar.** Click the branch, sync counts or changed and staged totals to open the corresponding view. Click the fetch time to fetch. Fetching is manual by default. Choose a 5, 15, 30 or 60 minute interval for the current checkout, branch and upstream. Scheduled fetches skip hidden windows, busy operations and dialogs.
+
+**Find action** (Ctrl+Shift+P or ⌘Shift+P) searches checkout commands, including hidden ones. Right-click a command to assign a shortcut. Right-click the daily toolbar background or select **Customize toolbar** to reorder or hide buttons, use icons only, and assign Alt+Shift+letter shortcuts. These settings apply across checkouts. Custom shortcuts stay inactive in text fields.
+
+**Workspace layout** offers Review, Commit, History and Compact presets. Try one, adjust the columns, density and pane sizes, then name it and choose **Save layout**. Save multiple layouts per checkout and load them again after restarting. Right-click column headings to configure columns or drag them to reorder. Double-click a divider or focus it and press Enter to reset its size. **Reset to personal defaults** leaves saved layouts and the commit draft intact.
 
 Branchwork uses your existing Git credentials. For a private HTTPS repository, set up your Git credential helper and complete any required sign-in. For SSH, use a key that your SSH agent can access and verify the host with your Git provider. Git identity and hooks from the repository also apply to commits made in Branchwork.
 
@@ -82,7 +94,7 @@ Install stable Rust and Node.js 24 or newer with pnpm, then run the following co
     pnpm -C ui install --frozen-lockfile
     cargo run --release -- atlas
 
-Open the local address printed in the terminal. The workspace opens with Atlas in the repository list. Use **Add repository** to enter a checkout path, **Find repositories** to search a parent folder, or **Clone a repository** to create a checkout. Open a checkout from the workspace, or use **Repositories** in the checkout header to switch. Use a disposable clone for your first trial. Staging and committing update the real index and history, and Git uses the checkout’s configured identity and hooks.
+Open the local address printed in the terminal. The workspace opens with Atlas in the repository list. Use **Add repository** to enter a checkout path, **Find repositories** to search a parent folder, or **Clone a repository** to create a checkout. Open a checkout from the workspace, or use the repository name in the checkout header to switch. Use a disposable clone for your first trial. Staging and committing update the real index and history, and Git uses the checkout’s configured identity and hooks.
 
 The workspace opens the saved list immediately and checks each checkout’s status in the background. Search by repository name, path, or branch, or use **Needs attention** to see changed files, ahead and behind counts for locally known upstreams, and interrupted Git operations. Each browser tab stays on the checkout it opened. Branchwork saves the list under the user’s state directory. Set `BRANCHWORK_WORKSPACE` to use a different file. On a non-loopback listener, set `BRANCHWORK_WORKSPACE_ROOT` to a folder you intend to expose to the workspace so users can add and discover checkouts there.
 

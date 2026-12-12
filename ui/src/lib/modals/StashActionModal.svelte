@@ -45,7 +45,7 @@
     finally { busy = false; }
   }
 </script>
-<Modal title={label} subtitle={`${checkoutStore.status?.repo ?? ''}${review ? ` · ${review.branch}` : ''}`} bind:open busy={busy || loading} {error}>
+<Modal title={label} subtitle={[checkoutStore.status?.repo, review?.branch, entry?.slot, entry?.title].filter(Boolean).join(' · ')} bind:open busy={busy || loading} {error}>
   <p>{action === 'drop' ? `Remove ${entry?.slot} from the stash list.` : action === 'pop' ? 'Apply the stash with its index, then remove it only after success.' : action === 'apply' ? 'Apply the stash with its index and keep it in the stash list.' : 'Save current staged and unstaged changes.'}</p>
   {#if action === 'save'}
     <label>Stash message<input bind:value={message} disabled={busy} /></label>

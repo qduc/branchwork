@@ -670,3 +670,37 @@ mod tests {
         assert!(run(repo, &["show-ref", "--verify", reference]).is_err());
     }
 }
+
+// Two batched reads keep branch decoration independent of the number of rows.
+// Match merged tips by object ID so a ref moving between reads cannot inherit
+// another commit's reachability. Worktree paths may themselves contain newlines.
+pub(super) fn branch_summary(repo: &Path) -> Result<Response> {
+    let head = head(repo)?;
+    let merged = if head.is_empty() { String::new() } else {
+        run(repo, &["for-each-ref", "--merged", &head, "--format=%(objectname)", "refs/heads", "refs/remotes"])?
+    };
+    let merged: std::collections::HashSet<_> = merged.lines().collect();
+    let rows = checked(cmd(repo).env("LC_ALL", "C").args([
+        "for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)%00%(upstream)%00%(upstream:track,nobracket)%00%(worktreepath)%00",
+        "refs/heads", "refs/remotes",
+    ]).output().map_err(|e| e.to_string())?)?;
+    let mut branches = Vec::new();
+    for row in rows.split_terminator("\0\n") {
+        let fields: Vec<_> = row.split('\0').collect();
+        let [reference, oid, "", upstream, track, worktree] = fields.as_slice() else { continue };
+        let mut counts = String::new();
+        if !upstream.is_empty() && *track != "gone" {
+            let (mut ahead, mut behind) = (0u64, 0u64);
+            for part in track.split(", ") {
+                if let Some(n) = part.strip_prefix("ahead ") { ahead = n.parse().unwrap_or_default(); }
+                if let Some(n) = part.strip_prefix("behind ") { behind = n.parse().unwrap_or_default(); }
+            }
+            counts = format!(r#","ahead":{ahead},"behind":{behind}"#);
+        }
+        branches.push(format!(
+            r#"{{"ref":{},"oid":{},"merged":{},"worktree":{}{counts}}}"#,
+            json(reference), json(oid), merged.contains(oid), json(worktree)
+        ));
+    }
+    Ok(answer(JSON, format!(r#"{{"head":{},"branches":[{}]}}"#, json(&head), branches.join(","))))
+}

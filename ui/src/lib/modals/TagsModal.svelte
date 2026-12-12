@@ -1,12 +1,19 @@
 <script lang="ts">
   import Modal from '../components/ui/Modal.svelte';
   import Button from '../components/ui/Button.svelte';
+  import ActionContextMenu from '../components/ui/ActionContextMenu.svelte';
+  import type { MenuItem } from '../components/ui/ActionDropdown.svelte';
   import SearchInput from '../components/ui/SearchInput.svelte';
   import { BranchworkClient } from '../api/client';
   import { checkoutStore } from '../stores/checkout.svelte';
   import type { TagItem, TagsPageResponse } from '../types/git';
 
-  let { open = $bindable(false), oncreate, onopencommit }: { open?: boolean; oncreate: () => void; onopencommit: (id: string) => void } = $props();
+  let { open = $bindable(false), oncreate, onopencommit, onaction }: {
+    open?: boolean;
+    oncreate: () => void;
+    onopencommit: (id: string) => void;
+    onaction: (action: string) => void;
+  } = $props();
   let data = $state<Exclude<TagsPageResponse, { changed: true }> | null>(null);
   let query = $state('');
   let sort = $state('recent');
@@ -45,15 +52,35 @@
       if (generation === request) loading = false;
     }
   }
+
+  function openCommit(id: string | null) {
+    if (!id) return;
+    open = false;
+    onopencommit(id);
+  }
+
+  function tagActions(tag: TagItem): MenuItem[] {
+    const { id, name } = tag;
+    const reason = id ? undefined : 'This tag does not point to a commit.';
+    return [
+      { label: 'Open tagged commit', disabled: !id, reason, action: () => openCommit(id) },
+      { label: 'Browse tagged tree', disabled: !id, reason, action: () => { if (id) onaction(`tree:${id}`); } },
+      { label: 'Copy tag name', action: async () => {
+        try { await navigator.clipboard.writeText(name); }
+        catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
+      } },
+      { divider: true, label: '' },
+      { label: 'Create branch from tag…', disabled: !id, reason, action: () => { if (id) onaction(`create-branch:${id}`); } },
+    ];
+  }
 </script>
 
 {#snippet tagRow(tag: TagItem)}
-  {#if tag.id}
-    {@const id = tag.id}
-    <button onclick={() => { open = false; onopencommit(id); }}><strong>{tag.name}</strong> <code>{id.slice(0, 12)}</code></button>
-  {:else}
-    <p><strong>{tag.name}</strong> <span>No commit</span></p>
-  {/if}
+  <ActionContextMenu items={tagActions(tag)} label={`Actions for tag ${tag.name}`}>
+    <button aria-haspopup="menu" aria-disabled={!tag.id} onclick={() => openCommit(tag.id)}>
+      <strong>{tag.name}</strong> {#if tag.id}<code>{tag.id.slice(0, 12)}</code>{:else}<span>No commit</span>{/if}
+    </button>
+  </ActionContextMenu>
 {/snippet}
 
 <Modal title="Tags" subtitle={checkoutStore.status?.repo} bind:open {error}>

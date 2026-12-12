@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { openDiffTab, hideDiffTabs, getDiffReviewFile, restoreDiffLocation, type CommitDiffEntry } from './lib/stores/diffTabs.svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import WorkspaceView from './lib/views/workspace/WorkspaceView.svelte';
   import CheckoutShell from './lib/views/checkout/CheckoutShell.svelte';
   import ToastViewport from './lib/components/ui/ToastViewport.svelte';
@@ -35,10 +36,9 @@
   import { preferences } from './lib/stores/preferences.svelte';
   import type { LineInspectionTarget } from './lib/types/git';
 
-  let historyTarget = $state<{ checkoutId: string; id: string; branch?: string } | null>(null);
   function openHistory(id: string, branch?: string) {
     if (router.route.page !== 'checkout') return;
-    historyTarget = { checkoutId: router.route.checkoutId, id, branch };
+    router.showCommit(router.route.checkoutId, id, branch);
   }
   type Dialog = { checkoutId: string; action: string; target: string; operation?: string; lineTarget?: LineInspectionTarget };
   let dialog = $state.raw<Dialog | null>(null);
@@ -60,9 +60,9 @@
       if (navigationIntent === request && router.route === route && !dialog) router.checkout(id);
     };
   }
-  type CommitDiff = { id: string; file: string; parent?: string; oldPath?: string };
+  $effect.pre(() => preferences.setLayoutCheckout(currentCheckout));
   const diff = $derived(router.route.page === 'checkout'
-    ? (preferences.checkoutState[router.route.checkoutId] as { diffOverlay?: CommitDiff | null } | undefined)?.diffOverlay ?? null
+    ? (preferences.checkoutState[router.route.checkoutId] as { diffOverlay?: CommitDiffEntry | null } | undefined)?.diffOverlay ?? null
     : null);
   type CheckoutReview = { checkoutId: string; kind: 'recovery' | 'amend' | 'discard' } |
     { checkoutId: string; kind: 'conflict'; file: string };
@@ -100,18 +100,49 @@
     } else if (['merge','rebase','cherry-pick','revert','fixup','squash','reword','undo','rename','delete','tag','checkout'].includes(command)) {
       dialog = { checkoutId, action: 'operation', target, operation: command };
     } else {
-      const action = ['create-branch', 'reset', 'interactive-rebase', 'autosquash', 'batch-pick', 'stale-tracking', 'tree'].includes(command)
+      const action = ['create-branch', 'reset', 'interactive-rebase', 'autosquash', 'batch-pick', 'stale-tracking', 'tree', 'compare'].includes(command)
         ? command : value;
       dialog = { checkoutId, action, target };
     }
   }
-  function openDiff(id: string, file: string, parent?: string, oldPath?: string) {
+  let diffOpener: HTMLElement | null = null;
+  function openDiff(id: string, file: string, parent?: string, oldPath?: string, pin = false) {
     if (router.route.page !== 'checkout') return;
-    preferences.rememberCheckout(router.route.checkoutId, { diffOverlay: { id, file, parent, oldPath } });
+    const { checkoutId } = router.route;
+    diffOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const entry = { id, file, parent, oldPath };
+    openDiffTab(checkoutId, entry, pin);
+    router.recordDiff(checkoutId, entry, getDiffReviewFile(checkoutId, entry));
   }
-  function closeDiff() {
-    if (router.route.page === 'checkout') preferences.rememberCheckout(router.route.checkoutId, { diffOverlay: null });
+  function restoreDiffOpener() {
+    const opener = diffOpener;
+    diffOpener = null;
+    void tick().then(() => { if (opener?.isConnected && !diff && !open) opener.focus(); });
   }
+  function closeDiff(returnToLog = true) {
+    restoreDiffOpener();
+    if (router.route.page === 'checkout') hideDiffTabs(router.route.checkoutId);
+    if (returnToLog) router.returnFromDiff();
+  }
+  $effect.pre(() => {
+    if (!router.traversal) return;
+    untrack(() => {
+      navigationIntent++;
+      dialog = null;
+      checkoutReview = null;
+      if (!currentCheckout) {
+        diffOpener = null;
+        return;
+      }
+      const destination = router.diffDestination;
+      if (destination?.checkoutId === currentCheckout) {
+        restoreDiffLocation(currentCheckout, destination.entry, destination.file);
+      } else if (diff) {
+        hideDiffTabs(currentCheckout);
+        restoreDiffOpener();
+      }
+    });
+  });
   $effect(() => {
     if (checkoutReview && !activeReview) checkoutReview = null;
   });
@@ -122,8 +153,26 @@
     return () => { removeKey(); void removeOpen?.then(remove => remove()); void removeSwitch?.then(remove => remove()); };
   });
 </script>
-<svelte:window onkeydown={(event) => {
+<svelte:window onmousedown={(event) => {
+  if (event.button === 3 || event.button === 4) event.preventDefault();
+}} onmouseup={(event) => {
+  if (event.button !== 3 && event.button !== 4) return;
+  event.preventDefault();
+  if (open || activeReview || document.querySelector('[data-local-dialog] [role=dialog]')) return;
+  if (event.button === 3) router.back();
+  else router.forward();
+}} onkeydown={(event) => {
   if (event.defaultPrevented || event.isComposing) return;
+  const localDialog = document.querySelector('[data-local-dialog] [role=dialog]');
+  if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+      (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    event.preventDefault();
+    if (open || activeReview || localDialog || event.repeat) return;
+    if (event.key === 'ArrowLeft') router.back();
+    else router.forward();
+    return;
+  }
+  if (localDialog) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     dispatch('repo-switcher');
@@ -142,7 +191,7 @@
     if (search) { event.preventDefault(); search.focus(); }
   }
 }} />
-{#if router.route.page === 'workspace'}<WorkspaceView onswitch={() => dispatch('repo-switcher')} begincheckout={beginWorkspaceCheckout} />{:else}<CheckoutShell checkoutId={router.route.checkoutId} initialView={router.route.initialView} onaction={dispatch} ondiff={openDiff} historyTarget={historyTarget?.checkoutId === router.route.checkoutId ? historyTarget : null} onlocated={() => historyTarget = null} />{/if}
+{#if router.route.page === 'workspace'}<WorkspaceView onswitch={() => dispatch('repo-switcher')} begincheckout={beginWorkspaceCheckout} />{:else}<CheckoutShell covered={!!diff} checkoutId={router.route.checkoutId} initialView={router.route.initialView} onaction={dispatch} ondiff={openDiff} />{/if}
 {#if activeReview}
   {@const review = activeReview}
   {@const close = () => { if (checkoutReview === review) checkoutReview = null; }}
@@ -177,20 +226,25 @@
   {#if (action === 'quick-rewrite' || action === 'commit-actions')}<QuickRewriteModal bind:open={() => true, setOpen} onaction={navigate} />{/if}
   {#if action === 'reset'}<ResetModal bind:open={() => true, setOpen} target={target} />{/if}
   {#if action === 'backups'}<HistoryBackupsModal bind:open={() => true, setOpen} onrestore={(id) => navigate(`reset:${id}`)} onopencommit={(id) => viewCommit(id, id)} />{/if}
-  {#if action === 'compare'}<CompareRevisionsModal bind:open={() => true, setOpen} />{/if}
+  {#if action === 'compare'}<CompareRevisionsModal initialRef={target || undefined} bind:open={() => true, setOpen} />{/if}
   {#if action === 'divergence'}<BranchDivergenceModal bind:open={() => true, setOpen} initialSide={target === 'incoming' ? 'right' : 'left'} oncommit={viewCommit} onsync={() => navigate('network:sync')} onsettings={() => navigate('remote-settings')} />{/if}
   {#if action === 'tree' && currentCheckout}<RevisionTreeModal bind:open={() => true, setOpen} checkoutId={currentCheckout} initialRef={target || 'HEAD'} oninspect={(target) => { if (dialog === session) openLineInspection(target); }} />{/if}
   {#if action === 'line-inspection' && currentCheckout && lineTarget}
-    {#key lineTarget}<LineInspectionModal bind:open={() => true, setOpen} checkoutId={currentCheckout} target={lineTarget} oncommit={(id) => { if (dialog === session) { dialog = null; closeDiff(); openHistory(id, id); } }} />{/key}
+    {#key lineTarget}<LineInspectionModal bind:open={() => true, setOpen} checkoutId={currentCheckout} target={lineTarget} oncommit={(id) => { if (dialog === session) { dialog = null; closeDiff(false); openHistory(id, id); } }} />{/key}
   {/if}
-  {#if action === 'network'}<NetworkActionModal bind:open={() => true, setOpen} onsettings={() => navigate('remote-settings')} />{/if}
+  {#if action === 'network'}<NetworkActionModal initialAction={target === 'push' || target === 'pull' ? target : undefined} onpull={() => navigate('network:pull')} bind:open={() => true, setOpen} onsettings={() => navigate('remote-settings')} />{/if}
   {#if action === 'remote-settings'}<RemoteSettingsModal bind:open={() => true, setOpen} onstale={(remote) => navigate(`stale-tracking:${remote}`)} />{/if}
   {#if action === 'stale-tracking'}<StaleTrackingModal bind:open={() => true, setOpen} initialRemote={target || 'origin'} />{/if}
   {#if action === 'stashes'}<StashPreviewModal bind:open={() => true, setOpen} />{/if}
-  {#if action === 'tags'}<TagsModal bind:open={() => true, setOpen} onopencommit={viewCommit} oncreate={() => navigate('tag')} />{/if}
+  {#if action === 'tags'}<TagsModal onaction={navigate} bind:open={() => true, setOpen} onopencommit={viewCommit} oncreate={() => navigate('tag')} />{/if}
   {#if action === 'worktrees'}<WorktreesModal bind:open={() => true, setOpen} oncheckout={chooseCheckout} />{/if}
   {#if action === 'cleanup'}<BranchCleanupModal bind:open={() => true, setOpen} />{/if}
   {#if action === 'shortcuts'}<KeyboardShortcutsModal bind:open={() => true, setOpen} />{/if}
 {/each}
-{#if router.route.page === 'checkout' && diff}<CommitDiffOverlay checkoutId={router.route.checkoutId} commitId={diff.id} file={diff.file} parent={diff.parent} oldPath={diff.oldPath} onclose={closeDiff} oninspect={openLineInspection} />{/if}
+{#if router.route.page === 'checkout' && diff}
+  <CommitDiffOverlay checkoutId={router.route.checkoutId} commitId={diff.id} file={diff.file} parent={diff.parent} oldPath={diff.oldPath}
+    onclose={closeDiff} oninspect={openLineInspection}
+    onlocationchange={(entry, file) => router.recordDiff(currentCheckout, entry, file)}
+    canBack={router.canBack} canForward={router.canForward} onback={() => router.back()} onforward={() => router.forward()} />
+{/if}
 <ToastViewport />

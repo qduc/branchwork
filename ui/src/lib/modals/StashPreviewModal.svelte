@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import Modal from '../components/ui/Modal.svelte';
   import Button from '../components/ui/Button.svelte';
+  import ActionContextMenu from '../components/ui/ActionContextMenu.svelte';
+  import type { MenuItem } from '../components/ui/ActionDropdown.svelte';
   import SearchInput from '../components/ui/SearchInput.svelte';
   import { BranchworkClient } from '../api/client';
   import { checkoutStore } from '../stores/checkout.svelte';
@@ -52,16 +54,40 @@
     catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
     finally { loading = false; }
   }
-  function act(value: typeof action) {
-    if (loading || actionOpen) return;
+  function act(value: typeof action, entry = selected) {
+    if (loading || actionOpen || client.checkout !== checkoutStore.id || (value !== 'save' && !entry)) return;
     action = value;
-    actionEntry = value === 'save' ? undefined : selected ?? undefined;
+    actionEntry = value === 'save' ? undefined : entry ?? undefined;
     actionOpen = true;
+  }
+
+  function stashActions(entry: StashEntry): MenuItem[] {
+    const reason = loading || actionOpen ? 'Wait for the current stash action to finish.' : undefined;
+    const disabled = !!reason;
+    return [
+      { label: 'Preview stash', action: () => void choose(entry), disabled, reason },
+      { label: 'Copy stash object ID', action: async () => {
+        try { await navigator.clipboard.writeText(entry.id); }
+        catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
+      } },
+      { divider: true, label: '' },
+      { label: 'Apply and keep…', action: () => act('apply', entry), disabled, reason },
+      { label: 'Apply and remove…', action: () => act('pop', entry), disabled, reason },
+      { label: 'Drop stash…', action: () => act('drop', entry), disabled, reason, danger: true },
+    ];
   }
 </script>
 <Modal title="Stash preview" subtitle={selected ? `${selected.slot} · ${selected.title}` : checkoutStore.status?.repo} size="xl" bind:open busy={loading} {error}>
   <SearchInput bind:value={query} label="Find stashes" />
-  <div class="inline">{#each entries.filter(entry => `${entry.title} ${entry.slot} ${entry.id}`.toLowerCase().includes(query.toLowerCase())) as entry (entry.slot)}<Button onclick={() => choose(entry)} disabled={loading} variant={selected?.slot === entry.slot ? 'primary' : 'secondary'}>{entry.slot} · {entry.title}</Button>{/each}</div>
+  <div class="inline">
+    {#each entries.filter(entry => `${entry.title} ${entry.slot} ${entry.id}`.toLowerCase().includes(query.toLowerCase())) as entry (`${entry.slot}:${entry.id}`)}
+      <ActionContextMenu items={stashActions(entry)} label={`Actions for ${entry.slot} · ${entry.title}`}>
+        <button type="button" class="button md" class:primary={selected?.slot === entry.slot} class:secondary={selected?.slot !== entry.slot}
+          aria-haspopup="menu" aria-disabled={loading || actionOpen} aria-pressed={selected?.slot === entry.slot}
+          onclick={() => choose(entry)}>{entry.slot} · {entry.title}</button>
+      </ActionContextMenu>
+    {/each}
+  </div>
   {#if selected}<div class="workflow-list">{#each files as file}<button class="stash-file" disabled={loading} onclick={() => filePatch(file)}>
     <span>{file.status}</span><code>{file.path}</code>{#if file.source}<small>{file.source}</small>{/if}
   </button>{:else}<p class="empty-inline">{loading ? 'Loading stash files…' : 'No changes in this stash.'}</p>{/each}</div>{:else if !loading}<p>No saved stashes.</p>{/if}
