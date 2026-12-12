@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { branchActions } from '../git/branchActions';
   import Modal from '../components/ui/Modal.svelte';
   import Button from '../components/ui/Button.svelte';
   import SearchInput from '../components/ui/SearchInput.svelte';
@@ -20,18 +21,21 @@
     catch (cause) { if (checkoutStore.id === checkout) error = cause instanceof Error ? cause.message : String(cause); }
     finally { busy = ''; }
   }
-  function actions(name: string) {
-    const ref = `refs/heads/${name}`;
-    const current = name === checkoutStore.status?.branch;
-    return [
-      { label: 'Merge into current branch…', disabled: current, action: () => onaction(`merge:${ref}`) },
-      { label: 'Rebase current branch onto this branch…', disabled: current, action: () => onaction(`rebase:${ref}`) },
-      { label: 'Rename branch…', action: () => onaction(`rename:${ref}`) },
-      { label: 'Delete merged branch…', danger: true, disabled: current, action: () => onaction(`delete:${ref}`) }
-    ];
-  }
+  const branches = $derived(checkoutStore.action?.branches?.filter(item =>
+    item.kind === 'local' && item.branch.toLowerCase().includes(query.toLowerCase())
+  ) ?? []);
 </script>
 <Modal title="Switch branch" subtitle={checkoutStore.status?.repo} bind:open busy={Boolean(busy)} {error}>
-  <SearchInput bind:value={query} label="Find branch" /><div class="branch-picker">{#each checkoutStore.localBranches.filter(name => name.toLowerCase().includes(query.toLowerCase())) as name}<ActionContextMenu items={actions(name)} label={`Actions for ${name}`}><button class:selected={name === checkoutStore.status?.branch} disabled={Boolean(busy)} onclick={() => switchBranch(name)}><span>{name}</span>{#if name === checkoutStore.status?.branch}<small>Current</small>{/if}</button></ActionContextMenu>{:else}<p>No branches match.</p>{/each}</div>
+  <SearchInput bind:value={query} label="Find branch" />
+  <div class="branch-picker">
+    {#each branches as item (item.ref)}
+      <ActionContextMenu items={branchActions(item, checkoutStore.status?.currentRef, onaction, switchBranch)} label={item.name}>
+        <button class:selected={item.branch === checkoutStore.status?.branch} disabled={Boolean(busy)} onclick={() => switchBranch(item.branch)}>
+          <span>{item.branch}</span>
+          {#if item.branch === checkoutStore.status?.branch}<small>Current</small>{/if}
+        </button>
+      </ActionContextMenu>
+    {:else}<p>No branches match.</p>{/each}
+  </div>
   {#snippet footer()}{#if error && checkoutStore.status?.changedCount}<Button onclick={() => { open = false; router.checkout(checkoutStore.id, 'changes'); }}>Review Local Changes</Button>{/if}<Button onclick={() => { open = false; oncreate?.(); }} disabled={Boolean(busy)} variant="primary">Create branch…</Button><Button onclick={() => open = false} disabled={Boolean(busy)}>Cancel</Button>{/snippet}
 </Modal>

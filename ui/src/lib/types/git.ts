@@ -11,7 +11,7 @@ export interface RepoStatus {
   branch: string;
   changedCount: number;
   stagedCount: number;
-  trackedChanges: number;
+  trackedChanges: boolean;
   tree?: string;
   currentRef?: string;
   head?: string;
@@ -104,7 +104,7 @@ export interface CompareSummary { from: string; to: string; fromLabel: string; t
 export interface CompareCommitPage { from: string; to: string; rows: Array<{ side: 'left' | 'right'; id: string; subject: string }>; nextOffset: number | null }
 export interface LineInspectionTarget { ref: string; path: string; start: number; end: number }
 export interface TreePage { revision: string; entries: Array<{ path: string; kind: string }>; nextCursor: string | null }
-export interface NetworkReview { kind: string; checkout: boolean; fetch: boolean; update: boolean; current: boolean; worktree: string; 'switch-update': boolean; 'switch-rebase': boolean; 'pull-rebase': boolean; 'pull-merge': boolean; push: boolean; 'push-lease': boolean; publish: boolean; 'delete-remote': boolean; head: string; oid: string; upstreamOid: string; remote: string; branch: string; ticket: string; counts: { ahead: number; behind: number } | null }
+export interface NetworkReview { fetchIdentity?: string; fetchUrl?: string; pushUrl?: string; kind: string; checkout: boolean; fetch: boolean; update: boolean; current: boolean; worktree: string; 'switch-update': boolean; 'switch-rebase': boolean; 'pull-rebase': boolean; 'pull-merge': boolean; push: boolean; 'push-lease': boolean; publish: boolean; 'delete-remote': boolean; head: string; oid: string; upstreamOid: string; remote: string; branch: string; ticket: string; counts: { ahead: number; behind: number } | null }
 export interface NetworkSettings { remotes: Array<{ name: string; fetch: string[]; push: string[] }>; localBranches: Array<{ name: string; ref: string; upstream: string; missingUpstream: boolean }>; remoteBranches: string[]; head: string; ticket: string }
 export interface StashReview { branch: string; token: string; files: string[] }
 export interface MergeRelationship { kind: 'unrelated' | 'fast-forward' | 'diverged' | 'ancestor'; ahead: number; behind: number; base?: string }

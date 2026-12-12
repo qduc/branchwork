@@ -1234,6 +1234,8 @@ fn desktop_pages_changed_revision_paths_and_searches_both_names_of_a_rename() {
     let checkout = workspace.register(&repo).unwrap();
     let route = format!("/r/{checkout}/api/compare?mode=files&from={}&to={}", base.trim(), tip.trim());
     let get = |params: &str| json(workspace.request("GET", &format!("{route}{params}"), vec![]));
+    let stats = format!("/r/{checkout}/api/compare?mode=stats&from={}&to={}", base.trim(), tip.trim());
+    assert_eq!(json(workspace.request("GET", &stats, vec![])), r#"{"added":107,"removed":0}"#);
     let first = get("&filePage=0");
     assert!(first.contains("\"all\":108,\"total\":108,\"page\":0,\"pages\":3,\"start\":0,\"end\":50"), "{first}");
     assert_eq!(first.matches("\"path\":").count(), 50);
@@ -2086,6 +2088,10 @@ fn desktop_force_push_with_lease_protects_default_branch_and_stale_tips() {
         "commit-tree", tree.trim(), "-p", &pushed_topic, "-m", "Collaborator update",
     ]);
     git(&remote, &["update-ref", "refs/heads/topic", collaborator.trim()]);
+    let stale_push = workspace.request("POST", &format!("{normal_push}&expectedUpstream={pushed_topic}"), vec![]);
+    assert_ne!(stale_push.status, 200);
+    assert!(String::from_utf8_lossy(&stale_push.body).contains("differs from the reviewed tip"));
+    assert_eq!(git(&remote, &["rev-parse", "topic"]), collaborator);
     let stale_lease = format!(
         "{}&expectedUpstream={pushed_topic}",
         network_review(&format!("{api}?ref=refs%2Fheads%2Ftopic&op=push-lease"), &topic_review)
@@ -2218,7 +2224,13 @@ fn desktop_pull_merge_integrates_diverged_upstream_and_pauses_on_conflict() {
     let review = json(workspace.request("GET", &format!("{api}?ref=refs%2Fheads%2Fmain&counts=1"), vec![]));
     assert!(review.contains("\"pull-merge\":true"), "{review}");
     let merge_url = network_review(&format!("{api}?ref=refs%2Fheads%2Fmain&op=pull-merge"), &review);
-    let merged = json(workspace.request("POST", &merge_url, vec![]));
+    let original = git(&repo, &["rev-parse", "HEAD"]);
+    let changed = json(workspace.request("POST", &format!("{merge_url}&reviewedUpstream={}", object_id(&review, "upstreamOid")), vec![]));
+    assert!(changed.contains(r#""reviewedUpstreamChanged":true"#), "{changed}");
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), original);
+    assert!(!repo.join("remote-only.txt").exists());
+    let tip = git(&repo, &["rev-parse", "origin/main"]);
+    let merged = json(workspace.request("POST", &format!("{merge_url}&reviewedUpstream={}", tip.trim()), vec![]));
     assert!(merged.contains("\"ok\":true") && merged.contains("\"paused\":false"), "{merged}");
     assert!(repo.join("remote-only.txt").exists() && repo.join("local-only.txt").exists());
     git(&repo, &["push", "origin", "main"]);
@@ -2237,4 +2249,48 @@ fn desktop_pull_merge_integrates_diverged_upstream_and_pauses_on_conflict() {
     assert!(paused.contains("\"ok\":true") && paused.contains("\"paused\":true"), "{paused}");
     let op_state = json(workspace.request("GET", &format!("/r/{id}/api/action?op=state&scope=operation"), vec![]));
     assert!(op_state.contains("\"operation\":\"merge\"") && op_state.contains("\"conflicts\":[\"shared.txt\"]"), "{op_state}");
+}
+
+#[test]
+fn displayed_patch_guards_batch_staging_and_undo_revision() {
+    let Some(root) = isolated_fixture("displayed_patch_guards_batch_staging_and_undo_revision") else { return };
+    let repo = create_checkout(&root, "preview", &["one", "two"]);
+    let workspace = DesktopWorkspace::open(root.join("state/repositories"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let api = format!("/r/{id}/api");
+    let state = json(workspace.request("GET", &format!("{api}/status"), vec![]));
+    let preview = || {
+        let patch = json(workspace.request("GET", &format!("{api}/patch?file=one&area=unstaged&mode=snapshot"), vec![]));
+        patch.split_once("\"token\":\"").unwrap().1.split('"').next().unwrap().replace(':', "%3A")
+    };
+    let stage = |token: &str| workspace.request("POST",
+        &format!("{api}/index?op=stage-batch&file=one&snapshot={token}&tree={}&head={}&currentRef=refs%2Fheads%2Fmain&returnTree=1",
+            object_id(&state, "tree"), object_id(&state, "head")), b"one\0two".to_vec());
+    let old = preview();
+    fs::write(repo.join("one"), "outside edit\n").unwrap();
+    assert_ne!(stage(&old).status, 200);
+    assert!(git(&repo, &["diff", "--cached", "--name-only"]).is_empty());
+    let staged = json(stage(&preview()));
+    assert_eq!(object_id(&staged, "tree"), git(&repo, &["write-tree"]).trim());
+    let undo = format!("{api}/index?op=unstage-batch&tree={}&head={}&currentRef=refs%2Fheads%2Fmain",
+        object_id(&staged, "tree"), object_id(&state, "head"));
+    fs::write(repo.join("one"), "another edit\n").unwrap();
+    git(&repo, &["add", "one"]);
+    assert_ne!(workspace.request("POST", &undo, b"one\0two".to_vec()).status, 200);
+    assert_eq!(git(&repo, &["show", ":one"]), "another edit\n");
+}
+
+#[test]
+fn branch_summary_includes_tracking_and_reachability() {
+    let Some(root) = isolated_fixture("branch_summary_includes_tracking_and_reachability") else { return };
+    let repo = create_checkout(&root, "branches", &["notes"]);
+    git(&repo, &["branch", "base"]);
+    git(&repo, &["branch", "--set-upstream-to=base", "main"]);
+    git(&repo, &["commit", "--allow-empty", "-m", "advance main"]);
+    let workspace = DesktopWorkspace::open(root.join("state/repositories"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let result = json(workspace.request("GET", &format!("/r/{id}/api/branches?summary=1"), vec![]));
+    assert!(result.contains("\"ahead\":1,\"behind\":0"), "{result}");
+    assert!(result.contains("\"merged\":true"), "{result}");
+    assert!(result.contains("refs/heads/base"), "{result}");
 }

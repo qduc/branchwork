@@ -660,6 +660,7 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
         ("GET", "/api/tags") => tags::handle(repo, &r),
         ("GET", "/api/inspect") => inspect::inspect(repo,&r),
         ("GET", "/api/history") => Ok(answer(JSON, history(repo,&r,workspace)?)),
+        ("GET", "/api/branches") if r.query.get("summary").is_some_and(|v| v == "1") => actions::branch_summary(repo),
         ("GET", "/api/branches") => Ok(answer(JSON, strings(&branches(repo)?))),
         ("GET", "/api/compare") => compare::handle(workspace, repo, &r),
         ("POST", "/api/switch") => {

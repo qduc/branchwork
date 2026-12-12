@@ -316,17 +316,21 @@ def verify_workflow(app, checkouts, binary):
     app.expect("document.querySelector('#current')?.textContent.trim() === 'feature/saved-places'",
                "Switching to the saved-places branch did not update the checkout")
 
+    app.js("document.querySelector('#historyNav').click()")
+    app.expect("!!document.querySelector('.commit-row')", "No commit available for comparison")
     app.js("""
-        document.querySelector('#historyNav').click();
         document.querySelector('.commit-row').dispatchEvent(
             new MouseEvent('contextmenu', {bubbles:true, button:2, clientX:160, clientY:120}));
+    """)
+    app.expect("!!document.querySelector('[role=menuitem]')", "Commit menu did not open")
+    app.js("""
         [...document.querySelectorAll('[role=menuitem]')].find(
             item=>item.textContent.trim()==='Compare with HEAD').click();
     """)
     app.expect("!!document.querySelector('[role=dialog][aria-label=\"Compare revisions\"]')",
                "Branch comparison did not open")
-    app.expect("[...document.querySelectorAll('[role=dialog] button')].some("
-               "button => button.textContent.trim() === 'Load changed files' && !button.disabled)",
+    app.expect("!!document.querySelector('[role=dialog] button.file') || "
+               "document.querySelector('[role=dialog]')?.textContent.includes('No changed files.')",
                "The initial revision comparison did not finish")
     app.js("""
         const dialog = document.querySelector('[role=dialog][aria-label="Compare revisions"]');
@@ -342,9 +346,8 @@ def verify_workflow(app, checkouts, binary):
     """)
     app.expect("!!document.querySelector('[role=dialog] button.file')",
                "Comparing main to saved-places did not load changed files")
-    app.js("document.querySelector('[role=dialog] button.file').click()")
-    app.expect("!!document.querySelector('[role=dialog] .workflow-preview')",
-               "Opening the comparison file did not load its patch")
+    app.expect("!!document.querySelector('[role=dialog] .diff-viewer [data-hunk-index]')",
+               "The comparison did not automatically preview its first changed file")
     app.key("Escape")
     app.expect("!document.querySelector('[role=dialog]')", "Comparison did not close")
     app.js("""

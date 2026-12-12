@@ -11,8 +11,9 @@ class CheckoutStore {
   historyLoading = $state(false);
   historyError = $state('');
   historyPage = $state(1);
-  private historyScope: Record<string, unknown> = {};
+  private historyScope: Record<string, string> = {};
   private historyCursors = new Map<number, string | null>([[1, null]]);
+  get historyCursor() { return this.historyCursors.get(this.historyPage) ?? undefined; }
   branches = $state<string[]>([]);
   localBranches = $derived(this.action?.branches?.filter(target => target.kind === 'local').map(target => target.branch) ?? []);
   branchesByName = $derived(new Map(this.branches.map(name => [name, name])));
@@ -21,6 +22,16 @@ class CheckoutStore {
   activeCommit = $state<CommitRow | null>(null);
   changedFiles = $state<ChangedFile[]>([]);
   activePatch = $state('');
+  patchLoading = $state(false);
+  patchError = $state('');
+  private undoStage = $state<{ paths: string[]; revision: CheckoutRevision }>();
+  get undoStagingPaths() { return this.canUndoStaging ? this.undoStage?.paths : undefined; }
+  get canUndoStaging() {
+    const revision = this.undoStage?.revision;
+    return !!revision && !!this.status && revision.tree === this.status.tree &&
+      revision.head === this.status.head && revision.currentRef === this.status.currentRef &&
+      !this.action?.operation && !this.busy;
+  }
   activePatchToken = $state('');
   selectedFile = $state<string>('');
   selectedArea = $state<'unstaged' | 'staged'>('unstaged');
@@ -46,6 +57,9 @@ class CheckoutStore {
     this.historyError = '';
     this.id = id;
     const client = this.client = new BranchworkClient(id);
+    this.undoStage = undefined;
+    this.patchError = '';
+    this.patchLoading = false;
     this.status = null;
     this.action = null;
     this.branches = [];
@@ -68,6 +82,26 @@ class CheckoutStore {
       }
     });
   }
+  // Local checks never contact a remote. Leave the list and scroll position alone
+  // while a file is being saved or a newer request has superseded this one.
+  async checkLocalChanges() {
+    if (this.loading || this.busy || this.patchLoading || !this.id || this.progress) return;
+    const { client, status, refreshRequest } = this;
+    try {
+      const next = await client.getStatus();
+      if (client !== this.client || refreshRequest !== this.refreshRequest || this.busy) return;
+      if (JSON.stringify(next) !== JSON.stringify(status)) {
+        await this.refresh();
+        if (client === this.client && next.head !== status?.head && this.history) await this.loadHistory();
+      } else if (this.selectedFile) {
+        await this.reloadPatch();
+      }
+    } catch {
+      // Use the normal refresh path for visible error and retry handling.
+      if (client === this.client && refreshRequest === this.refreshRequest) await this.refresh();
+    }
+  }
+
   async refresh() {
     const client = this.client;
     const request = ++this.refreshRequest;
@@ -79,6 +113,7 @@ class CheckoutStore {
       ]);
       if (client !== this.client || request !== this.refreshRequest) return;
       this.status = status;
+      if (!this.canUndoStaging) this.undoStage = undefined;
       this.action = action;
       this.branches = branches;
       const conflicts = new Set(action?.conflicts ?? []);
@@ -96,8 +131,11 @@ class CheckoutStore {
         this.selectedFile = '';
         this.activePatch = '';
         this.activePatchToken = '';
+        this.patchLoading = false;
+        this.patchError = '';
       }
-      preferences.rememberCheckout(this.id, { branch: status.branch, scroll: 0 });
+      preferences.rememberCheckout(this.id, { branch: status.branch });
+      if (this.selectedFile) await this.reloadPatch();
     } catch (error) {
       if (client !== this.client || request !== this.refreshRequest) return;
       this.error = error instanceof Error ? error.message : String(error);
@@ -112,13 +150,15 @@ class CheckoutStore {
     await this.refresh();
     if (history && this.client === client) await this.loadHistory();
   }
-  async loadHistory(scope?: Record<string, unknown>, page = 1, locate?: string) {
+  async loadHistory(scope?: Record<string, string>, page = 1, locate?: string,
+    restore?: { commitId?: string | null; cursor?: string }): Promise<boolean | undefined> {
     this.cancelHistory();
     if (scope || (page === 1 && !locate)) {
       this.historyScope = scope ?? this.historyScope;
       this.historyCursors = new Map([[1, null]]);
     }
-    const cursor = this.historyCursors.get(page);
+    const cursor = restore?.cursor ?? this.historyCursors.get(page);
+    if (restore || locate) this.activeCommit = null;
     const job = this.readJob = this.client.readHistory({
       ...this.historyScope,
       q: locate ? undefined : this.historyScope.q,
@@ -142,10 +182,24 @@ class CheckoutStore {
       this.historyCursors.set(this.historyPage, data.cursor ?? cursor ?? null);
       if (data.nextCursor) this.historyCursors.set(this.historyPage + 1, data.nextCursor);
       if (data.previousCursor) this.historyCursors.set(this.historyPage - 1, data.previousCursor);
-      const selection = locate ?? this.activeCommit?.id;
-      this.activeCommit = data.rows.find(row => row.id.toLowerCase() === selection?.toLowerCase()) ?? data.rows[0] ?? null;
+      const selection = locate ?? (restore ? restore.commitId : this.activeCommit?.id);
+      const selected = data.rows.find(row => row.id.toLowerCase() === selection?.toLowerCase());
+      this.activeCommit = selected ?? (locate || restore?.commitId !== undefined ? null : data.rows[0] ?? null);
+      if (!selected && !locate && restore?.commitId && !this.historyScope.q?.trim() &&
+        /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(restore.commitId)) {
+        this.readJob = undefined;
+        return this.loadHistory(undefined, page, restore.commitId);
+      }
+      if (selection && !selected && (locate || restore)) this.historyError = 'Commit not found in this history.';
+      return true;
     } catch (error) {
-      if (job === this.readJob) this.historyError = error instanceof Error ? error.message : String(error);
+      if (job !== this.readJob) return;
+      const message = error instanceof Error ? error.message : String(error);
+      if (restore?.cursor && !this.historyScope.q?.trim() && message.includes('History changed.')) {
+        this.readJob = undefined;
+        return this.loadHistory(this.historyScope, page, locate, { commitId: restore.commitId });
+      }
+      this.historyError = message;
     } finally {
       if (job === this.readJob) {
         this.readJob = undefined;
@@ -158,23 +212,47 @@ class CheckoutStore {
     this.readJob = undefined;
     this.historyLoading = false;
   }
+  restoreHistorySelection(scope: Record<string, string>, page: number, id?: string | null) {
+    if (!this.history || this.historyLoading || this.historyError || this.historyPage !== page ||
+      Object.keys({ ...this.historyScope, ...scope }).some(key => (this.historyScope[key] ?? '') !== (scope[key] ?? ''))) return false;
+    const selected = id && this.history.rows.find(row => row.id === id);
+    if (id && !selected) return false;
+    this.activeCommit = selected || (id === undefined ? this.history.rows[0] : null) || null;
+    return true;
+  }
   selectCommit(commit: CommitRow) { this.activeCommit = commit; }
   async selectFile(path: string, area: 'unstaged' | 'staged' = 'unstaged') {
-    const client = this.client;
-    const request = ++this.patchRequest;
     this.selectedFile = path;
     this.selectedArea = area;
     this.activePatch = '';
     this.activePatchToken = '';
+    this.patchError = '';
     preferences.rememberCheckout(this.id, { diff: { file: path, area } });
+    if (!path) {
+      this.patchRequest++;
+      this.patchLoading = false;
+      return;
+    }
+    await this.reloadPatch();
+  }
+  private async reloadPatch() {
+    const { client, selectedFile: path, selectedArea: area } = this;
+    const request = ++this.patchRequest;
+    const current = () => client === this.client && request === this.patchRequest &&
+      path === this.selectedFile && area === this.selectedArea;
+    this.patchLoading = !this.activePatchToken;
     try {
       const snapshot = await client.getWorktreeSnapshot(path, area);
-      if (client !== this.client || request !== this.patchRequest) return;
+      if (!current()) return;
+      this.patchError = '';
       this.activePatch = snapshot.text;
       this.activePatchToken = snapshot.token;
-    }
-    catch (error) {
-      if (client === this.client && request === this.patchRequest) toasts.notifyError(error);
+    } catch (error) {
+      if (!current()) return;
+      this.activePatch = this.activePatchToken = '';
+      this.patchError = error instanceof Error ? error.message : String(error);
+    } finally {
+      if (current()) this.patchLoading = false;
     }
   }
   async trackNetworkProgress<T>(checkout: string | undefined, request: Promise<T>): Promise<T> {
@@ -201,14 +279,47 @@ class CheckoutStore {
       this.poll = window.setTimeout(() => void this.refreshNetworkProgress(), 1200);
     }
   }
-  async stage(path: string) {
-    const client = this.client;
-    const tree = this.status?.tree;
-    if (!tree) return;
-    const snapshot = await client.getWorktreeSnapshot(path, 'unstaged');
-    if (client !== this.client) return;
-    await client.stageFile(path, tree, snapshot.token);
-    await this.refreshAfterFileMutation(client, path);
+  stage(path: string) { return this.changeIndex([path], false, true); }
+  unstage(path: string) { return this.changeIndex([path], true, true); }
+  stageBatch(paths: string[], staged: boolean) { return this.changeIndex(paths, staged, false); }
+
+  async undoStaging() {
+    const entry = this.undoStage;
+    if (!entry || !this.canUndoStaging) throw new Error('The index changed. Review staged files again.');
+    await this.stageBatch(entry.paths, true);
+  }
+
+  private async changeIndex(paths: string[], staged: boolean, single: boolean) {
+    const { client, status, selectedFile: file, selectedArea, activePatchToken } = this;
+    if (!status?.tree || status.currentRef === undefined || status.head === undefined) {
+      throw new Error('The checkout is still loading.');
+    }
+    const { tree, head, currentRef } = status;
+    const area = staged ? 'staged' : 'unstaged';
+    const displayed = selectedArea === area && paths.includes(file);
+    if (displayed && !activePatchToken) throw new Error('Wait for the file preview or refresh before continuing.');
+    const reviewed = displayed ? { file, snapshot: activePatchToken } : undefined;
+    // Only whole files without existing staged edits can be undone by unstaging.
+    const reversible = !staged && paths.every(path => !status.staged?.includes(path));
+    try {
+      let result: { tree?: string };
+      if (single) {
+        const path = paths[0];
+        const token = reviewed?.snapshot ?? (await client.getWorktreeSnapshot(path, area)).token;
+        if (client !== this.client) return;
+        result = staged ? await client.unstageFile(path, tree, token)
+          : await client.stageFile(path, tree, token, { head, currentRef });
+      } else {
+        result = await client.stageBatch({ tree, head, currentRef }, paths, staged, reviewed);
+      }
+      if (this.client !== client) return;
+      this.undoStage = reversible && result.tree ? { paths: [...paths], revision: { tree: result.tree, head, currentRef } } : undefined;
+    } catch (error) {
+      if (client === this.client) await this.refresh();
+      throw error;
+    }
+    await this.refreshAfterFileMutation(client, single ? paths[0] : file);
+    if (!single && this.client === client) toasts.notify(`${staged ? 'Unstaged' : 'Staged'} ${paths.length} ${paths.length === 1 ? 'file' : 'files'}.`, 'success');
   }
   async switchBranch(name: string) {
     const client = this.client;
@@ -228,25 +339,6 @@ class CheckoutStore {
     if (client !== this.client) return;
     await this.refresh();
     if (client === this.client) await this.loadHistory();
-  }
-  async unstage(path: string) {
-    const client = this.client;
-    const tree = this.status?.tree;
-    if (!tree) return;
-    const snapshot = await client.getWorktreeSnapshot(path, 'staged');
-    if (client !== this.client) return;
-    await client.unstageFile(path, tree, snapshot.token);
-    await this.refreshAfterFileMutation(client, path);
-  }
-  async stageBatch(paths: string[], staged: boolean) {
-    const { client, status } = this;
-    if (!status?.tree || status.currentRef === undefined || status.head === undefined) {
-      throw new Error('The checkout is still loading.');
-    }
-    await client.stageBatch({ tree: status.tree, head: status.head, currentRef: status.currentRef }, paths, staged);
-    if (this.client !== client) return;
-    await this.refreshAfterFileMutation(client, this.selectedFile);
-    toasts.notify(`${staged ? 'Unstaged' : 'Staged'} ${paths.length} ${paths.length === 1 ? 'file' : 'files'}.`, 'success');
   }
   async stageHunk(hunk: number) {
     const { client, selectedFile: path, selectedArea, activePatchToken: token } = this;
@@ -293,12 +385,10 @@ class CheckoutStore {
     const request = isOriginalPatch() ? this.patchRequest : undefined;
     await this.refresh();
     if (this.client !== client || request === undefined) return;
-    const stillSelected = this.patchRequest === request && isOriginalPatch();
-    const clearedByRefresh = this.patchRequest === request + 1 && !this.selectedFile;
-    if (!stillSelected && !clearedByRefresh) return;
-    const staged = area === 'staged';
-    const remaining = this.changedFiles.find(file => !file.conflicts && file.path === path && file.staged === staged) ??
-      this.changedFiles.find(file => !file.conflicts && file.path === path);
+    // refresh already reloaded a surviving selection. Follow a file that
+    // moved to the other group only if the user hasn't moved on.
+    if (this.patchRequest !== request + 1 || this.selectedFile) return;
+    const remaining = this.changedFiles.find(file => !file.conflicts && file.path === path);
     if (remaining) await this.selectFile(path, remaining.staged ? 'staged' : 'unstaged');
   }
   async commit(message: string, review?: { checkout: string; revision: CheckoutRevision; mode: '1' | 'message' }) {

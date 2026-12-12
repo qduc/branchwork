@@ -6,11 +6,10 @@ interface GraphPath { from: Point; to: Point; color: number }
 interface GraphRow { lane: number; color: number; paths: GraphPath[] }
 export interface CommitGraph { rows: GraphRow[]; width: number; rowHeight: number }
 
-const rowHeight = 36;
-const center = rowHeight / 2;
 const laneSpacing = 14;
 
-export function computeCommitGraph(commits: CommitRow[]): CommitGraph {
+export function computeCommitGraph(commits: CommitRow[], rowHeight = 36): CommitGraph {
+  const center = rowHeight / 2;
   const remaining = new Set(commits.map(commit => commit.id));
   const rows: GraphRow[] = [];
   let lanes: Lane[] = [];

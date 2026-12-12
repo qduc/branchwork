@@ -47,6 +47,9 @@ export class BranchworkClient {
   }
   getStatus(summary = false) { return this.get<RepoStatus>('status', { summary: summary ? '1' : undefined }); }
   getActionState() { return this.get<ActionSnapshot>('action', { op: 'state' }); }
+  branchSummary() {
+    return this.get<{ head: string; branches: Array<{ ref: string; oid: string; merged: boolean; worktree: string; ahead?: number; behind?: number }> }>('branches', { summary: 1 });
+  }
   getBranches() { return this.get<string[]>('branches'); }
   readHistory(params: Record<string, unknown>) {
     return createCancellableReadJob(this.base('history/cancel'), (signal, requestId) =>
@@ -76,8 +79,8 @@ export class BranchworkClient {
     }, '');
   }
   mutateIndex(op: string, paths: string[], token?: string) { return this.post<{ ok: true }>('index', { op, token }, JSON.stringify(paths)); }
-  stageFile(file: string, tree: string, snapshot: string) { return this.post<{ ok: true }>('index', { op: 'stage-file', file, tree, snapshot }, ''); }
-  unstageFile(file: string, tree: string, snapshot: string) { return this.post<{ ok: true }>('index', { op: 'unstage-file', file, tree, snapshot }, ''); }
+  stageFile(file: string, tree: string, snapshot: string, checkout?: Pick<CheckoutRevision, 'head' | 'currentRef'>) { return this.post<{ ok: true; tree?: string }>('index', { op: 'stage-file', ...checkout, returnTree: 1, file, tree, snapshot }, ''); }
+  unstageFile(file: string, tree: string, snapshot: string) { return this.post<{ ok: true; tree?: string }>('index', { op: 'unstage-file', file, tree, snapshot }, ''); }
   commit(message: string, revision: CheckoutRevision, amend?: '1' | 'message') {
     return this.post<{ ok: true; id: string; currentRef: string | null }>('commit', { ...revision, amend }, message);
   }
@@ -111,8 +114,8 @@ export class BranchworkClient {
       ? this.post<{ ok: true }>('delete-untracked', { ...revision, file: paths[0], token }, '')
       : this.post<{ ok: true }>('delete-untracked', { ...revision, mode: 'apply', token }, paths.join('\0'));
   }
-  stageBatch(revision: CheckoutRevision, paths: string[], staged: boolean) {
-    return this.post<{ ok: true }>('index', { ...revision, op: staged ? 'unstage-batch' : 'stage-batch' }, paths.join('\0'));
+  stageBatch(revision: CheckoutRevision, paths: string[], staged: boolean, reviewed?: { file: string; snapshot: string }) {
+    return this.post<{ ok: true; tree?: string }>('index', { ...revision, ...reviewed, returnTree: staged ? undefined : 1, op: staged ? 'unstage-batch' : 'stage-batch' }, paths.join('\0'));
   }
   reviewFilePatch(area: 'staged' | 'unstaged' | 'working', paths: string[]) {
     return this.post<{ token: string; bytes: number }>('file-patch', { area, mode: 'review' }, paths.join('\0'));

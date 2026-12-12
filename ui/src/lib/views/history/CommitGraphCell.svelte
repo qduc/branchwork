@@ -8,5 +8,5 @@
     {@const middle = (from.y + to.y) / 2}
     <path d={`M ${from.x} ${from.y} C ${from.x} ${middle}, ${to.x} ${middle}, ${to.x} ${to.y}`} class={`lane-${color + 1}`} />
   {/each}
-  <circle cx={row.lane} cy={graph.rowHeight / 2} r="4" class={`lane-${row.color + 1}`} />
+  <circle cx={row.lane} cy={graph.rowHeight / 2} r="3.5" class={`lane-${row.color + 1}`} />
 </svg>
