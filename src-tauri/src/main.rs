@@ -253,18 +253,7 @@ async fn remember_checkout(
         }
         let state = handle.state::<DesktopState>();
         let mut selection = state.selection.lock().map_err(|error| error.to_string())?;
-        if let Some(id) = id
-            .as_ref()
-            .filter(|id| selection.recent.first() != Some(id))
-        {
-            let recent: Vec<_> = std::iter::once(id.clone())
-                .chain(selection.recent.iter().filter(|old| *old != id).cloned())
-                .take(RECENT_LIMIT)
-                .collect();
-            write_recents(&state.recent_file, &recent).map_err(|error| error.to_string())?;
-            selection.recent = recent;
-        }
-        selection.current = id;
+        selection.remember(id, &state.recent_file);
         Ok::<_, String>(())
     })
     .await
@@ -273,14 +262,44 @@ async fn remember_checkout(
     Ok(())
 }
 
-fn write_recents(file: &Path, recent: &[String]) -> io::Result<()> {
-    let temporary = file.with_extension(format!("{}.tmp", std::process::id()));
-    let contents = serde_json::to_vec(recent)?;
-    let result = fs::write(&temporary, contents).and_then(|()| fs::rename(&temporary, file));
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
+impl Selection {
+    fn remember(&mut self, id: Option<String>, file: &Path) {
+        self.current = id;
+        let Some(id) = self.current.as_ref() else { return };
+        if self.recent.first() == Some(id) {
+            return;
+        }
+        self.recent.retain(|old| old != id);
+        self.recent.insert(0, id.clone());
+        self.recent.truncate(RECENT_LIMIT);
+        // The menu cache is optional. Reveal must still follow the active
+        // checkout and Open Recent must reflect this session if saving fails.
+        if let Err(error) = write_recents(file, &self.recent) {
+            eprintln!("Could not save recent repositories: {error}");
+        }
     }
-    result
+}
+
+fn read_recents(file: &Path) -> Vec<String> {
+    match fs::read(file) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+            eprintln!("Could not read recent repositories: {error}");
+            Vec::new()
+        }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => {
+            eprintln!("Could not read recent repositories: {error}");
+            Vec::new()
+        }
+    }
+}
+
+fn write_recents(file: &Path, recent: &[String]) -> io::Result<()> {
+    let parent = file.parent().ok_or_else(|| io::Error::other("Missing app data directory."))?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    serde_json::to_writer(&mut temporary, recent)?;
+    temporary.persist(file)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -317,6 +336,31 @@ fn schedule_menu_refresh(app: &AppHandle) {
     }
 }
 
+fn recent_label(repo: &Repository) -> String {
+    // Wide GTK menus can hide their parent menu and clip the checkout name.
+    // For long labels use the containing folder instead of repeating the name.
+    fn compact(text: &str, limit: usize) -> String {
+        let count = text.chars().count();
+        if count <= limit {
+            return text.to_owned();
+        }
+        let edge = limit / 2;
+        let left: String = text.chars().take(edge).collect();
+        let right: String = text.chars().skip(count - edge).collect();
+        format!("{left}…{right}")
+    }
+
+    let name = repo.name.replace(['\r', '\n', '\t'], " ");
+    let path = repo.path.replace(['\r', '\n', '\t'], " ");
+    let label = if name.chars().count() + path.chars().count() > 90 {
+        let parent = Path::new(&path).parent().and_then(Path::to_str).unwrap_or(&path);
+        format!("{}  ({})", compact(&name, 35), compact(parent, 55))
+    } else {
+        format!("{name}  ({path})")
+    };
+    label.replace('&', "&&")
+}
+
 fn refresh_menu(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let state = app.state::<DesktopState>();
     let response = state
@@ -339,10 +383,17 @@ fn refresh_menu(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     drop(selection);
     state.reveal_item.set_enabled(can_reveal)?;
 
+    let labels: Vec<_> = recent.iter().map(|repo| recent_label(repo)).collect();
     let items: Vec<_> = recent
         .into_iter()
-        .map(|repo| {
-            let label = format!("{}  ({})", repo.name, repo.path).replace('&', "&&");
+        .zip(&labels)
+        .map(|(repo, label)| {
+            // Never collapse distinct checkouts into indistinguishable commands.
+            let label = if labels.iter().filter(|other| *other == label).count() > 1 {
+                repo.path.replace('&', "&&")
+            } else {
+                label.clone()
+            };
             MenuItem::with_id(
                 app,
                 format!("{RECENT_PREFIX}{}", repo.id),
@@ -416,14 +467,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let workspace =
         DesktopWorkspace::open(data.join("workspace"), None).map_err(io::Error::other)?;
     let recent_file = data.join("recent.json");
-    let recent = match fs::read(&recent_file) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-            eprintln!("Could not read recent repositories: {error}");
-            Vec::new()
-        }),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => return Err(error.into()),
-    };
+    let recent = read_recents(&recent_file);
 
     let open = MenuItem::with_id(app, OPEN, "Open Repository…", true, Some("CmdOrCtrl+O"))?;
     let recent_menu = Submenu::new(app, "Open Recent", false)?;
@@ -530,4 +574,46 @@ fn main() {
         .setup(setup)
         .run(tauri::generate_context!())
         .expect("run Branchwork");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_labels_fit_long_unicode_names_and_escape_menu_mnemonics() {
+        let mut repo = Repository {
+            id: "one".into(),
+            name: "A&B".into(),
+            path: "/home/A&B".into(),
+        };
+        assert_eq!(recent_label(&repo), "A&&B  (/home/A&&B)");
+        repo.name = format!("start-{}-end", "東京".repeat(75));
+        repo.path = format!("/home/{}\nfolder/{}", "x".repeat(100), repo.name);
+        let label = recent_label(&repo);
+        assert!(label.starts_with("start-") && label.contains("-end  (/home/"));
+        assert!(label.ends_with(" folder)") && !label.contains('\n'));
+        assert!(label.chars().count() <= 94);
+    }
+
+    #[test]
+    fn menu_selection_survives_an_unavailable_recents_cache() {
+        let data = tempfile::tempdir().unwrap();
+        let file = data.path().join("recent.json");
+        fs::create_dir(&file).unwrap();
+        let mut selection = Selection { current: None, recent: read_recents(&file) };
+
+        selection.remember(Some("one".into()), &file);
+        selection.remember(Some("two".into()), &file);
+        assert_eq!(selection.current.as_deref(), Some("two"));
+        assert_eq!(selection.recent, ["two", "one"]);
+        selection.remember(None, &file);
+        assert_eq!(selection.current, None);
+        assert_eq!(selection.recent, ["two", "one"]);
+        assert!(file.is_dir());
+
+        fs::remove_dir(&file).unwrap();
+        selection.remember(Some("one".into()), &file);
+        assert_eq!(read_recents(&file), ["one", "two"]);
+    }
 }

@@ -35,4 +35,22 @@ describe('workspace registry', () => {
     expect(workspaceStore.repos).toEqual([]);
     expect(localStorage.getItem('branchwork.last-checkout')).toBeNull();
   });
+
+  it('rechecks only the previously unavailable repository when it is opened again', async () => {
+    const repo = { id: 'restored', name: 'Restored', path: '/restored' };
+    let error: string | null = 'Folder missing';
+    const fetch = vi.fn(async (path: string) => Response.json(path.includes('summary=restored')
+      ? { ...repo, error, checkedAt: 1 }
+      : { repos: [repo], canAdd: true }));
+    vi.stubGlobal('fetch', fetch);
+    await workspaceStore.load();
+    await vi.waitFor(() => expect(workspaceStore.checking).toBe(false));
+    expect(workspaceStore.unavailable(repo.id)).toBe(true);
+
+    error = null;
+    fetch.mockClear();
+    workspaceStore.includeRepository(repo.id);
+    await vi.waitFor(() => expect(workspaceStore.unavailable(repo.id)).toBe(false));
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/workspace?summary=restored', expect.anything());
+  });
 });

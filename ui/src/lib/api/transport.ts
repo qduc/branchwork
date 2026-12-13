@@ -24,9 +24,13 @@ export async function transportFetch(path: string, options: RequestInit = {}): P
   return new Response(body, { status: result.status, headers: { 'Content-Type': result.mime } });
 }
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 export async function requestJson<T>(path: string, options: RequestInit = {}): Promise<T> {
   const response = await transportFetch(path, options);
-  if (!response.ok) throw new Error((await response.text()) || response.statusText);
+  if (!response.ok) throw new ApiError((await response.text()) || response.statusText, response.status);
   return response.status === 204 ? (undefined as T) : response.json() as Promise<T>;
 }
 

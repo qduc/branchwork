@@ -16,9 +16,14 @@ afterEach(() => {
 it('moves focus and selection together and lets Shift+F10 open the focused commit menu', async () => {
   const onselect = vi.fn();
   const { container } = render(CommitTable, { rows, selected: 'b', onselect, onaction: vi.fn() });
-  const buttons = container.querySelectorAll<HTMLButtonElement>('.commit-row');
+  const buttons = container.querySelectorAll<HTMLElement>('.commit-row');
+  expect(screen.getByRole('grid', { name: 'Commit history' })).toBeTruthy();
+  expect(screen.getAllByRole('columnheader')).toHaveLength(4);
+  expect(buttons[1].querySelectorAll('[role=gridcell]')).toHaveLength(4);
   expect([...buttons].map(button => button.tabIndex)).toEqual([-1, 0, -1]);
   buttons[1].focus();
+  await fireEvent.keyDown(buttons[1], { key: ' ' });
+  expect(onselect).toHaveBeenLastCalledWith(rows[1]);
   await fireEvent.keyDown(buttons[1], { key: 'ArrowDown' });
   expect(document.activeElement).toBe(buttons[2]);
   expect(onselect).toHaveBeenLastCalledWith(rows[2]);

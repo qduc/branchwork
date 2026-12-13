@@ -1,9 +1,11 @@
 mod index_ops;
 mod stashes;
 mod rewrite;
+mod integration_paths;
 mod network;
 mod inspect;
 mod actions;
+mod merge;
 mod clone_repo;
 mod worktrees;
 mod workspace;
@@ -152,11 +154,14 @@ fn read_cancellable_git_stream<T>(
     Ok(value)
 }
 fn with_input(repo: &Path, args: &[&str], input: &[u8]) -> Result<String> {
-    let mut child = cmd(repo).args(args).stdin(Stdio::piped()).stdout(Stdio::piped())
+    checked(output_with_input(cmd(repo).args(args), input)?)
+}
+fn output_with_input(command: &mut Command, input: &[u8]) -> Result<Output> {
+    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped())
         .stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     let written = child.stdin.take().unwrap().write_all(input);
-    let result = checked(child.wait_with_output().map_err(|e| e.to_string())?)?;
-    written.map_err(|e| e.to_string())?;
+    let result = child.wait_with_output().map_err(|e| e.to_string())?;
+    if result.status.success() { written.map_err(|e| e.to_string())?; }
     Ok(result)
 }
 fn nul_list(data: &str) -> Vec<String> {
@@ -296,6 +301,15 @@ fn comparison(repo: &Path, id: &str, parent: Option<&str>) -> Result<String> {
         Ok,
     )
 }
+fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(path)
+    }
+    #[cfg(not(unix))]
+    fs::create_dir(path)
+}
 fn safe_file(name: &str) -> Result<&str> {
     if name.is_empty() || name.contains('\0') ||
         !Path::new(name).components().all(|c| matches!(c, Component::Normal(p) if !p.eq_ignore_ascii_case(".git"))) {
@@ -308,9 +322,15 @@ fn diff_args() -> Vec<&'static str> {
         "--no-color", "--submodule=short", "--unified=3"]
 }
 fn exact_file_pathspecs(path: &str) -> [String; 2] {
-    // A literal Git pathspec also matches a directory's descendants. Exclude
-    // those when reviewing a file that was replaced by a directory.
-    [format!(":(top,literal){path}"), format!(":(top,exclude,literal){path}/")]
+    // A literal path can match descendants when a file becomes a directory.
+    // Excluding "path/" also excludes a submodule at path, so match only
+    // descendants and keep any glob characters in the filename literal.
+    let mut escaped = String::with_capacity(path.len());
+    for c in path.chars() {
+        if matches!(c, '\\' | '*' | '?' | '[' | ']') { escaped.push('\\'); }
+        escaped.push(c);
+    }
+    [format!(":(top,literal){path}"), format!(":(top,exclude,glob){escaped}/**")]
 }
 fn use_file_pathspecs<'a>(args: &mut Vec<&'a str>, pathspecs: &'a [String]) {
     args.insert(0, "--no-literal-pathspecs");
@@ -347,6 +367,7 @@ struct Status {
     unstaged_codes: String,
     new: Vec<String>,
     staged_count: usize,
+    unmerged: bool,
     changed_count: usize,
     tracked_changes: bool,
 }
@@ -361,6 +382,12 @@ fn read_status(repo: &Path, file: Option<&str>, ignore_dirty_submodules: bool) -
 }
 fn read_status_command(command: Command, file: Option<&str>, ignore_dirty_submodules: bool) -> Result<Status> {
     scan_status(command, file, ignore_dirty_submodules, true)
+}
+// Unmerged XY codes describe the two sides of a conflict, not a
+// resolution in the index. Keep the toolbar and merge review in sync.
+fn staged_change(index: u8, worktree: u8) -> bool {
+    !matches!((index, worktree),
+        (b' ' | b'?' | b'U', _) | (_, b'U') | (b'A', b'A') | (b'D', b'D'))
 }
 fn scan_status(
     mut command: Command, file: Option<&str>, ignore_dirty_submodules: bool, include_paths: bool,
@@ -388,7 +415,11 @@ fn scan_status(
             } else {
                 changed.tracked((*index == b'D').then_some(path));
             }
-            status.staged_count += usize::from(staged);
+            if staged_change(*index, *worktree) {
+                status.staged_count += 1;
+            } else if staged {
+                status.unmerged = true;
+            }
             status.tracked_changes |= !new && (staged || unstaged);
             if include_paths {
                 let path = std::str::from_utf8(path).map_err(|_| "This view requires UTF-8 text.")?;
@@ -409,6 +440,56 @@ fn scan_status(
 }
 fn tree(repo: &Path) -> Result<String> {
     Ok(run(repo, &["write-tree"])?.trim().to_owned())
+}
+
+fn copy_index(source: &Path, destination: &Path) -> io::Result<()> {
+    let metadata = match fs::symlink_metadata(source) {
+        // A new checkout may not have an index yet. Git expects an absent file, not an empty one.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+        Ok(meta) if meta.is_symlink() => fs::metadata(source)?,
+        Ok(meta) => meta,
+    };
+    if !metadata.is_file() {
+        return Err(io::Error::other("Expected a regular Git index file."));
+    }
+    let mut index = fs::File::open(source)?;
+    let mut copy = fs::File::create_new(destination)?;
+    io::copy(&mut index, &mut copy)?;
+    // Git detects same-size edits made in the index's timestamp window using this mtime.
+    copy.set_modified(index.metadata()?.modified()?)
+}
+
+// Even with optional locks disabled, write-tree locks its index to cache the result.
+// Both reads must see the same staging, including when another program runs git add.
+fn status_snapshot(repo: &Path) -> Result<(Status, String)> {
+    // --path-format=absolute resolves the final symlink, hiding a dangling index link.
+    let path = run(repo, &["rev-parse", "--git-path", "index"])?;
+    let source = repo.join(path.trim_end_matches('\n'));
+    let temp = std::path::absolute(env::temp_dir()).map_err(|e| e.to_string())?;
+    // Don't report our own snapshot as an untracked file when TMPDIR is in this checkout.
+    // Use canonical paths only for the comparison: Git needs ordinary Windows paths.
+    let parent = if temp.canonicalize().map_err(|e| e.to_string())?.starts_with(repo) {
+        source.parent().ok_or("Missing Git index directory.")?
+    } else { &temp };
+    let scratch = rewrite::PreviewDir::create_in(parent)?;
+    let index = scratch.0.join("index");
+    copy_index(&source, &index).map_err(|e| format!("Could not copy the Git index for review: {e}"))?;
+    // Keep any cache update local to the copy and don't fire a post-index-change hook.
+    let mut hooks = std::ffi::OsString::from("core.hooksPath=");
+    hooks.push(&scratch.0);
+    let snapshot = || {
+        let mut git = cmd(repo);
+        git.env("GIT_INDEX_FILE", &index)
+            .args(["-c", "core.splitIndex=false", "-c"]).arg(&hooks);
+        git
+    };
+    let status = read_status_command(snapshot(), None, false)?;
+    // Conflicts still need to be inspectable, but have no committable tree.
+    let staged = if status.unmerged { String::new() } else {
+        checked(snapshot().arg("write-tree").output().map_err(|e| e.to_string())?)?.trim().to_owned()
+    };
+    Ok((status, staged))
 }
 
 #[derive(PartialEq, Eq)]
@@ -435,7 +516,7 @@ fn reviewed_commit_checkout(repo: &Path, request: &Request) -> Result<CommitChec
         head: request.get("head")?.to_owned(),
     };
     if tree(repo)? != request.get("tree")? {
-        return Err("The staged changes have changed. Review them before committing.".into());
+        return Err("Staged files changed. Review them before committing.".into());
     }
     if commit_checkout(repo)? != reviewed {
         return Err("The branch or HEAD changed. Refresh and review the staged changes before committing.".into());
@@ -493,7 +574,7 @@ fn with_patch_args<T>(repo: &Path, file: &str, area: &str, read: impl FnOnce(&[&
     let s = status_for(repo, Some(file))?;
     let mut args = diff_args();
     match area {
-        "staged" if s.staged.iter().any(|s| s == file) => args.push("--cached"),
+        "staged" if s.staged.iter().any(|s| s == file) => args.extend(["--cached", "--ignore-submodules=none"]),
         "unstaged" if s.unstaged.iter().any(|s| s == file) => {
             if s.new.iter().any(|s| s == file) {
                 args.extend(["--no-index", "--", "/dev/null", untracked_diff_path(repo, file)?]);
@@ -626,7 +707,7 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
         network::dismiss_progress(repo);
         return Ok(answer(JSON, "{\"ok\":true}".into()));
     }
-    // These reads call `git write-tree`, which also locks the index to update its cache.
+    // Keep full reviews consistent across Branchwork's multi-step mutations.
     let snapshots_index = match r.path.as_str() {
         "/api/status" => r.query.get("summary").is_none_or(|mode| mode != "1"),
         "/api/commit" => r.query.get("amend").is_some_and(|mode| mode == "1"),
@@ -648,7 +729,7 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
     match (r.method.as_str(), r.path.as_str()) {
         ("GET" | "POST", "/api/action") => actions::handle(repo, &r),
         ("GET", "/api/network-progress") => Ok(answer(JSON, network::progress(repo))),
-        ("GET" | "POST", "/api/network") => { if r.method=="POST" {actions::require_idle(repo)?;} Ok(answer(JSON, network::api(repo,&r)?)) },
+        ("GET" | "POST", "/api/network") => network::handle(repo, &r),
         ("GET" | "POST", "/api/rewrite") => rewrite::handle(repo,&r),
         ("GET" | "POST", "/api/stashes") => stashes::handle(repo,&r),
         ("GET" | "POST", "/api/discard-unstaged") => index_ops::discard_unstaged(repo,&r),
@@ -670,6 +751,9 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
                 run(repo, &["show-ref", "--verify", "--quiet", &reference]).is_err() {
                 return Err("Choose an existing local branch.".into());
             }
+            if actions::current_ref(repo).is_empty() {
+                actions::protect_detached_head(repo, &actions::head(repo)?, &revision(repo, &reference)?)?;
+            }
             run(repo, &["switch", "--no-guess", "--no-overwrite-ignore", "--", name])?;
             Ok(answer(JSON, "{\"ok\":true}".into()))
         }
@@ -685,6 +769,16 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
             let checked = run(repo, &["check-ref-format", "--branch", name])?;
             if checked.strip_suffix('\n') != Some(name) { return Err("Enter a literal branch name.".into()); }
             if r.query.get("switch").is_some_and(|value| value == "1") {
+                let current = actions::current_ref(repo);
+                let head = actions::head(repo)?;
+                if (r.query.contains_key("head") || r.query.contains_key("currentRef"))
+                    && (r.get("head")? != head || r.get("currentRef")? != current) {
+                    return Ok(Response { kind: TEXT, code: "412 Precondition Failed",
+                        data: b"The checkout changed. Review the starting point before switching branches.".to_vec() });
+                }
+                if current.is_empty() {
+                    actions::protect_detached_head(repo, &head, &at)?;
+                }
                 run(repo, &["switch", "--no-track", "--no-overwrite-ignore", "-c", name, &at])?;
             } else {
                 run(repo, &["branch", "--no-track", "--", name, &at])?;
@@ -736,11 +830,11 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
         ("GET", "/api/status") => {
             let summary = r.query.get("summary").is_some_and(|mode| mode == "1");
             let checkout = if summary { None } else { Some(commit_checkout(repo)?) };
-            let s = if summary { scan_status(cmd(repo), None, false, false)? } else { status(repo)? };
+            let (s, staged_tree) = if summary {
+                (scan_status(cmd(repo), None, false, false)?, String::new())
+            } else { status_snapshot(repo)? };
             let name = repo.file_name().unwrap_or_default().to_string_lossy();
             let (branch, details) = if let Some(checkout) = checkout {
-                // Unmerged index entries have no writable tree. The UI may still inspect them.
-                let staged_tree = tree(repo).unwrap_or_default();
                 if checkout != commit_checkout(repo)? {
                     return Err("The checkout changed while loading staged changes. Refresh to review them.".into());
                 }
@@ -893,9 +987,10 @@ fn route(workspace: &workspace::Workspace, mut request: Request) -> Result<Respo
 
     if let Some(scoped) = request.path.strip_prefix("/r/") {
         let (id, suffix) = scoped.split_once('/').unwrap_or((scoped, ""));
-        if request.method == "GET" && suffix.is_empty() {
-            workspace.get(Some(id))?;
-            return frontend_response("/index.html").ok_or_else(|| "Frontend bundle is not available.".into());
+        if request.method == "GET" && !id.is_empty() && suffix.is_empty() {
+            // The shell provides recovery when a bookmark outlives its checkout.
+            // Every repository API below still validates the registered checkout.
+            return Ok(frontend_response("/index.html").unwrap_or_else(not_found));
         }
         if !suffix.starts_with("api/") { return Ok(not_found()); }
         let checkout = workspace.get(Some(id))?;
@@ -913,6 +1008,20 @@ fn route(workspace: &workspace::Workspace, mut request: Request) -> Result<Respo
         return api(workspace, &checkout.root, request);
     }
     Ok(not_found())
+}
+
+#[test]
+fn stale_browser_bookmark_opens_the_shell_but_cannot_read_or_write_a_checkout() {
+    let workspace = workspace::Workspace::open(None, None, None, false).unwrap();
+    let request = |method: &str, path: &str| {
+        route(&workspace, request_target(method.to_owned(), path, vec![]).unwrap())
+    };
+    let shell = request("GET", "/r/repo-missing/?view=changes").unwrap();
+    let index = request("GET", "/index.html").unwrap();
+    assert_eq!(shell.code, index.code);
+    assert_eq!(shell.data, index.data);
+    assert!(request("GET", "/r/repo-missing/api/status").is_err());
+    assert!(request("POST", "/r/repo-missing/api/commit").is_err());
 }
 
 fn handle(mut stream: TcpStream, workspace: &workspace::Workspace, only_local: bool) -> io::Result<()> {

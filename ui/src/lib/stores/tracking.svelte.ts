@@ -1,3 +1,4 @@
+import { readSetting, saveSetting } from './storage';
 import { BranchworkClient } from '../api/client';
 import type { NetworkReview } from '../types/git';
 import { checkoutStore as store } from './checkout.svelte';
@@ -36,11 +37,15 @@ class Tracking {
     this.snapshot = undefined;
     this.state = ref && head ? 'loading' : 'unavailable';
     this.fetched = undefined;
-    if (!id || !ref || !head) return;
+    if (!id || !ref || !head) {
+      this.interval = 0;
+      return;
+    }
     try {
       const info = await new BranchworkClient(id).networkReview(ref, true);
       if (request !== this.request) return;
       if (!info.current || info.oid !== head) {
+        this.interval = 0;
         this.state = info.oid === head && !info.remote ? 'untracked' : 'unavailable';
         return;
       }
@@ -50,16 +55,21 @@ class Tracking {
       this.snapshot = info;
       this.fetched = this.times.get(scope);
       this.state = 'ready';
-      const saved = Number(localStorage.getItem('branchwork.fetch.' + scope));
+      const saved = Number(readSetting('branchwork.fetch.' + scope));
       this.interval = info.fetchIdentity && fetchIntervals.some(value => value === saved) ? saved : 0;
     } catch {
-      if (request === this.request) this.state = 'unavailable';
+      if (request === this.request) {
+        this.state = 'unavailable';
+        this.interval = 0;
+      }
     }
   }
 
   schedule(minutes: number) {
     if (!this.canSchedule || !fetchIntervals.some(value => value === minutes)) return;
-    localStorage.setItem('branchwork.fetch.' + this.scope, String(minutes));
+    if (!saveSetting('branchwork.fetch.' + this.scope, String(minutes))) {
+      toasts.notify('The fetch schedule changed for this window only. The previous schedule may resume next time.', 'warning');
+    }
     this.interval = minutes;
   }
 
@@ -68,6 +78,15 @@ class Tracking {
     this.failure = '';
     this.fetched = Date.now();
     this.times.set(this.scope, this.fetched);
+  }
+
+  remoteFetch(checkout: string, ref: string, remote: string) {
+    const review = this.snapshot;
+    if (!review?.fetch || review.remote !== remote || this.scope !== key(checkout, ref, review)) return;
+    const scope = this.scope;
+    return () => {
+      if (this.scope === scope) this.record(checkout, ref);
+    };
   }
 
   async fetch(automatic = false) {
@@ -93,6 +112,8 @@ class Tracking {
       if (id === store.id && scope === this.scope) {
         this.failure = error instanceof Error ? error.message : String(error);
         if (!automatic) toasts.notifyError(error);
+        // A changed tip or URL invalidates the old ticket. Retry with a fresh local review.
+        await store.refreshAfterOperation(id);
       }
     } finally { this.fetching = false; }
   }

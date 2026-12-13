@@ -52,6 +52,14 @@ it('saves a checkout layout and resets to personal defaults without changing che
   await fireEvent.click(screen.getByRole('button', { name: 'Load layout' }));
   await fireEvent.change(screen.getByRole('combobox', { name: 'Saved layouts' }), { target: { value: 'Triage' } });
   await fireEvent.click(screen.getByRole('button', { name: 'Delete layout' }));
+  expect(screen.getByText('Delete “Triage”?')).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Saved layouts' }));
+  expect(preferences.customLayoutNames('one')).toEqual(['Release', 'Triage']);
+  await fireEvent.click(screen.getByRole('button', { name: 'Delete layout' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Confirm deletion' }));
+  expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Saved layouts' }));
   expect(preferences.customLayoutNames('one')).toEqual(['Release']);
   expect(onview).toHaveBeenCalledTimes(2);
   expect(onview).toHaveBeenLastCalledWith('changes');
@@ -78,6 +86,9 @@ it('updates a mounted pane when a layout supersedes keyboard resizing', async ()
   vi.spyOn(root, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1000, 600));
 
   expect(first.style.width).toContain('360px');
+  const resize = screen.getByRole('button', { name: 'Resize panes' });
+  expect(await fireEvent.keyDown(resize, { key: 'ArrowLeft', altKey: true })).toBe(true);
+  expect(first.style.width).toContain('360px');
   await fireEvent.keyDown(screen.getByRole('button', { name: 'Resize panes' }), { key: 'ArrowRight' });
   expect(first.style.width).toContain('376px');
   await fireEvent.dblClick(screen.getByRole('button', { name: 'Resize panes' }));
@@ -87,6 +98,24 @@ it('updates a mounted pane when a layout supersedes keyboard resizing', async ()
   expect(first.style.width).toContain('440px');
   await fireEvent.keyDown(screen.getByRole('button', { name: 'Resize panes' }), { key: 'Enter' });
   expect(first.style.width).toContain('300px');
+});
+
+it.each([true, false])('explains and honors the splitter limits and resets (horizontal=%s)', async horizontal => {
+  const pane = createRawSnippet(() => ({ render: () => '<span>Preview</span>' }));
+  const { container } = render(SplitPanes, { first: pane, second: pane, storageKey: 'changes', horizontal });
+  vi.spyOn(container.querySelector('.split-panes')!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1000, 600));
+  const resize = screen.getByRole('button', { name: 'Resize panes', description: /Home and End.*Enter or Space/ });
+  expect(resize.title).toMatch(/Home and End.*Enter or Space/);
+  const arrows = horizontal ? 'ArrowLeft ArrowRight' : 'ArrowUp ArrowDown';
+  expect(resize.getAttribute('aria-keyshortcuts')).toBe(arrows + ' Home End Enter Space');
+  resize.focus();
+  await fireEvent.keyDown(resize, { key: 'Home' });
+  expect(preferences.paneWidths.changes).toBe(horizontal ? 220 : 180);
+  await fireEvent.keyDown(resize, { key: 'End' });
+  expect(preferences.paneWidths.changes).toBe(horizontal ? 820 : 420);
+  expect(await fireEvent.keyDown(resize, { key: ' ' })).toBe(false);
+  expect(preferences.paneWidths.changes).toBeUndefined();
+  expect(document.activeElement).toBe(resize);
 });
 
 it('uses defaults for missing or invalid saved layout values', async () => {
@@ -115,4 +144,62 @@ it('uses defaults for missing or invalid saved layout values', async () => {
   expect(reopened.drawerCollapsed).toBe(false);
   expect(reopened.paneWidths).toEqual({ changes: 450 });
   expect(reopened.logColumns).toEqual({ hash: false, author: true, date: true });
+});
+
+it('distinguishes temporary layout changes from saved ones and retries after storage recovers', async () => {
+  const id = 'limited';
+  preferences.setLayoutCheckout(id);
+  render(LayoutModal, { open: true, checkoutId: id, view: 'history', onview: vi.fn() });
+  const save = async (value: string) => {
+    const name = screen.getByRole('textbox', { name: 'Layout name' });
+    await fireEvent.input(name, { target: { value } });
+    await fireEvent.submit(name.closest('form')!);
+  };
+  await save('Original');
+  expect(screen.getByText('Saved “Original”.')).toBeTruthy();
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Full', 'QuotaExceededError');
+  });
+  await fireEvent.click(screen.getByRole('button', { name: 'Delete layout' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Confirm deletion' }));
+  expect(screen.getByRole('alert').textContent).toMatch(/may return/);
+  expect(screen.queryByText('Deleted “Original”.')).toBeNull();
+  expect(preferences.customLayoutNames(id)).toEqual([]);
+  await save('Working');
+  expect(screen.getByRole('alert').textContent).toMatch(/lost when you reload/);
+  expect(screen.queryByText('Saved “Working”.')).toBeNull();
+  expect(preferences.customLayoutNames(id)).toEqual(['Working']);
+  full.mockRestore();
+
+  vi.resetModules();
+  const { preferences: other } = await import('../stores/preferences.svelte');
+  expect(other.customLayoutNames(id)).toEqual(['Original']);
+  other.saveCustomLayout(id, 'Other window');
+  await save('Recovered');
+  expect(screen.getByText('Saved “Recovered”.')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  vi.resetModules();
+  const { preferences: reopened } = await import('../stores/preferences.svelte');
+  expect(reopened.customLayoutNames(id)).toEqual(['Other window', 'Working', 'Recovered']);
+});
+
+it('preserves changes in other tabs without restoring their deleted layouts', async () => {
+  preferences.saveCustomLayout('alpha', 'Old');
+  vi.resetModules();
+  const { preferences: other } = await import('../stores/preferences.svelte');
+  preferences.deleteCustomLayout('alpha', 'Old');
+  preferences.saveCustomLayout('alpha', 'New');
+  other.saveCustomLayout('beta', 'Second');
+  expect(other.customLayoutNames('alpha')).toEqual(['New']);
+  expect(preferences.saveCustomLayout('beta', 'Second')).toBe('duplicate');
+  const denied = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new DOMException('Disabled', 'SecurityError');
+  });
+  expect(preferences.saveCustomLayout('alpha', 'Temporary')).toBe('temporary');
+  expect(preferences.customLayoutNames('alpha')).toEqual(['New', 'Temporary']);
+  denied.mockRestore();
+  vi.resetModules();
+  const { preferences: reopened } = await import('../stores/preferences.svelte');
+  expect(reopened.customLayoutNames('alpha')).toEqual(['New']);
+  expect(reopened.customLayoutNames('beta')).toEqual(['Second']);
 });

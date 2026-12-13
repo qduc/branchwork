@@ -11,6 +11,20 @@ pub(super) fn head(repo: &Path) -> Result<String> {
     Ok(checked(out)?.trim().to_owned())
 }
 
+pub(super) fn referenced_commit(repo: &Path, oid: &str) -> Result<bool> {
+    Ok(!run(repo, &[
+        "for-each-ref", "--count=1", "--contains", oid,
+        "refs/heads", "refs/tags", "refs/remotes", "refs/branchwork/backups",
+    ])?.is_empty())
+}
+
+pub(super) fn protect_detached_head(repo: &Path, current: &str, target: &str) -> Result<()> {
+    if current != target && !current.is_empty() && !referenced_commit(repo, current)? {
+        return Err("This detached commit could be lost. Create a branch at HEAD before switching.".into());
+    }
+    Ok(())
+}
+
 fn git_dir(repo: &Path) -> Result<PathBuf> {
     Ok(PathBuf::from(run(repo, &["rev-parse", "--absolute-git-dir"])?.trim_end_matches('\n')))
 }
@@ -128,6 +142,38 @@ fn containing_tips<'a>(repo: &Path, target: &str, mut tips: HashSet<&'a str>) ->
     if written.is_ok() && read.is_ok() && (tips.is_empty() || status.success()) { Some(containing) } else { None }
 }
 
+// MERGE_HEAD can list several parents or name annotated tags. Peel all
+// captured objects in one call. Local tips annotate IDs, never select them.
+fn merge_sources(repo: &Path, marker: &[u8], refs: Option<&str>) -> String {
+    let ids = std::str::from_utf8(marker).unwrap_or_default().lines().collect::<Vec<_>>();
+    if ids.is_empty() || !ids.iter().all(|id| full_oid(id)) { return "[]".into(); }
+    let revisions = ids.iter().map(|id| format!("{id}^{{commit}}")).collect::<Vec<_>>();
+    let mut args = vec!["rev-parse", "--revs-only"];
+    args.extend(revisions.iter().map(String::as_str));
+    let commits = run(repo, &args).unwrap_or_default();
+    if commits.lines().count() != ids.len() || !commits.lines().all(full_oid) { return "[]".into(); }
+    let local;
+    let refs = if let Some(refs) = refs { refs } else {
+        local = run(repo, &["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads"])
+            .unwrap_or_default();
+        &local
+    };
+    let sources = commits.lines().map(|oid| {
+        let mut names = refs.lines().filter_map(|line| {
+            let (reference, _) = line.split_once('\0')?;
+            let (_, target) = line.rsplit_once('\0')?;
+            if target != oid { return None; }
+            reference.strip_prefix("refs/heads/")
+        });
+        let branch = match (names.next(), names.next()) {
+            (Some(name), None) => json(name),
+            _ => "null".into(),
+        };
+        format!("{{\"oid\":{},\"branch\":{branch}}}", json(oid))
+    }).collect::<Vec<_>>();
+    format!("[{}]", sources.join(","))
+}
+
 fn state(repo: &Path, r: &Request) -> Result<Response> {
     let include_branches = !r.query.get("scope").is_some_and(|scope| scope == "operation");
     let refs = if include_branches { branch_refs(repo, &[])? } else { String::new() };
@@ -162,9 +208,15 @@ fn state(repo: &Path, r: &Request) -> Result<Response> {
     } else { None };
     let recovery = if recoverable(&active) {
         let include_index = !r.query.get("recovery").is_some_and(|mode| mode == "availability");
-        let (stamp, token) = recovery_review(repo, &active, &head, &current, include_index)?;
-        format!("{{\"stamp\":{},\"token\":{},\"abort\":true,\"continue\":{},\"skip\":{}}}",
-            json(&stamp), token.as_deref().map_or("null".into(), json), conflicts.is_empty(), active != "merge")
+        let review = recovery_review(repo, &active, &head, &current, include_index)?;
+        let stopped = review.token.as_ref().and_then(|_| recovery::replayed_revision(repo, &active)).unwrap_or_default();
+        let merge = if active == "merge" && include_index {
+            let sources = merge_sources(repo, &review.merge_head, include_branches.then_some(refs.as_str()));
+            format!(",\"mergeHeads\":{sources},\"staged\":{}", strings(&review.staged))
+        } else { String::new() };
+        format!("{{\"stamp\":{},\"token\":{},\"abort\":true,\"continue\":{},\"skip\":{},\"paths\":{},\"stopped\":{}{merge}}}",
+            json(&review.stamp), review.token.as_deref().map_or("null".into(), json), conflicts.is_empty(), active != "merge",
+            strings(&review.paths), json(stopped.trim()))
     } else { "null".into() };
     let branches = if unchanged { "null".into() } else { branch_targets(&refs, |_| true) };
     Ok(answer(JSON, format!("{{\"operation\":{},\"rebasing\":{},\"head\":{},\"currentRef\":{},\"branchVersion\":{},\"branches\":{},\"localBranches\":{},\"remoteBranches\":{},\"conflicts\":{},\"cherryPickHead\":{},\"recovery\":{}}}",
@@ -183,6 +235,7 @@ fn abort_cherry_pick(repo: &Path, r: &Request) -> Result<()> {
         picked != r.get("cherryPickHead")? || head(repo)? != r.get("head")? {
         return Err("The cherry-pick changed. Refresh and review it again.".into());
     }
+    recovery::guard_recovery(repo, "cherry-pick", "--abort")?;
     execute(repo, &["cherry-pick", "--abort"], None)
 }
 
@@ -220,9 +273,12 @@ fn clean_tracked(repo: &Path) -> Result<()> {
     Ok(())
 }
 
-fn reset_mixed(repo: &Path, target: &str) -> Result<()> {
-    let out = cmd(repo).args(["diff", "--cached", "--quiet", "--"]).status().map_err(|e| e.to_string())?;
-    if !out.success() { return Err("Review and commit or unstage your staged changes before a mixed reset.".into()); }
+fn reset_if_index_clean(repo: &Path, target: &str, keep_staged: bool) -> Result<()> {
+    // A diff preference can hide a staged submodule pointer that mixed reset would replace.
+    let out = cmd(repo).args(["diff", "--cached", "--quiet", "--ignore-submodules=none", "--"])
+        .status().map_err(|e| e.to_string())?;
+    if !out.success() { return Err("Commit or unstage your staged changes before moving HEAD.".into()); }
+    if keep_staged { return execute(repo, &["reset", "--soft", target], None); }
     execute(repo, &["reset", "--mixed", target, "--"], None)
 }
 
@@ -270,7 +326,7 @@ fn delete_local_branch(repo: &Path, name: &str, target: &str, head: &str, checko
 fn mutate(repo: &Path, r: &Request, op: &str) -> Result<()> {
     require_idle(repo)?;
     let current = head(repo)?;
-    if current.is_empty() { return Err("Create the first commit before using this action.".into()); }
+    if current.is_empty() && op != "switch" { return Err("Create the first commit before using this action.".into()); }
     if current != r.get("head")? { return Err("HEAD changed. Refresh and review this action again.".into()); }
     let checkout = current_ref(repo);
     if let Ok(expected) = r.get("currentRef") {
@@ -279,6 +335,9 @@ fn mutate(repo: &Path, r: &Request, op: &str) -> Result<()> {
     let reference = r.get("ref")?;
     let target = action_revision(repo, reference)?;
     if target != r.get("oid")? { return Err("The selected revision moved. Refresh and review this action again.".into()); }
+    if checkout.is_empty() && matches!(op, "switch" | "checkout") {
+        protect_detached_head(repo, &current, &target)?;
+    }
     let body = std::str::from_utf8(&r.body).map_err(|_| "Enter UTF-8 text.")?;
     if body.contains('\0') { return Err("Invalid text.".into()); }
     match op {
@@ -302,7 +361,7 @@ fn mutate(repo: &Path, r: &Request, op: &str) -> Result<()> {
                 return execute(repo, &["commit", "--amend", "--only", "--allow-empty", "--file=-"], Some(&r.body));
             }
             let parent = revision_parent(repo, &target)?;
-            reset_mixed(repo, &parent)
+            reset_if_index_clean(repo, &parent, r.get("keepStaged") == Ok("1"))
         }
         "fixup" | "squash" => {
             if run(repo, &["merge-base", "--is-ancestor", &target, &current]).is_err() {
@@ -317,7 +376,7 @@ fn mutate(repo: &Path, r: &Request, op: &str) -> Result<()> {
             let flag = format!("--{op}={target}");
             execute(repo, &["commit", "--no-edit", &flag], None)
         }
-        "reset-mixed" => reset_mixed(repo, &target),
+        "reset-mixed" => reset_if_index_clean(repo, &target, false),
         "reset-soft" => execute(repo, &["reset", "--soft", &target], None),
         "rename" => {
             let old = local_branch(repo, reference)?;
@@ -336,7 +395,7 @@ fn mutate(repo: &Path, r: &Request, op: &str) -> Result<()> {
             }
             clean_tracked(repo)?;
             match op {
-                "merge" => execute(repo, &["merge", "--no-edit", "--no-autostash", "--no-overwrite-ignore", &target], None),
+                "merge" => merge::apply(repo, &checkout, &current, &target, false, r),
                 "rebase" => {
                     rewrite::guard_rebase_checkout(repo, &current, &target)?;
                     execute(repo, &["rebase", "--no-autostash", "--no-update-refs", &target], None)
@@ -345,13 +404,20 @@ fn mutate(repo: &Path, r: &Request, op: &str) -> Result<()> {
                     let mut args = vec![op];
                     if op == "revert" { args.push("--no-edit"); }
                     let lineage = run(repo, &["rev-list", "--parents", "-n", "1", &target, "--"])?;
+                    let mut parent = 1;
                     if lineage.split_whitespace().count() > 2 {
                         let mainline = r.get("mainline").map_err(|_| "Choose a mainline parent to act on a merge commit.")?;
-                        if mainline.parse::<usize>().ok().filter(|n| *n > 0 && *n < lineage.split_whitespace().count()).is_none() {
-                            return Err("Invalid mainline parent number.".into());
-                        }
+                        parent = mainline.parse::<usize>().ok().filter(|n| *n > 0 && *n < lineage.split_whitespace().count())
+                            .ok_or("Invalid mainline parent number.")?;
                         args.extend(["--mainline", mainline]);
                     }
+                    rewrite::guard_ignored_paths(repo, if op == "revert" { "Revert" } else { "Cherry-pick" }, || {
+                        match lineage.split_whitespace().nth(parent) {
+                            Some(base) if op == "revert" => integration_paths::patch(repo, &target, base),
+                            Some(base) => integration_paths::patch(repo, base, &target),
+                            None => integration_paths::series(repo, &[&target], op == "revert"),
+                        }
+                    })?;
                     args.push(&target);
                     execute(repo, &args, None)
                 }
@@ -489,6 +555,9 @@ fn commit_series(repo: &Path, r: &Request, op: &str) -> Result<Response> {
     }
     clean_tracked(repo)?;
     if applying {
+        rewrite::guard_replay_paths(repo, "Applying the series", || {
+            integration_paths::series(repo, &commits.iter().map(String::as_str).collect::<Vec<_>>(), action == "revert")
+        })?;
         let mut args = vec![action];
         if action == "revert" { args.push("--no-edit"); }
         args.push("--");

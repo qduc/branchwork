@@ -1,13 +1,14 @@
 <script lang="ts">
   import { BranchworkClient, type CheckoutRevision, type DiscardHunkSnapshot } from '../../api/client';
   import { tick } from 'svelte';
-  import { Maximize2, Minimize2 } from '@lucide/svelte';
+  import { ArrowLeftRight, Maximize2, Minimize2 } from '@lucide/svelte';
   import { checkoutStore } from '../../stores/checkout.svelte';
   import { preferences } from '../../stores/preferences.svelte';
   import IconButton from '../../components/ui/IconButton.svelte';
   import SplitPanes from '../../components/ui/SplitPanes.svelte';
   import ChangedFilesPane from './ChangedFilesPane.svelte';
   import CommitComposer from './CommitComposer.svelte';
+  import SwitchRecovery from './SwitchRecovery.svelte';
   import DiffViewer from '../diff/DiffViewer.svelte';
   import DiscardConfirmModal from '../../modals/DiscardConfirmModal.svelte';
   import DiscardHunkModal from '../../modals/DiscardHunkModal.svelte';
@@ -24,7 +25,7 @@
   const filter = $derived(query.trim().toLowerCase());
   let filesPane = $state<HTMLDivElement>();
   let diffPane = $state<HTMLDivElement>();
-  let pending = $state(false);
+  const pending = $derived(checkoutStore.staging);
   let expanded = $state(false);
   let expandedOpener: HTMLElement | undefined;
   let maximized = $state<HTMLDivElement>();
@@ -43,14 +44,18 @@
   });
   let previousPreview = $state<{ patch: string; file: string; staged: boolean }>();
   const untracked = $derived(checkoutStore.status?.untracked?.includes(checkoutStore.selectedFile));
-  const editingLocked = $derived(pending || checkoutStore.busy || !!checkoutStore.action?.operation);
+  const reviewingUnstaged = $derived(!!reviewArea && !checkoutStore.action?.operation && checkoutStore.selectedArea === 'unstaged');
+  const editingLocked = $derived(reviewingUnstaged || checkoutStore.busy || !!checkoutStore.action?.operation);
   const unstagedPaths = $derived(new Set(checkoutStore.changedFiles.filter(file => !file.staged && !file.conflicts).map(file => file.path)));
   const visibleFiles = $derived(checkoutStore.changedFiles.filter(file =>
     file.path.toLowerCase().includes(filter) &&
     (!reviewArea || checkoutStore.action?.operation || (file.staged && (reviewArea !== 'partial' || unstagedPaths.has(file.path))))
   ));
+  const partial = $derived(unstagedPaths.has(checkoutStore.selectedFile) &&
+    checkoutStore.changedFiles.some(file => file.staged && file.path === checkoutStore.selectedFile));
   const previewVisible = $derived(visibleFiles.some(file =>
-    !file.conflicts && file.path === checkoutStore.selectedFile && file.staged === (checkoutStore.selectedArea === 'staged')
+    !file.conflicts && file.path === checkoutStore.selectedFile &&
+      (file.staged === (checkoutStore.selectedArea === 'staged') || (reviewingUnstaged && partial))
   ));
   const showPrevious = $derived(previousPreview && (!filter && !reviewArea || visibleFiles.some(file =>
     file.path === previousPreview?.file && file.staged === previousPreview.staged
@@ -120,7 +125,7 @@
 
   async function reviewStaged(partial = false) {
     const staged = checkoutStore.changedFiles.filter(file => file.staged && (!partial || unstagedPaths.has(file.path)));
-    const current = checkoutStore.selectedArea === 'staged' ? staged.find(file => file.path === checkoutStore.selectedFile) : undefined;
+    const current = staged.find(file => file.path === checkoutStore.selectedFile);
     const file = current ?? staged[0];
     if (!file) return;
     previousPreview = undefined;
@@ -140,7 +145,7 @@
     discard = {
       client: new BranchworkClient(id),
       snapshot: { file, hunk, snapshot, tree: status.tree, head: status.head, currentRef: status.currentRef },
-      subtitle: `${status.repo} · ${status.branch}`
+      subtitle: checkoutStore.operationLabel(status)
     };
   }
 
@@ -158,6 +163,14 @@
 </script>
 
 {#snippet expandButton()}
+  {#if partial && !showPrevious}
+    {@const other = checkoutStore.selectedArea === 'staged' ? 'unstaged' : 'staged'}
+    {@const label = `Show ${other} changes for ${checkoutStore.selectedFile}`}
+    <button type="button" class="switch-area" title={label} aria-label={label}
+      onclick={() => checkoutStore.selectFile(checkoutStore.selectedFile, other)}>
+      <ArrowLeftRight size={14} /><span>Show {other}</span>
+    </button>
+  {/if}
   {#if expanded}<IconButton label="Restore diff" onclick={closeExpanded}><Minimize2 size={15} /></IconButton>
   {:else}<IconButton label="Expand diff" onclick={expandDiff}><Maximize2 size={15} /></IconButton>{/if}
 {/snippet}
@@ -176,7 +189,7 @@
       patch={checkoutStore.activePatch}
       file={checkoutStore.selectedFile}
       readingKey={JSON.stringify([checkoutStore.id, checkoutStore.selectedFile, checkoutStore.selectedArea])}
-      loading={checkoutStore.patchLoading}
+      loading={checkoutStore.patchLoading} {pending}
       error={checkoutStore.patchError}
       staged={checkoutStore.selectedArea === 'staged'}
       onstage={editingLocked ? undefined : (hunk) => checkoutStore.selectedArea === 'staged' ? checkoutStore.unstageHunk(hunk) : checkoutStore.stageHunk(hunk)}
@@ -185,18 +198,35 @@
       toolbarTail={expandButton}
     />
   {:else}
-    <p class="preview-empty">Select a shown file to preview its changes.</p>
+    {#if checkoutStore.status?.changedCount === 0 && !checkoutStore.blockedSwitch && !checkoutStore.action?.operation}
+      {#if checkoutStore.status.head === ''}
+        <p class="preview-empty">Add a file to this checkout, then stage it here to make your first commit on {checkoutStore.status.branch}.</p>
+      {:else}
+        <p class="preview-empty">No local changes on {checkoutStore.status.branch}.
+          <button class="button sm secondary" onclick={() => onaction('stashes')}>Review stashes…</button>
+        </p>
+      {/if}
+    {:else}
+      <p class="preview-empty">Select a shown file to preview its changes.</p>
+    {/if}
   {/if}
 {/snippet}
 
 <section class="view changes-view">
+  <SwitchRecovery {onaction} {pending} />
   <SplitPanes storageKey="changes" initial={310} horizontal>
     {#snippet first()}<div class="changes-stack" bind:this={filesPane}>
       <ChangedFilesPane {onaction} ondelete={reviewDelete} ondiscard={(paths) => discardFiles = { checkout: checkoutStore.id, paths }}
         onexpand={expandDiff} onselect={() => previousPreview = undefined}
         onkeeppreview={(preview) => previousPreview = preview}
-        {visibleFiles} bind:query={() => query, setQuery} bind:reviewArea bind:pending />
-      {#if !checkoutStore.action?.operation}<CommitComposer {onaction} {pending} onreviewstaged={reviewStaged} />{/if}
+        {visibleFiles} bind:query={() => query, setQuery} bind:reviewArea>
+        {#snippet composer(shownStaged)}
+          {#if !checkoutStore.action?.operation}
+            <CommitComposer {shownStaged} {onaction} {pending} onreviewstaged={reviewStaged}
+              oncommitted={() => { reviewArea = null; previousPreview = undefined; }} />
+          {/if}
+        {/snippet}
+      </ChangedFilesPane>
     </div>{/snippet}
     {#snippet second()}
       <div class="worktree-diff" bind:this={diffPane}>
@@ -215,7 +245,7 @@
 {#if discard && discard.client.checkout === checkoutStore.id}
   {@const review = discard}
   <DiscardHunkModal {...review} onclose={() => { if (discard === review) discard = undefined; }}
-    ondiscard={() => checkoutStore.refreshAfterDiscard(review.client.checkout ?? '', [review.snapshot.file])} />
+    onrefresh={() => checkoutStore.refreshAfterDiscard(review.client.checkout ?? '', [review.snapshot.file])} />
 {/if}
 {#if discardFiles && discardFiles.checkout === checkoutStore.id}
   {@const review = discardFiles}
@@ -223,6 +253,10 @@
 {/if}
 
 <style>
+  .switch-area { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 6px; border-radius: 4px; color: var(--color-accent); white-space: nowrap; }
+  .switch-area span { min-width: 14ch; text-align: left; }
+  .switch-area:hover { background: var(--color-selection); }
+  @container patch (max-width: 690px) { .switch-area span { display: none; } }
   .changes-stack, .worktree-diff {
     display: flex;
     flex-direction: column;

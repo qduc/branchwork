@@ -1,8 +1,10 @@
 <script lang="ts">
   import { FolderGit2, FolderOpen, GitFork, Play } from '@lucide/svelte';
-  import { onDestroy, tick } from 'svelte';
+  import { tick } from 'svelte';
   import Button from '../../components/ui/Button.svelte';
   import { workspaceStore } from '../../stores/workspace.svelte';
+  import { chooseNativeDirectory, isNative } from '../../api/transport';
+  import { selectFolderName, underParent } from './destination';
 
   /** The sample needs one folder path, so it is asked for in place rather than in a dialog. */
   let { onopen, onclone, begincheckout }: { onopen: () => void; onclone: () => void; begincheckout: () => (id: string) => void } = $props();
@@ -11,8 +13,32 @@
   let busy = $state(false);
   let error = $state('');
   let field = $state<HTMLInputElement>();
-  let live = true;
-  onDestroy(() => { live = false; });
+  let pickedParent = '';
+  let picking = $state(false);
+  async function chooseParent() {
+    picking = true;
+    error = '';
+    try {
+      const selection = await chooseNativeDirectory('sample-parent', destination);
+      if (!selection) return;
+      const next = underParent(selection, destination, pickedParent, 'branchwork-sample');
+      pickedParent = selection.path;
+      destination = next.destination;
+      await tick();
+      if (field?.isConnected) selectFolderName(field, next.start);
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      picking = false;
+      field?.focus();
+    }
+  }
+  async function cancelSample() {
+    sampling = false;
+    error = '';
+    await tick();
+    document.getElementById('welcome-sample')?.focus();
+  }
 
   async function showSample() {
     begincheckout();
@@ -22,16 +48,22 @@
   }
   async function createSample(event: SubmitEvent) {
     event.preventDefault();
-    if (busy || !destination.trim()) return;
+    if (busy || picking || !destination.trim()) return;
     const finish = begincheckout();
     busy = true;
     error = '';
     try {
       const result = await workspaceStore.action('sample', destination) as unknown as { id: string };
-      if (live) finish(result.id);
+      // The refreshed list replaces this card. The launcher checks whether
+      // the original navigation request still owns the workspace.
+      finish(result.id);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+      await tick();
+      if (error && document.activeElement === document.body) field?.focus();
+    }
   }
 </script>
 
@@ -55,15 +87,19 @@
   </div>
   {#if sampling}
     <form class="sample-form" aria-label="Try a sample repository" onsubmit={createSample}>
-      <label>New sample folder
-        <input bind:this={field} bind:value={destination} placeholder="/path/to/branchwork-sample" required disabled={busy}
-          onkeydown={(event) => { if (event.key === 'Escape' && !busy) { event.preventDefault(); sampling = false; error = ''; } }} />
-      </label>
-      <p class="hint">Example history, a branch and a working-tree change, with its own Git identity.</p>
+      <div class="sample-path">
+        <label>New sample folder
+          <input bind:this={field} bind:value={destination} placeholder={isNative() ? 'Full path to a new folder' : '/path/to/branchwork-sample'} required disabled={busy} readonly={picking}
+            oninput={() => error = ''}
+            onkeydown={(event) => { if (event.key === 'Escape' && !busy && !picking) { event.preventDefault(); void cancelSample(); } }} />
+        </label>
+        {#if isNative()}<Button onclick={chooseParent} disabled={busy || picking}>Choose parent…</Button>{/if}
+      </div>
+      <p class="hint">Explore two commits and practice staging one of two README edits. The sample uses its own Git identity.</p>
       {#if error}<p class="sample-error" role="alert">{error}</p>{/if}
       <div class="sample-actions">
-        <Button onclick={() => { sampling = false; error = ''; }} disabled={busy}>Cancel</Button>
-        <Button type="submit" variant="primary" disabled={busy || !destination.trim()}>{busy ? 'Creating…' : 'Create sample'}</Button>
+        <Button onclick={cancelSample} disabled={busy || picking}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={busy || picking || !destination.trim()}>{busy ? 'Creating…' : 'Create sample'}</Button>
       </div>
     </form>
   {/if}
@@ -72,7 +108,7 @@
 <style>
   .launcher-welcome {
     display: grid;
-    min-height: 320px;
+    min-height: 100%;
     align-content: center;
     justify-items: center;
     gap: 8px;
@@ -93,7 +129,9 @@
   h2 { font-size: 20px; line-height: 1.3; }
   p { color: var(--color-muted); }
   .sample-form { display: grid; gap: 8px; width: min(420px, 100%); margin-top: 14px; text-align: left; }
-  .sample-form label { display: grid; gap: 4px; font-size: 12px; color: var(--color-muted); }
+  .sample-path { display: flex; align-items: end; gap: 6px; }
+  .sample-form label { display: grid; flex: 1; min-width: 0; gap: 4px; font-size: 12px; color: var(--color-muted); }
+  .sample-form input { width: 100%; min-width: 0; }
   .sample-form .hint { font-size: 12px; }
   .sample-error { color: var(--color-red); font-size: 12px; white-space: pre-wrap; }
   .sample-actions { display: flex; justify-content: flex-end; gap: 8px; }

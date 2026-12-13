@@ -1,9 +1,11 @@
 <script lang="ts">
+  import type { OpenCommitDiff } from '../../stores/diffTabs.svelte';
   import { untrack } from 'svelte';
   import { savedInspector, type InspectorState } from '../../stores/historySession';
   import { copyText } from '../../clipboard';
   import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
   import { commitActions } from '../../git/commitActions';
+  import { logRowHeights, preferences } from '../../stores/preferences.svelte';
   import { checkoutStore } from '../../stores/checkout.svelte';
   import { FileCode2, Copy, MoreHorizontal, FolderSearch } from '@lucide/svelte';
   import type { CommitRow, PagedFilesResponse } from '../../types/git';
@@ -14,13 +16,16 @@
   import FileStatusBadge from '../../components/ui/FileStatusBadge.svelte';
   import IconButton from '../../components/ui/IconButton.svelte';
   import PaginationBar from '../../components/ui/PaginationBar.svelte';
-  let { openSelectedDiff = $bindable(), checkoutId, commit, onaction, ondiff, onstate }: {
+  let { openSelectedDiff = $bindable(), checkoutId, commit, onaction, ondiff, onstate, onauthor, onpath, busy }: {
     openSelectedDiff?: () => void;
     checkoutId: string;
+    busy: boolean;
+    onauthor: (author: string) => void;
+    onpath: (path: string) => void;
     commit: CommitRow | null;
     onaction: (action: string) => void;
     onstate?: (commit: string, state: InspectorState, record: boolean) => void;
-    ondiff: (id: string, path: string, parent?: string, oldPath?: string, pin?: boolean) => void;
+    ondiff: OpenCommitDiff;
   } = $props();
   // The parent keys the inspector by the exact inspected commit.
   const saved = untrack(() => commit && savedInspector(checkoutId, commit.id));
@@ -35,6 +40,24 @@
   let loading = $state(false);
   let error = $state('');
   let activePath = $state(saved?.path ?? '');
+  let fileList = $state<HTMLDivElement>();
+  let pendingFocus: Element | null = null;
+  const visibleFile = $derived(files?.files.find(item => item.path === activePath) ?? files?.files[0]);
+  export function focusFiles() {
+    if (loading) {
+      // Move out of the Log immediately, so a quick Down cannot change commits.
+      fileList?.focus();
+      pendingFocus = document.activeElement;
+      return;
+    }
+    (fileList?.querySelector<HTMLButtonElement>('[aria-current="true"]') ?? fileList?.querySelector<HTMLButtonElement>('button[data-path]'))?.focus();
+  }
+  $effect(() => {
+    if (!files || loading) return;
+    fileList?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' });
+    if (pendingFocus && pendingFocus === document.activeElement) focusFiles();
+    pendingFocus = null;
+  });
   function remember(record = false) {
     if (commitId) onstate?.(commitId, { query, directory, parent, page, path: activePath }, record);
   }
@@ -45,19 +68,19 @@
   }
   $effect(() => {
     const id = commit?.id;
-    const file = activePath ? files?.files.find(item => item.path === activePath) : files?.files[0];
-    openSelectedDiff = id && file && !loading ? () => ondiff(id, file.path, parent, file.oldPath) : undefined;
+    const file = visibleFile;
+    openSelectedDiff = id && file && !loading && !busy ? () => ondiff({ id, file: file.path, parent, oldPath: file.oldPath }) : undefined;
     return () => { openSelectedDiff = undefined; };
   });
   const commitId = $derived(commit?.id);
   $effect(() => {
     const client = new BranchworkClient(checkoutId);
     const id = commitId;
-    let cancelled = false;
-    if (id) void client.getCommitParents(id, true)
-      .then(value => { if (!cancelled) parents = value; })
+    const controller = new AbortController();
+    if (id) void client.getCommitParents(id, true, controller.signal)
+      .then(value => { if (!controller.signal.aborted) parents = value; })
       .catch(() => {});
-    return () => { cancelled = true; };
+    return () => controller.abort();
   });
   $effect(() => {
     if (!commitId) return;
@@ -81,16 +104,18 @@
   function navigateFiles(event: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const file = event.currentTarget;
-    if (event.key === 'ArrowLeft') file.closest('.history-view')?.querySelector<HTMLButtonElement>('.commit-row.selected')?.focus();
-    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      const rows = Array.from(file.closest('.commit-files')?.querySelectorAll<HTMLButtonElement>('button[data-path]') ?? []);
-      rows[rows.indexOf(file) + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+    if (event.key === 'ArrowLeft') file.closest('.history-view')?.querySelector<HTMLElement>('.commit-row.selected')?.focus();
+    else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      const rows = Array.from(fileList?.querySelectorAll<HTMLButtonElement>('button[data-path]') ?? []);
+      const index = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 :
+        rows.indexOf(file) + (event.key === 'ArrowDown' ? 1 : -1);
+      rows[index]?.focus();
     } else return;
     event.preventDefault();
   }
   async function copy() { if (commitId) await copyText(commitId, 'Commit ID'); }
 </script>
-<section class="commit-inspector">
+<section class="commit-inspector" inert={busy}>
   {#if commit}
     {@const selected = commit}
     <SplitPanes storageKey="commit-details" ratio={0.70}>
@@ -114,31 +139,52 @@
               {#if directory}<button type="button" onclick={() => { directory = folderInput = ''; page = 0; remember(); }}>Clear</button>{/if}
             </form>
           {/if}
-          <SearchInput bind:value={query} label="Find changed files" placeholder="Find file" oninput={(value) => { query = value; page = 0; remember(); }} />
-          <div class="commit-files">
+          <SearchInput bind:value={query} label="Find changed files" placeholder="Find file" onkeydown={event => {
+            if (event.isComposing) return;
+            if (event.key === 'Enter' || event.key === 'ArrowDown') {
+              event.preventDefault();
+              focusFiles();
+            } else if (event.key === 'Escape' && query) {
+              event.preventDefault();
+              query = ''; page = 0; remember();
+            }
+          }} oninput={(value) => { query = value; page = 0; remember(); }} />
+          <div class="commit-files" style:--row-height={`${logRowHeights[preferences.rowDensity]}px`} role="region" aria-label="Changed files list" tabindex="-1" bind:this={fileList}>
             {#if loading}<p class="empty-inline">Loading files…</p>
             {:else if error}<p class="empty-inline" role="alert">{error}</p>
             {:else if files}
               {#each files.files as file (file.path)}
                 {@const slash = file.path.lastIndexOf('/')}
+                {@const path = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
                 <ActionContextMenu label={file.path} items={[
-                  { label: 'Show diff', action: () => { selectPath(file.path); ondiff(selected.id, file.path, parent, file.oldPath); } },
-                  { label: 'Open in pinned tab', action: () => { selectPath(file.path); ondiff(selected.id, file.path, parent, file.oldPath, true); } },
+                  { label: 'Show diff', action: () => { selectPath(file.path); ondiff({ id: selected.id, file: file.path, parent, oldPath: file.oldPath }); } },
+                  { label: 'Open in pinned tab', action: () => { selectPath(file.path); ondiff({ id: selected.id, file: file.path, parent, oldPath: file.oldPath }, 'pin'); } },
+                  { label: 'Filter log by this path', action: () => onpath(file.path) },
                   { label: 'Copy path', action: () => copyText(file.path, 'Path') }
                 ]}>
-                <button data-path={file.path} title={file.path} aria-current={activePath === file.path}
+                <button data-path={file.path} title={path}
+                  aria-current={activePath === file.path} tabindex={visibleFile === file ? 0 : -1}
                   onfocus={() => selectPath(file.path)} onkeydown={navigateFiles}
-                  onclick={() => { selectPath(file.path); ondiff(selected.id, file.path, parent, file.oldPath); }}>
+                  onclick={() => { selectPath(file.path); ondiff({ id: selected.id, file: file.path, parent, oldPath: file.oldPath }); }}>
 
                   <FileCode2 size={14} />
                   <span class="file-name" class:added={file.status?.includes('A')} class:deleted={file.status?.includes('D')}>
-                    {file.oldPath ? `${file.oldPath} → ${file.path}` : file.path.slice(slash + 1)}
+                    {file.oldPath ? path : file.path.slice(slash + 1)}
                   </span>
-                  {#if !file.oldPath && slash >= 0}<span class="file-dir">{file.path.slice(0, slash)}</span>{/if}
+                  {#if !file.oldPath && slash >= 0}<span class="file-dir"><bdi dir="ltr">{file.path.slice(0, slash)}</bdi></span>{/if}
                   <FileStatusBadge status={file.status} />
                 </button>
                 </ActionContextMenu>
-              {:else}<p class="empty-inline">No changed files.</p>{/each}
+              {:else}
+                <p class="empty-inline" role="status">
+                  {#if query || directory}
+                    No files match.
+                    <button class="clear-filters" onclick={() => {
+                      query = folderInput = directory = ''; page = 0; remember();
+                    }}>Clear file filters</button>
+                  {:else}No changed files.{/if}
+                </p>
+              {/each}
             {/if}
           </div>
           {#if files && files.pages > 1}
@@ -152,14 +198,14 @@
           <div class="commit-tools">
             <span class="hash">{selected.id.slice(0, 12)}</span>
             <IconButton label="Copy commit ID" size="sm" onclick={copy}><Copy size={14} /></IconButton>
-            <ActionContextMenu label="Commit actions" items={commitActions(selected.id, checkoutStore.status?.head, onaction)}>
+            <ActionContextMenu label="Commit actions" items={commitActions(selected.id, checkoutStore.status?.head, onaction, selected.author, onauthor)}>
               {#snippet children(openAt)}
                 <IconButton label="Commit actions" size="sm" onclick={(event) => openAt(event.currentTarget as HTMLElement)}><MoreHorizontal size={15} /></IconButton>
               {/snippet}
             </ActionContextMenu>
           </div>
           <h2>{selected.subject}</h2>
-          <div class="commit-meta">{selected.author} · {new Date(selected.date).toLocaleString()}</div>
+          <div class="commit-meta"><span>{selected.author}</span><time datetime={selected.date}>{new Date(selected.date).toLocaleString()}</time></div>
           <div class="inline-actions">
             <button onclick={() => onaction(`tree:${selected.id}`)}>Browse tree</button>
             <button onclick={() => onaction('compare')}>Compare</button>
@@ -169,3 +215,9 @@
     </SplitPanes>
   {:else}<p class="empty-inline">Select a commit to inspect it.</p>{/if}
 </section>
+
+<style>
+  .commit-files { flex: 1; min-height: 64px; overflow: auto; }
+  .inspector-list :global(.pagination) { flex: none; padding: 3px 8px; border-top: 1px solid var(--color-line); }
+  .clear-filters { color: var(--color-accent); }
+</style>

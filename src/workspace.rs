@@ -166,7 +166,14 @@ impl Workspace {
             },
             "POST" if !self.can_manage => return Err("Workspace changes are disabled on this server.".into()),
             "POST" => match request.get("op")? {
-                "add" => format!("{{\"id\":{}}}", json(&self.add(&self.selected_directory(request)?)?)),
+                "add" => {
+                    let path = self.selected_directory(request)?;
+                    if let Some(owner) = request.query.get("worktreeOf") {
+                        let source = self.get(Some(owner))?;
+                        worktrees::reviewed_checkout(&source.root, &path, request)?;
+                    }
+                    format!("{{\"id\":{}}}", json(&self.add(&path)?))
+                }
                 "discover" => self.discover(self.selected_directory(request)?)?,
                 "remove" => self.remove(request.get("id")?)?,
                 "clone" => {
@@ -211,9 +218,7 @@ impl Workspace {
     }
 
     pub(super) fn mutation_lock(&self, root: &Path) -> Result<Arc<Mutex<()>>> {
-        let common = run(root, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
-        let path = Path::new(common.strip_suffix('\n').unwrap_or(&common))
-            .canonicalize().map_err(|error| error.to_string())?;
+        let path = common_dir(root)?;
         let mut locks = self.mutation_locks.lock().map_err(|_| "Repository lock registry failed.")?;
         locks.retain(|_, lock| lock.strong_count()>0);
         if let Some(lock) = locks.get(&path).and_then(Weak::upgrade) {
@@ -347,15 +352,24 @@ impl Workspace {
 }
 
 fn create_sample(path: &Path) -> Result<()> {
+    use std::io::Seek;
+
     const NAME: &str = "Branchwork Sample";
     const EMAIL: &str = "sample@example.invalid";
-    let mut folder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        folder.mode(0o700);
-    }
-    folder.create(path).map_err(|error| format!("Could not create the sample folder: {error}"))?;
+    const GUIDE: &str = "
+## Explore the history
+
+1. Open the Log.
+2. Select the first commit to see how this guide started.
+3. Compare it with the next commit to find the new file.
+
+## Make a commit
+
+1. Open Local Changes and select README.md.
+2. Stage one hunk and review the staged diff.
+3. Write a message describing the staged edit and commit it.
+";
+    create_private_dir(path).map_err(|error| format!("Could not create the sample folder: {error}"))?;
 
     let git = |args: &[&str]| {
         let mut command = cmd(path);
@@ -384,14 +398,17 @@ fn create_sample(path: &Path) -> Result<()> {
         git(&["init", "--initial-branch=main", "--template="])?;
         git(&["config", "--local", "user.name", NAME])?;
         git(&["config", "--local", "user.email", EMAIL])?;
-        let mut readme = create_file("README.md", b"# Branchwork sample\n\nA small repository for exploring Git history and changes.\n")?;
+        let initial = format!("# Branchwork sample\n{GUIDE}");
+        let mut readme = create_file("README.md", initial.as_bytes())?;
         git(&["add", "--", "README.md"])?;
         git(&["commit", "-m", "Introduce the sample repository"])?;
         create_file("notes.md", b"# Things to try\n\n- Browse this commit.\n- Compare it with the previous commit.\n")?;
         git(&["add", "--", "notes.md"])?;
         git(&["commit", "-m", "Add Git exercises"])?;
         git(&["branch", "practice"])?;
-        readme.write_all(b"\nThis working-tree change is ready to review or stage.\n")
+        // Keep the title edit and the last step far enough apart to stage independently.
+        let edited = format!("# Branchwork practice guide\n{GUIDE}4. Check that the other hunk is still unstaged.\n");
+        readme.rewind().and_then(|_| readme.write_all(edited.as_bytes()))
             .map_err(|error| error.to_string())?;
         Ok(())
     };
@@ -427,7 +444,13 @@ fn worktree_root(path: &Path) -> Result<PathBuf> {
     directory(Path::new(raw.strip_suffix('\n').unwrap_or(&raw)))
 }
 
-fn validate_checkout(root: &Path) -> Result<()> {
+pub(super) fn common_dir(root: &Path) -> Result<PathBuf> {
+    let common = run(root, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    Path::new(common.strip_suffix('\n').unwrap_or(&common))
+        .canonicalize().map_err(|error| error.to_string())
+}
+
+pub(super) fn validate_checkout(root: &Path) -> Result<()> {
     if directory(root)? != root || worktree_root(root)? != root {
         return Err(format!("{} no longer points to the saved Git checkout.", root.display()));
     }

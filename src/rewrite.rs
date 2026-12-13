@@ -47,10 +47,11 @@ fn inspect(repo: &Path, selected: &str) -> Result<Range> {
 
 // Rewording and squashing keep the exact tree at the tip. Build loose objects
 // first, then compare-and-swap the branch without writing the index or worktree.
-fn rebuild(repo: &Path, range: &Range, squash: bool, message: &str) -> Result<String> {
+fn rebuild(repo: &Path, range: &Range, squash: bool, message: &str) -> Result<(String, String)> {
     let tree = run(repo, &["rev-parse", &format!("{}^{{tree}}", range.head)])?;
     let committer = run(repo, &["var", "GIT_COMMITTER_IDENT"])?;
     let mut parent = range.parent.clone();
+    let mut replacement = None;
     for (i, id) in range.commits.iter().enumerate() {
         let raw = run(repo, &["cat-file", "commit", id])?;
         // Even commits absorbed by a squash need the same metadata checks.
@@ -73,8 +74,9 @@ fn rebuild(repo: &Path, range: &Range, squash: bool, message: &str) -> Result<St
         content.push_str(if i == 0 {message} else {original_message});
         if i == 0 && !content.ends_with('\n') { content.push('\n'); }
         parent = Some(with_input(repo, &["hash-object", "-t", "commit", "-w", "--stdin"], content.as_bytes())?.trim().to_owned());
+        if i == 0 { replacement.clone_from(&parent); }
     }
-    parent.ok_or_else(|| "Empty rewrite range.".into())
+    parent.zip(replacement).ok_or_else(|| "Empty rewrite range.".into())
 }
 
 fn guard_checkout(repo: &Path, range: &Range, action: &str) -> Result<()> {
@@ -84,41 +86,96 @@ fn guard_checkout(repo: &Path, range: &Range, action: &str) -> Result<()> {
             Some(parent) => format!("{parent}..{}", range.head),
             None => range.head.clone(),
         };
-        run(repo, &["log", "--format=", "--no-renames", "--name-only", "-z", &span, "--"])
+        integration_paths::rewrite(repo, &span)
     })
 }
 
 pub(super) fn require_full_checkout(repo: &Path, action: &str) -> Result<()> {
-    let flags = run(repo, &["ls-files", "-v", "-z"])?;
-    if nul_list(&flags).iter().any(|p| p.starts_with('S') || p.as_bytes()[0].is_ascii_lowercase()) {
-        return Err(format!("{action} requires a full checkout without hidden index changes."));
+    check_index_flags(repo, action, false)
+}
+
+pub(super) fn protect_hidden_edits(repo: &Path, action: &str) -> Result<()> {
+    check_index_flags(repo, action, true)
+}
+
+fn check_index_flags(repo: &Path, action: &str, allow_sparse: bool) -> Result<()> {
+    // A sparse index can represent an entire omitted directory with one entry.
+    let flags = run(repo, &["ls-files", "-v", "--sparse", "-z"])?;
+    for entry in flags.split_terminator('\0') {
+        let mark = match entry.as_bytes().first() {
+            Some(b'S' | b's') => "skip-worktree",
+            Some(flag) if flag.is_ascii_lowercase() => "assume-unchanged",
+            _ => continue,
+        };
+        let path = entry.get(2..).ok_or("Invalid Git index entry.")?;
+        if mark == "skip-worktree" {
+            if !allow_sparse {
+                return Err(format!("{action} requires a full checkout. Review the skip-worktree path {path} first."));
+            }
+            // Only a missing path is safe. A symlink (including a broken one)
+            // or a manually hidden file can carry local work despite this flag.
+            if fs::symlink_metadata(repo.join(path.trim_end_matches('/')))
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
+                continue;
+            }
+        }
+        return Err(format!("{action} could discard hidden edits to {path}. Check your work and clear the {mark} flag first."));
     }
     Ok(())
 }
 
-fn guard_ignored_paths(repo: &Path, action: &str, changed: impl FnOnce() -> Result<String>) -> Result<()> {
-    let ignored = nul_list(&run(repo, &["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])?);
-    guard_local_paths(repo, action, "ignored", &ignored, changed)
+pub(super) fn guard_ignored_paths(repo: &Path, action: &str, changed: impl FnOnce() -> Result<String>) -> Result<()> {
+    // Keep large ignored trees collapsed unless the operation writes inside one.
+    let ignored = nul_list(&run(repo, &["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"])?);
+    if ignored.is_empty() { return Ok(()); }
+    let files = changed()?;
+    guard_local_paths(repo, action, "ignored", &ignored, &files)
 }
 
-pub(super) fn guard_local_paths(
-    repo: &Path, action: &str, kind: &str, local: &[String], changed: impl FnOnce() -> Result<String>,
+pub(super) fn guard_untracked_paths(repo: &Path, action: &str, files: &str) -> Result<()> {
+    if files.is_empty() { return Ok(()); }
+    guard_local_paths(repo, action, "untracked", &untracked_paths(repo)?, files)
+}
+
+fn untracked_paths(repo: &Path) -> Result<Vec<String>> {
+    Ok(nul_list(&run(repo, &["ls-files", "-z", "--others", "--exclude-standard"])?))
+}
+
+// An earlier checkout or patch can change .gitignore. Git can then silently
+// replace a file that was untracked when the user reviewed the operation.
+pub(super) fn guard_replay_paths(repo: &Path, action: &str, changed: impl FnOnce() -> Result<String>) -> Result<()> {
+    let untracked = untracked_paths(repo)?;
+    if untracked.is_empty() { return guard_ignored_paths(repo, action, changed); }
+    let files = changed()?;
+    guard_local_paths(repo, action, "untracked", &untracked, &files)?;
+    guard_ignored_paths(repo, action, || Ok(files))
+}
+
+fn guard_local_paths(
+    repo: &Path, action: &str, kind: &str, local: &[String], files: &str,
 ) -> Result<()> {
-    if local.is_empty() { return Ok(()); }
+    if local.is_empty() || files.is_empty() { return Ok(()); }
     let insensitive = run(repo, &["config", "--bool", "--get", "core.ignoreCase"])
         .is_ok_and(|value| value.trim() == "true");
     let normalize = |path: &str| if insensitive { path.to_lowercase() } else { path.to_owned() };
-    let mut paths: Vec<String> = changed()?.split_terminator('\0').filter(|name| !name.is_empty()).map(normalize).collect();
+    let mut paths: Vec<String> = files.split_terminator('\0').filter(|name| !name.is_empty()).map(normalize).collect();
     paths.sort_unstable();
-    for item in local {
+    let overlaps = |item: &str| {
         let normalized = normalize(item.trim_end_matches('/'));
         let prefix = format!("{normalized}/");
         let i = paths.partition_point(|path| path < &prefix);
-        if Path::new(&normalized).ancestors().filter_map(Path::to_str).any(|name| {
+        Path::new(&normalized).ancestors().filter_map(Path::to_str).any(|name| {
             !name.is_empty() && paths.binary_search_by(|path| path.as_str().cmp(name)).is_ok()
-        }) || paths.get(i).is_some_and(|path| path.starts_with(&prefix)) {
-            return Err(format!("{action} could overwrite the {kind} path {item}. Move it before continuing."));
-        }
+        }) || paths.get(i).is_some_and(|path| path.starts_with(&prefix))
+    };
+    for item in local.iter().filter(|item| overlaps(item)) {
+        let children;
+        let path = if kind == "ignored" && item.ends_with('/') {
+            children = run(repo, &["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", item])?;
+            let Some(path) = children.split_terminator('\0').find(|child| overlaps(child)) else { continue; };
+            path
+        } else { item };
+        return Err(format!("{action} could overwrite the {kind} path {path}. Move it before continuing."));
     }
     Ok(())
 }
@@ -136,13 +193,21 @@ pub(super) fn require_unshared(repo: &Path, commit: &str) -> Result<()> {
     Ok(())
 }
 
+// Git's --no-overwrite-ignore protects fast-forwards but a three-way merge
+// can still silently replace ignored files.
+pub(super) fn guard_merge_checkout(repo: &Path, branch: &str, incoming: &str) -> Result<()> {
+    // Git can hard-reset the entire checkout when a three-way merge fails,
+    // even on unrelated paths. merge.ff=false can force this for linear tips.
+    protect_hidden_edits(repo, "Merge")?;
+    guard_ignored_paths(repo, "Merge", || integration_paths::merge(repo, branch, incoming))
+}
+
 pub(super) fn guard_rebase_checkout(repo: &Path, branch: &str, upstream: &str) -> Result<()> {
-    guard_ignored_paths(repo, "Rebase", || {
+    guard_replay_paths(repo, "Rebase", || {
         let mut args = diff_args();
         args.extend(["--name-only", "-z", branch, upstream, "--"]);
         let mut files = run(repo, &args)?;
-        let range = format!("{upstream}..{branch}");
-        files.push_str(&run(repo, &["log", "--format=", "--name-only", "--no-renames", "-m", "-z", &range, "--"])?);
+        files.push_str(&integration_paths::rebase(repo, branch, upstream)?);
         Ok(files)
     })
 }
@@ -194,18 +259,16 @@ pub(super) struct PreviewDir(pub(super) PathBuf);
 
 impl PreviewDir {
     pub(super) fn create() -> Result<Self> {
+        Self::create_in(&env::temp_dir())
+    }
+
+    pub(super) fn create_in(parent: &Path) -> Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .map_err(|e| e.to_string())?.as_nanos();
-        let path = env::temp_dir().join(format!("branchwork-scratch-{}-{time}-{}",
+        let path = parent.join(format!("branchwork-scratch-{}-{time}-{}",
             std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&path).map_err(|e| e.to_string())?;
+        create_private_dir(&path).map_err(|e| e.to_string())?;
         Ok(Self(path))
     }
 
@@ -563,11 +626,14 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
         return apply_sequence(repo, &range, &steps);
     }
     if r.method == "GET" {
-        return Ok(answer(JSON, format!("{{\"eligible\":true,\"head\":{},\"branch\":{},\"count\":{},\"canDrop\":{},\"message\":{}}}",
+        let rows = if r.query.get("op").is_some_and(|op| op == "squash") {
+            format!(",\"rows\":[{}]", sequence_rows(repo, &range)?)
+        } else { String::new() };
+        return Ok(answer(JSON, format!("{{\"eligible\":true,\"head\":{},\"branch\":{},\"count\":{},\"canDrop\":{},\"message\":{}{rows}}}",
             json(&range.head), json(&range.branch), range.commits.len(), range.parent.is_some(), json(range.message.trim_end_matches('\n')))));
     }
     if r.get("head")? != range.head || r.query.get("branch").is_some_and(|b| b != &range.branch) {
-        return Err("The checked-out branch changed. Reopen the rewrite dialog.".into());
+        return Err("The checked-out branch or its tip changed. Review the rewrite again.".into());
     }
     let op = r.get("op")?;
     let selected = range.commits[0].as_str();
@@ -577,10 +643,17 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
         "reword" | "squash" => {
             let message = std::str::from_utf8(&r.body).map_err(|_| "Use a UTF-8 commit message.")?;
             if message.trim().is_empty() || message.contains('\0') { return Err("Enter a commit message.".into()); }
+            // Rebuilding an unchanged message can still replace every descendant's ID.
+            if op == "reword" && message.trim_end_matches(['\r', '\n']).replace("\r\n", "\n")
+                == range.message.trim_end_matches(['\r', '\n']).replace("\r\n", "\n") {
+                return Err("Change the commit message before rewriting history.".into());
+            }
             if op == "squash" && range.commits.len() < 2 { return Err("Choose at least two commits to squash.".into()); }
-            let new = rebuild(repo, &range, op == "squash", message)?;
+            let (new, replacement) = rebuild(repo, &range, op == "squash", message)?;
             let transaction = format!("{backup_line}update {} {new} {}\n", range.branch, range.head);
             with_input(repo, &["update-ref", "-m", &format!("Branchwork: {op} {selected}"), "--stdin"], transaction.as_bytes())?;
+            return Ok(answer(JSON, format!("{{\"backup\":{},\"head\":{},\"replacement\":{}}}",
+                json(&backup), json(&new), json(&replacement))));
         }
         "drop" => {
             let onto = range.parent.as_deref().ok_or("The initial commit cannot be dropped here.")?;

@@ -1,10 +1,11 @@
 <script lang="ts" module>
-  const readingPositions = new Map<string, { header: string; body: string; offset: number }>();
+  const readingPositions = new Map<string, { header: string; body: string; offset: number; changeOffset?: number }>();
 </script>
 
 <script lang="ts">
   import { ChevronDown, ChevronUp, Copy, FileCode2, ListFilter, Search, Undo2, X } from '@lucide/svelte';
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
+  import { createDiffBlock } from './diffBlock';
   import { parsePatch } from '../../git/patch';
   import type { PatchHunk, PatchLine } from '../../git/patch';
   import { preferences } from '../../stores/preferences.svelte';
@@ -14,7 +15,7 @@
 
   type Side = 'before' | 'after';
   let { patch, file = '', readonly = false, staged = false, onstage, ondiscard, onstagelines, inspectBefore = false, oninspect,
-    beforeLabel, afterLabel, loading = false, error = '', toolbarTail, readingKey }: {
+    beforeLabel, afterLabel, pending = false, loading = false, error = '', toolbarTail, readingKey }: {
     patch: string;
     file?: string;
     readonly?: boolean;
@@ -26,6 +27,7 @@
     oninspect?: (side: Side, start: number, end: number) => void;
     beforeLabel?: string;
     afterLabel?: string;
+    pending?: boolean;
     loading?: boolean;
     error?: string;
     toolbarTail?: Snippet;
@@ -37,6 +39,66 @@
   let collapseContext = $state(false);
   let hideWhitespace = $state(false);
   const visibleHunks = $derived(readonly && hideWhitespace ? parsed.hunks.filter(hunk => !isWhitespaceOnly(hunk)) : parsed.hunks);
+
+  // A large diff can contain tens of thousands of interactive line controls.
+  // Mount only the visible layout, including when Auto responds to pane resizing.
+  let width = $state(0);
+  // Keep compact gutters aligned across insertions and digit boundaries.
+  const compact = $derived(width > 0 && width <= 390);
+  const compactGutter = $derived.by(() => {
+    if (!compact) return;
+    let max = 0;
+    for (const hunk of parsed.hunks) {
+      for (const line of hunk.unified) max = Math.max(max, line.oldLine ?? 0, line.newLine ?? 0);
+    }
+    return `${Math.max(3, String(max).length + 1)}ch`;
+  });
+  function measure(node: HTMLElement) {
+    width = node.clientWidth;
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width) width = entry.contentRect.width;
+    });
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  }
+
+  const split = $derived(preferences.diffLayout === 'split' || (preferences.diffLayout === 'auto' && width >= 720));
+
+  // Search and F7 use the complete patch. Append lines a frame at a time,
+  // retrying a pending scroll until its target is mounted or the file changes.
+  // Keep the initial paint small. Once mounted, each static block can be
+  // appended independently without revisiting earlier lines.
+  const blockSize = 320;
+  const batchSize = blockSize * 2;
+  let pendingScroll: (() => void) | undefined;
+  const plan = $derived.by(() => {
+    let lines = 0;
+    const hunks = visibleHunks.map(hunk => {
+      const start = lines;
+      lines += hunk.unified.length;
+      return { hunk, start };
+    });
+    return { lines, hunks };
+  });
+  let limit = $derived(Math.min(plan.lines, blockSize));
+  const rendering = $derived(limit < plan.lines);
+  const displayed = $derived(rendering ? plan.hunks.filter(entry => entry.start < limit) : plan.hunks);
+  $effect(() => {
+    pendingScroll = undefined;
+    const current = plan;
+    if (current.lines <= blockSize) return;
+    let frame = requestAnimationFrame(append);
+    function append() {
+      if (current !== plan) return;
+      limit = Math.min(limit + batchSize, current.lines);
+      if (pendingScroll) void tick().then(() => {
+        if (current === plan && viewport?.isConnected) pendingScroll?.();
+      });
+      if (limit < current.lines) frame = requestAnimationFrame(append);
+    }
+    return () => cancelAnimationFrame(frame);
+  });
 
   function isWhitespaceOnly(hunk: PatchHunk) {
     const before: string[] = [];
@@ -65,31 +127,48 @@
   let findOpen = $state(false);
   let find = $state('');
   const search = $derived(findOpen ? find.toLowerCase() : '');
-  const matchCount = $derived(search ? visibleHunks.reduce((count, hunk) =>
-    count + hunk.unified.filter(line => line.text.toLowerCase().includes(search)).length, 0) : 0);
+  const matchingLines = $derived(search ? visibleHunks.flatMap(hunk =>
+    hunk.unified.filter(line => line.text.toLowerCase().includes(search)).map(line => line.offset)) : []);
+  let matchIndex = $state(0);
+  const binary = $derived(!parsed.hunks.length && parsed.header.some(line => /^Binary files .* differ$/.test(line)));
+  $effect(() => {
+    matchingLines;
+    matchIndex = 0;
+  });
+  $effect(() => {
+    // The batch callback retries after the new rows mount. Subscribing to
+    // rendering here would clear that retry just before the last rows mount.
+    if (matchingLines[matchIndex] !== undefined && viewport) untrack(() => scrollToVisible('.current-match'));
+  });
+
+  function moveMatch(step: number) {
+    if (matchingLines.length) matchIndex = (matchIndex + step + matchingLines.length) % matchingLines.length;
+  }
   const changes = $derived.by(() => {
     const byOffset = new Map<number, number>();
-    let count = 0;
+    const starts: number[] = [];
     for (const hunk of visibleHunks) {
       let inChange = false;
       for (const line of hunk.unified) {
         if (line.kind === 'context') inChange = false;
         if (line.kind !== 'add' && line.kind !== 'del') continue;
-        if (!inChange) count++;
+        if (!inChange) starts.push(line.offset);
         inChange = true;
-        byOffset.set(line.offset, count - 1);
+        byOffset.set(line.offset, starts.length - 1);
       }
     }
-    return { byOffset, count };
+    return { byOffset, starts, count: starts.length };
   });
   let activeChange = $state(-1);
   let viewport: HTMLDivElement;
   let findInput = $state<HTMLInputElement>();
   let findButton: HTMLButtonElement;
+  let findOpener: HTMLElement;
   const oldRevision = $derived(beforeLabel ?? (readonly ? 'Before' : parsed.header.includes('--- /dev/null') ? 'Empty file' : staged ? 'HEAD' : 'Index'));
   const newRevision = $derived(afterLabel ?? (readonly ? 'After' : parsed.header.includes('+++ /dev/null') ? 'Deleted file' : staged ? 'Index' : 'Working tree'));
   let selection = $state<Record<number, number[]>>({});
-  let mutating = $state(false);
+  let applying = $state(false);
+  const mutating = $derived(applying || pending);
   let review = $state<{ side: Side; anchor: number; end: number } | null>(null);
   const first = $derived(review && Math.min(review.anchor, review.end));
   const last = $derived(review && Math.max(review.anchor, review.end));
@@ -102,17 +181,33 @@
     const filtering = readonly && collapseContext;
     file;
     staged;
+    cachedBody = undefined;
     selection = {};
     review = null;
     activeChange = -1;
     let cancelled = false;
     void tick().then(() => {
       if (cancelled || !viewport) return;
+      pendingScroll = undefined;
       const saved = key && currentPatch ? readingPositions.get(key) : undefined;
       const matches = saved && !filtering ? hunks.filter(hunk => hunk.header === saved.header &&
         hunk.unified.map(line => line.raw).join('') === saved.body) : [];
-      const anchor = matches.length === 1 ? hunkElement(matches[0].index) : undefined;
-      viewport.scrollTop = anchor && saved ? hunkTop(anchor) + saved.offset : 0;
+      viewport.scrollTop = 0;
+      if (!saved || matches.length !== 1) return;
+      const restore = () => {
+        const anchor = hunkElement(matches[0].index);
+        const top = anchor ? hunkTop(anchor) + saved.offset : 0;
+        if (rendering && (!anchor || top > viewport.scrollHeight - viewport.clientHeight)) {
+          pendingScroll = restore;
+        } else {
+          pendingScroll = undefined;
+          viewport.scrollTop = top;
+        }
+      };
+      restore();
+      if (readonly && saved.changeOffset !== undefined) {
+        activeChange = changes.byOffset.get(saved.changeOffset) ?? -1;
+      }
     });
     return () => { cancelled = true; };
   });
@@ -125,29 +220,45 @@
     return element.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop;
   }
 
+  function firstVisible(nodes: HTMLCollectionOf<HTMLElement>, top: number) {
+    let low = 0;
+    let high = nodes.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (nodes[middle].getBoundingClientRect().bottom > top) high = middle;
+      else low = middle + 1;
+    }
+    return nodes[low];
+  }
+
+  let cachedBody: { hunk: PatchHunk; text: string } | undefined;
   function rememberPosition() {
-    if (!readingKey || !patch || (readonly && collapseContext)) return;
-    const bottom = viewport.getBoundingClientRect().top;
-    const hunk = visibleHunks.find(entry => {
-      const element = hunkElement(entry.index);
-      return element && element.getBoundingClientRect().bottom > bottom;
-    });
-    const anchor = hunk && hunkElement(hunk.index);
+    if (!viewport?.isConnected || !readingKey || !patch || (readonly && collapseContext)) return;
+    if (pendingScroll) return;
+    const top = viewport.getBoundingClientRect().top;
+    const sections = viewport.getElementsByClassName('patch-hunk') as HTMLCollectionOf<HTMLElement>;
+    const section = viewport.scrollTop === 0 ? sections[0] : firstVisible(sections, top);
+    const hunk = section && parsed.hunks[Number(section.dataset.hunkIndex)];
     readingPositions.delete(readingKey);
-    if (!anchor || !hunk) return;
-    const body = hunk.unified.map(line => line.raw).join('');
-    readingPositions.set(readingKey, { header: hunk.header, body, offset: viewport.scrollTop - hunkTop(anchor) });
+    if (!section || !hunk) return;
+    if (cachedBody?.hunk !== hunk) cachedBody = { hunk, text: hunk.unified.map(line => line.raw).join('') };
+    const body = cachedBody.text;
+    // A read-only review is keyed by revision and file. Whitespace filtering
+    // can renumber the changes, so remember a line in the original patch.
+    const changeOffset = readonly ? changes.starts[activeChange] : undefined;
+    readingPositions.set(readingKey, { header: hunk.header, body, offset: viewport.scrollTop - hunkTop(section), changeOffset });
     if (readingPositions.size > 150) {
       const first = readingPositions.keys().next().value;
       if (first) readingPositions.delete(first);
     }
   }
 
-  async function toggleFind(open: boolean) {
+  async function toggleFind(open: boolean, opener: HTMLElement = findButton) {
+    if (open && !findOpen) findOpener = opener;
     findOpen = open;
     await tick();
     if (open) { findInput?.focus(); findInput?.select(); }
-    else findButton?.focus();
+    else findOpener?.focus({ preventScroll: true });
   }
 
   function goToChange(direction: -1 | 1) {
@@ -156,22 +267,39 @@
     activeChange = next;
     viewport.focus({ preventScroll: true });
     scrollToChange(next);
+    // Several changes can fit on screen without triggering a scroll event.
+    if (readonly) rememberPosition();
   }
 
   function scrollToChange(index: number) {
-    const candidates = Array.from(viewport.querySelectorAll<HTMLElement>(`[data-change="${index}"]`));
-    const anchor = candidates.find(element => element.getClientRects().length > 0) ?? candidates[0];
+    scrollToVisible(`[data-change="${index}"]`);
+  }
+
+  function scrollToVisible(selector: string) {
+    const anchor = viewport.querySelector<HTMLElement>(selector);
+    pendingScroll = !anchor && rendering ? () => scrollToVisible(selector) : undefined;
     anchor?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
   }
 
-  function handleShortcuts(event: KeyboardEvent) {
+  export function handleShortcuts(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing) return;
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && patch) {
+    if (event.target === viewport && ['Home', 'PageUp', 'ArrowUp'].includes(event.key)) pendingScroll = undefined;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && parsed.hunks.length) {
       event.preventDefault();
-      void toggleFind(true);
+      void toggleFind(true, viewport);
+    } else if (event.key === 'Enter' && event.target === findInput && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      moveMatch(event.shiftKey ? -1 : 1);
     } else if (event.key === 'Escape' && findOpen) {
       event.preventDefault();
       void toggleFind(false);
+    } else if (event.key === 'End' && event.target === viewport && rendering && !event.shiftKey) {
+      event.preventDefault();
+      pendingScroll = () => {
+        viewport.scrollTop = viewport.scrollHeight;
+        if (!rendering) pendingScroll = undefined;
+      };
+      pendingScroll();
     } else if (event.key === 'F7' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       goToChange(event.shiftKey ? -1 : 1);
@@ -186,12 +314,35 @@
     } catch (error) { toasts.notifyError(error); }
   }
 
+  async function changeHunk(index: number, apply: (index: number) => Promise<void>) {
+    const key = readingKey;
+    const before = visibleHunks;
+    const opener = document.activeElement;
+    await apply(index);
+    await tick();
+    // A whole hunk disappeared. Keep F7 relative to its successor, or the
+    // previous hunk at the end. Git may have renumbered the header.
+    if (!viewport?.isConnected || key !== readingKey || visibleHunks.length !== before.length - 1) return;
+    if (document.activeElement !== opener && document.activeElement !== document.body) return;
+    const target = visibleHunks[index] ?? visibleHunks[index - 1];
+    const expected = before[index + 1] ?? before[index - 1];
+    if (!target || !expected || target.unified.length !== expected.unified.length ||
+        target.unified.some((line, i) => line.raw !== expected.unified[i].raw)) return;
+    const firstLine = target.unified.find(line => changes.byOffset.has(line.offset));
+    if (!firstLine) return;
+    activeChange = changes.byOffset.get(firstLine.offset)!;
+    viewport.focus({ preventScroll: true });
+    const anchor = hunkElement(target.index);
+    if (anchor) anchor.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    else scrollToChange(activeChange);
+  }
+
   async function mutate(action: () => Promise<void>) {
     if (mutating) return;
-    mutating = true;
+    applying = true;
     try { await action(); }
     catch (error) { toasts.notifyError(error); }
-    finally { mutating = false; }
+    finally { applying = false; }
   }
 
   function toggle(hunk: number, index: number, selected: number[]) {
@@ -200,7 +351,7 @@
   function reviewLine(side: Side, line: number, extend: boolean) {
     review = { side, anchor: extend && review?.side === side ? review.anchor : line, end: line };
   }
-  function reviewKey(event: KeyboardEvent & { currentTarget: HTMLButtonElement }, side: Side, line: number) {
+  function reviewKey(event: KeyboardEvent, currentTarget: HTMLButtonElement, side: Side, line: number) {
     if (event.shiftKey && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
       reviewLine(side, line, true);
@@ -208,10 +359,7 @@
     }
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
     event.preventDefault();
-    const { currentTarget } = event;
-    const layout = currentTarget.closest('.unified-lines') ? 'unified-lines' : 'split-lines';
-    const buttons = Array.from(currentTarget.closest('.diff-viewer')?.querySelectorAll<HTMLButtonElement>(
-      `.${layout} [data-review-side="${side}"]`) ?? []);
+    const buttons = Array.from(viewport.querySelectorAll<HTMLButtonElement>(`[data-review-side="${side}"]`));
     const adjacent = buttons[buttons.indexOf(currentTarget) + (event.key === 'ArrowDown' ? 1 : -1)];
     if (!adjacent) return;
     adjacent.focus();
@@ -220,52 +368,73 @@
       reviewLine(side, Number(adjacent.textContent), true);
     }
   }
+
+  function attachBlock(node: HTMLElement, get: () => { hunk: PatchHunk; start: number; end: number; selectable: boolean }) {
+    $effect(() => {
+      const block = get();
+      const { rows, lines, buttons, numbers } = createDiffBlock(node, {
+        ...block, split, changes: changes.byOffset, inspect: readonly && !!oninspect, inspectBefore
+      });
+      if (rows.some(row => row.line.kind === 'context')) $effect(() => {
+        let next: HTMLElement | null = null;
+        for (let i = rows.length - 1; i >= 0; i--) {
+          const { element, line } = rows[i];
+          if (!visibleLine(line)) {
+            element.remove();
+            continue;
+          }
+          if (!element.parentNode) node.insertBefore(element, next);
+          next = element;
+        }
+      });
+      $effect(() => {
+        for (const { element, change } of rows) element.classList.toggle('current-change', change === activeChange);
+      });
+      $effect(() => {
+        for (const { element, line } of lines) {
+          const match = !!search && line.text.toLowerCase().includes(search);
+          element.classList.toggle('find-match', match);
+          element.classList.toggle('current-match', match && matchingLines[matchIndex] === line.offset);
+        }
+      });
+      if (buttons.length) $effect(() => {
+        const selected = selection[block.hunk.index] ?? [];
+        for (const { element, index } of buttons) {
+          element.disabled = mutating;
+          element.ariaPressed = String(selected.includes(index));
+        }
+      });
+      if (numbers.length) $effect(() => {
+        for (const { element, number, side } of numbers) {
+          element.ariaPressed = String(review?.side === side && first !== null && last !== null && number >= first && number <= last);
+        }
+      });
+    });
+    node.onclick = event => {
+      const target = event.target instanceof Element && event.target.closest('button');
+      if (!target || target.disabled) return;
+      if (target.dataset.index !== undefined) {
+        const index = get().hunk.index;
+        toggle(index, Number(target.dataset.index), selection[index] ?? []);
+      } else if (target.dataset.reviewSide) {
+        reviewLine(target.dataset.reviewSide as Side, Number(target.textContent), event.shiftKey);
+      }
+    };
+    node.onkeydown = event => {
+      const target = event.target;
+      if (target instanceof HTMLButtonElement && target.dataset.reviewSide) {
+        reviewKey(event, target, target.dataset.reviewSide as Side, Number(target.textContent));
+      }
+    };
+  }
 </script>
 
-{#snippet lineNumber(number: number | undefined, side: Side)}
-  {#if number !== undefined && readonly && oninspect && (side === 'after' || inspectBefore)}
-    <button type="button" class="line-number review-line" data-review-side={side} aria-label={`${side === 'before' ? 'Before' : 'After'} line ${number}`}
-      aria-pressed={review?.side === side && first !== null && last !== null && number >= first && number <= last}
-      onclick={(event) => reviewLine(side, number, event.shiftKey)} onkeydown={(event) => reviewKey(event, side, number)}>{number}</button>
-  {:else}<span class="line-number">{number ?? ''}</span>{/if}
-{/snippet}
-
-{#snippet lineContent(line: PatchLine, layout: 'unified' | 'before' | 'after')}
-  {#if layout !== 'after'}{@render lineNumber(line.oldLine, 'before')}{/if}
-  {#if layout !== 'before'}{@render lineNumber(line.newLine, 'after')}{/if}
-  {#if layout === 'unified'}<span class="line-marker">{line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '}</span>{/if}
-  <code>{line.text}</code>
-{/snippet}
-
-{#snippet diffLine(line: PatchLine, layout: 'unified' | 'before' | 'after', hunk: number, selected: number[], selectable: boolean)}
-  {@const match = search !== '' && line.text.toLowerCase().includes(search)}
-  {@const index = line.bodyIndex}
-  {@const change = layout === 'unified' && (line.kind === 'add' || line.kind === 'del') ? changes.byOffset.get(line.offset) : undefined}
-  {#if selectable && index !== undefined && (line.kind === 'add' || line.kind === 'del')}
-    <button
-      type="button"
-      class="diff-code {line.kind}"
-      class:find-match={match}
-      class:current-change={change !== undefined && change === activeChange}
-      data-change={change}
-      aria-pressed={selected.includes(index)}
-      aria-label={`${line.kind === 'add' ? 'Added line' : 'Removed line'} ${line.newLine ?? line.oldLine}${line.text ? `, ${line.text}` : ''}`}
-      disabled={mutating}
-      onclick={() => toggle(hunk, index, selected)}
-    >{@render lineContent(line, layout)}</button>
-  {:else}
-    <div class="diff-code {line.kind}" class:find-match={match} class:current-change={change !== undefined && change === activeChange} data-change={change}>
-      {@render lineContent(line, layout)}
-    </div>
-  {/if}
-{/snippet}
-
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (shortcuts apply inside the diff) -->
-<section aria-label="File diff" class="diff-viewer" class:unified={preferences.diffLayout === 'unified'} class:split={preferences.diffLayout === 'split'} onkeydown={handleShortcuts}>
+<section use:measure aria-label="File diff" class="diff-viewer" class:split onkeydown={handleShortcuts}>
   <header class="diff-toolbar">
     <div class="diff-title" title={file || 'Diff'}>
       <FileCode2 size={15} aria-hidden="true" />
-      <strong class="file-path">{file || 'Diff'}</strong>
+      <strong class="file-path">{#if file.includes('/')}<span>{file.slice(0, file.lastIndexOf('/') + 1)}</span>{/if}<bdi>{file.slice(file.lastIndexOf('/') + 1) || 'Diff'}</bdi></strong>
     </div>
     <div class="diff-tools">
       <div class="change-navigation" role="group" aria-label="Navigate changes">
@@ -276,9 +445,10 @@
       <SegmentedControl label="Diff layout" value={preferences.diffLayout} onchange={async (value) => {
         preferences.setDiffLayout(value as typeof preferences.diffLayout);
         await tick();
-        if (activeChange >= 0) scrollToChange(activeChange);
+        if (matchingLines.length) scrollToVisible('.current-match');
+        else if (activeChange >= 0) scrollToChange(activeChange);
       }} options={[{value:'auto',label:'Auto'},{value:'split',label:'Side by side'},{value:'unified',label:'Unified'}]} />
-      <button type="button" class="diff-icon" bind:this={findButton} aria-label="Find in diff" title="Find in diff" aria-keyshortcuts="Control+F Meta+F" aria-expanded={findOpen} disabled={!patch} onclick={() => toggleFind(!findOpen)}><Search size={15} /></button>
+      <button type="button" class="diff-icon" bind:this={findButton} aria-label="Find in diff" title="Find in diff" aria-keyshortcuts="Control+F Meta+F" aria-expanded={findOpen} disabled={!parsed.hunks.length && !findOpen} onclick={() => toggleFind(!findOpen)}><Search size={15} /></button>
       {#if readonly}
         <button type="button" class="diff-icon" aria-label="Diff display options" title="Diff display options" aria-expanded={filtersOpen} onclick={() => filtersOpen = !filtersOpen}><ListFilter size={15} /></button>
       {/if}
@@ -295,22 +465,31 @@
     <div class="diff-find">
       <Search size={14} aria-hidden="true" />
       <input type="search" aria-label="Find in diff" placeholder="Find in diff" bind:this={findInput} bind:value={find} />
-      <span aria-live="polite">{search ? `${matchCount} matching ${matchCount === 1 ? 'line' : 'lines'}` : ''}</span>
+      <span aria-live="polite">{search ? matchingLines.length ? `${matchIndex + 1} of ${matchingLines.length}` : 'No matches' : ''}</span>
+      <button type="button" class="diff-icon" aria-label="Previous matching line" title="Previous matching line (Shift+Enter)" disabled={matchingLines.length < 2} onclick={() => moveMatch(-1)}><ChevronUp size={16} /></button>
+      <button type="button" class="diff-icon" aria-label="Next matching line" title="Next matching line (Enter)" disabled={matchingLines.length < 2} onclick={() => moveMatch(1)}><ChevronDown size={16} /></button>
       <button type="button" class="diff-icon" aria-label="Close find" title="Close find (Escape)" onclick={() => toggleFind(false)}><X size={15} /></button>
     </div>
   {/if}
   {#if parsed.hunks.length || readonly}
     <div class="revision-bar" role="group" aria-label="Compared revisions">
-      <div><span class="revision-mark before"></span><span class="revision-label">{oldRevision}</span></div>
-      <div><span class="revision-mark after"></span><span class="revision-label">{newRevision}</span></div>
+      <div><span class="revision-mark before"></span><span class="revision-label" title={oldRevision}>{oldRevision}</span></div>
+      <div>
+        <span class="revision-mark after"></span><span class="revision-label" title={newRevision}>{newRevision}</span>
+        {#if rendering}<span class="rendering" role="status">Rendering large diff…</span>{/if}
+      </div>
     </div>
   {/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (scrollable diff needs keyboard focus) -->
-  <div class="patch-viewport" role="region" aria-label="Diff content" tabindex="0" bind:this={viewport} onscroll={rememberPosition}>
+  <div class="patch-viewport" role="region" aria-label="Diff content" tabindex="0" bind:this={viewport}
+    style:--diff-gutter={compactGutter}
+    onscroll={rememberPosition} onwheel={() => pendingScroll = undefined}>
     {#if error}
       <p class="diff-message error" role="alert">{error}</p>
     {:else if loading}
       <p class="diff-message" role="status">Loading diff…</p>
+    {:else if binary}
+      <p class="diff-message">Binary file changed. No text diff is available.</p>
     {:else if !patch}
       <p class="diff-message">{file ? 'No changes to display' : 'Select a changed file'}</p>
     {/if}
@@ -322,7 +501,11 @@
     {#if readonly && collapseContext && visibleHunks.some(hunk => hunk.unified.some(line => !visibleLine(line)))}
       <p class="filtered-hunks">Unchanged lines collapsed <button type="button" onclick={() => collapseContext = false}>Expand all</button></p>
     {/if}
-    {#each visibleHunks as hunk (hunk.offset)}
+    {#each displayed as { hunk, start } (hunk.offset)}
+      {@const count = limit - start}
+      {@const rows = Math.min(count, split ? hunk.rows.length : hunk.unified.length)}
+      {@const offset = start % blockSize}
+      {@const incomplete = count < hunk.unified.length}
       {@const selected = selection[hunk.index] ?? []}
       {@const selectable = !readonly && !!onstagelines && partialFile && !hunk.unified.some(line => line.kind === 'meta')}
       <section class="patch-hunk" data-hunk-index={hunk.index}>
@@ -331,31 +514,23 @@
           <div class="hunk-actions">
             <Button size="sm" variant="ghost" onclick={() => copyHunk(hunk)}>{#snippet icon()}<Copy size={12} />{/snippet}Copy</Button>
             {#if !readonly && onstage}
-              <Button size="sm" disabled={mutating} onclick={() => mutate(() => onstage(hunk.index))}>{staged ? 'Unstage hunk' : 'Stage hunk'}</Button>
+              <Button size="sm" disabled={mutating || incomplete} onclick={() => mutate(() => changeHunk(hunk.index, onstage))}>{staged ? 'Unstage hunk' : 'Stage hunk'}</Button>
             {/if}
             {#if !readonly && !staged && partialFile && ondiscard}
-              <Button size="sm" variant="ghost" disabled={mutating} onclick={() => ondiscard(hunk.index)}>{#snippet icon()}<Undo2 size={12} />{/snippet}Discard hunk</Button>
+              <Button size="sm" variant="ghost" disabled={mutating || incomplete} onclick={() => ondiscard(hunk.index)}>{#snippet icon()}<Undo2 size={12} />{/snippet}Discard hunk</Button>
             {/if}
           </div>
         </header>
-        <div class="unified-lines">
-          {#each hunk.unified as line}
-            {#if visibleLine(line)}{@render diffLine(line, 'unified', hunk.index, selected, selectable)}{/if}
-          {/each}
-        </div>
-        <div class="split-lines">
-          {#each hunk.rows as row}
-            {@const change = changes.byOffset.get((row.before.kind === 'del' ? row.before : row.after).offset)}
-            {#if visibleLine(row.before)}<div class="diff-pair" data-change={change} class:current-change={change !== undefined && change === activeChange}>
-              {@render diffLine(row.before, 'before', hunk.index, selected, selectable)}
-              {@render diffLine(row.after, 'after', hunk.index, selected, selectable)}
-            </div>{/if}
-          {/each}
-        </div>
+        <!-- Align with patch batches so appending rows never replaces a focused line or text selection. -->
+        {#each Array(Math.ceil((offset + rows) / blockSize)) as _, page}
+          {@const start = Math.max(0, page * blockSize - offset)}
+          {@const end = Math.min((page + 1) * blockSize - offset, rows)}
+          <div class:split-lines={split} class:unified-lines={!split} use:attachBlock={() => ({ hunk, start, end, selectable })}></div>
+        {/each}
         {#if selectable && selected.length && onstagelines}
           <div class="line-review-tools">
-            <span>{selected.length > 200 ? 'Choose up to 200 changed lines.' : `${selected.length} lines selected`}</span>
-            <Button size="sm" disabled={mutating || selected.length > 200} onclick={() => mutate(() => onstagelines(hunk.index, [...selected].sort((a, b) => a - b)))}>
+            <span>{selected.length > 200 ? 'Choose up to 200 changed lines.' : selected.length === 1 ? '1 line selected' : `${selected.length} lines selected`}</span>
+            <Button size="sm" disabled={mutating || incomplete || selected.length > 200} onclick={() => mutate(() => onstagelines(hunk.index, [...selected].sort((a, b) => a - b)))}>
               {staged ? 'Unstage selected lines' : 'Stage selected lines'}
             </Button>
             <Button size="sm" variant="ghost" disabled={mutating} onclick={() => selection[hunk.index] = []}>Clear</Button>
@@ -363,8 +538,8 @@
         {/if}
       </section>
     {/each}
-    {#if parsed.header.length}
-      <details class="patch-details" open={parsed.hunks.length === 0}>
+    {#if !rendering && parsed.header.length}
+      <details class="patch-details" open={parsed.hunks.length === 0 && !binary}>
         <summary>Patch details</summary>
         {#each parsed.header as line}<div class="patch-header">{line}</div>{/each}
       </details>
@@ -411,7 +586,10 @@
   .diff-title, .diff-tools, .change-navigation { display: flex; align-items: center; }
   .diff-title { min-width: 0; gap: 7px; color: var(--color-muted); }
   .diff-title :global(svg) { color: var(--color-accent); }
-  .file-path { overflow: hidden; color: var(--color-text); font: 500 13px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
+  .file-path { display: flex; overflow: hidden; color: var(--color-text); font: 500 13px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
+  .file-path :is(span, bdi) { overflow: hidden; text-overflow: ellipsis; }
+  .file-path span { color: var(--color-muted); }
+  .file-path bdi { flex: none; max-width: 100%; }
   .diff-tools { flex: none; gap: 5px; }
   .change-count { min-width: 8ch; padding: 0 4px; color: var(--color-muted); text-align: center; white-space: nowrap; }
   .toolbar-divider { height: 16px; border-left: 1px solid var(--color-line); }
@@ -422,7 +600,7 @@
   .diff-tools :global(.segmented button:hover) { color: var(--color-text); background: var(--color-raised); }
   .diff-tools :global(.segmented button.active:hover) { background: var(--color-selection); }
   .diff-find { color: var(--color-muted); }
-  .diff-find input { width: min(50%, 280px); min-height: 25px; padding: 2px 6px; }
+  .diff-find input { min-width: 0; width: min(50%, 280px); min-height: 25px; padding: 2px 6px; }
   .diff-find label { display: flex; gap: 5px; align-items: center; }
   .diff-find label input { width: auto; min-height: 0; }
   .filtered-hunks { margin: 8px; color: var(--color-muted); }
@@ -439,6 +617,7 @@
   }
   .revision-bar > div { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 0 10px; }
   .revision-bar > div:first-child { border-right: 1px solid var(--color-line); }
+  .rendering { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .revision-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .revision-mark { flex: none; width: 7px; height: 7px; border-radius: 2px; }
   .revision-mark.before { background: var(--color-red); }
@@ -462,52 +641,52 @@
   .patch-hunk > header code { flex: 1; min-width: min(150px, 100%); overflow: hidden; font: 13px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
   .hunk-actions { display: flex; flex-wrap: wrap; gap: 4px; }
   .hunk-actions :global(.button), .line-review-tools :global(.button) { font-size: 13px; }
-  .diff-code {
-    display: flex;
-    width: 100%;
-    min-width: 0;
-    min-height: var(--diff-line-height);
-    padding: 0;
-    color: var(--color-text);
-    font: 13px / var(--diff-line-height) var(--font-mono);
-    text-align: left;
+  .split-lines, .unified-lines { contain: layout style; }
+  .patch-hunk :global {
+    .diff-code {
+      display: flex;
+      width: 100%;
+      min-width: 0;
+      min-height: var(--diff-line-height);
+      padding: 0;
+      color: var(--color-text);
+      font: 13px / var(--diff-line-height) var(--font-mono);
+      text-align: left;
+    }
+    .diff-code.add { --diff-line-color: var(--color-green); background: var(--color-add-bg); }
+    .diff-code.del { --diff-line-color: var(--color-red); background: var(--color-del-bg); }
+    .diff-code.meta { color: var(--color-muted); font-style: italic; }
+    .diff-code.void {
+      background: repeating-linear-gradient(-45deg, var(--diff-gutter-bg) 0 4px, var(--color-bg) 4px 8px);
+    }
+    .line-number {
+      width: var(--diff-gutter);
+      flex: none;
+      padding: 0 .7ch 0 0;
+      border-right: 1px solid var(--color-line);
+      background: var(--diff-gutter-bg);
+      color: var(--color-dim);
+      font: inherit;
+      text-align: right;
+      user-select: none;
+    }
+    .diff-code.add .line-number, .diff-code.del .line-number {
+      border-right-color: var(--diff-line-color);
+      background: color-mix(in srgb, var(--diff-line-color) 15%, var(--diff-gutter-bg));
+      color: var(--color-text);
+    }
+    .line-marker { width: 2ch; flex: none; color: var(--diff-line-color); text-align: center; user-select: none; }
+    .diff-code code { flex: 1; min-width: 0; padding: 0 .8ch; font: inherit; overflow-wrap: anywhere; tab-size: 4; white-space: pre-wrap; }
+    .diff-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .diff-pair > .diff-code:first-child { border-right: 1px solid var(--color-line); }
+    .diff-code.current-change .line-number:first-child, .diff-pair.current-change .line-number { box-shadow: inset 2px 0 var(--color-accent); }
+    .diff-code.find-match code { background: color-mix(in srgb, var(--color-amber) 19%, transparent); }
+    .diff-code.current-match code { box-shadow: inset 3px 0 var(--color-amber); background: color-mix(in srgb, var(--color-amber) 36%, transparent); }
+    button.diff-code:not(:disabled) { cursor: pointer; }
+    button.diff-code:hover:enabled code, .diff-code .review-line:hover { background: var(--color-selection); }
+    button.diff-code[aria-pressed='true'] code { background: color-mix(in srgb, var(--color-accent) 20%, transparent); }
+    .diff-code .review-line[aria-pressed='true'], button.diff-code[aria-pressed='true'] .line-number { background: var(--color-accent); color: var(--color-bg); }
   }
-  .diff-code.add { --diff-line-color: var(--color-green); background: var(--color-add-bg); }
-  .diff-code.del { --diff-line-color: var(--color-red); background: var(--color-del-bg); }
-  .diff-code.meta { color: var(--color-muted); font-style: italic; }
-  .diff-code.void {
-    background: repeating-linear-gradient(-45deg, var(--diff-gutter-bg) 0 4px, var(--color-bg) 4px 8px);
-  }
-  .line-number {
-    width: var(--diff-gutter);
-    flex: none;
-    padding: 0 .7ch 0 0;
-    border-right: 1px solid var(--color-line);
-    background: var(--diff-gutter-bg);
-    color: var(--color-dim);
-    font: inherit;
-    text-align: right;
-    user-select: none;
-  }
-  .diff-code.add .line-number, .diff-code.del .line-number {
-    border-right-color: var(--diff-line-color);
-    background: color-mix(in srgb, var(--diff-line-color) 15%, var(--diff-gutter-bg));
-    color: var(--color-text);
-  }
-  .diff-code.void .line-number { background: transparent; }
-  .line-marker { width: 2ch; flex: none; color: var(--diff-line-color); text-align: center; user-select: none; }
-  .diff-code code { flex: 1; min-width: 0; padding: 0 .8ch; font: inherit; overflow-wrap: anywhere; tab-size: 4; white-space: pre-wrap; }
-  .diff-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .diff-pair > .diff-code:first-child { border-right: 1px solid var(--color-line); }
-  .diff-code.current-change .line-number:first-child, .diff-pair.current-change .line-number { box-shadow: inset 2px 0 var(--color-accent); }
-  .diff-code.find-match code { background: color-mix(in srgb, var(--color-amber) 19%, transparent); }
-  button.diff-code:not(:disabled) { cursor: pointer; }
-  button.diff-code:hover:enabled code, .diff-code .review-line:hover { background: var(--color-selection); }
-  button.diff-code[aria-pressed='true'] code { background: color-mix(in srgb, var(--color-accent) 20%, transparent); }
-  .diff-code .review-line[aria-pressed='true'], button.diff-code[aria-pressed='true'] .line-number { background: var(--color-accent); color: var(--color-bg); }
-  .split-lines { display: none; }
-  .split .unified-lines { display: none; }
-  .split .split-lines { display: block; }
   .split .revision-bar { display: grid; }
   .line-review-tools {
     display: flex;
@@ -526,17 +705,35 @@
   .patch-details { border-top: 1px solid var(--color-line); color: var(--color-muted); }
   .patch-details summary { padding: 6px 10px; cursor: pointer; }
   .patch-header { padding: 0 10px; font: 13px / var(--diff-line-height) var(--font-mono); overflow-wrap: anywhere; }
-  @container patch (max-width: 550px) {
-    .change-count { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
-  }
-  @container patch (max-width: 385px) {
+  @container patch (max-width: 675px) {
     .diff-toolbar { height: auto; flex-wrap: wrap; gap: 2px; padding-block: 2px; }
-    .diff-tools { max-width: 100%; flex-wrap: wrap; gap: 2px; }
-    .diff-find { flex-wrap: wrap; }
+    .diff-title { flex-basis: 100%; }
+    .diff-tools { max-width: 100%; flex-wrap: wrap; gap: 2px; margin-left: auto; }
+    .diff-find { gap: 4px; }
+    .diff-find span { white-space: nowrap; }
   }
-  @container patch (min-width: 720px) {
-    .diff-viewer:not(.unified) .unified-lines { display: none; }
-    .diff-viewer:not(.unified) .split-lines { display: block; }
-    .diff-viewer:not(.unified) .revision-bar { display: grid; }
+  @container patch (max-width: 500px) {
+    .diff-tools { gap: 1px; }
+    .diff-tools :global(.segmented button) { padding-inline: 3px; }
+    .diff-tools :global(.icon-button.md), .diff-tools .diff-icon { width: 23px; height: 24px; }
+  }
+  @container patch (max-width: 390px) {
+    .diff-find { flex-wrap: wrap; }
+    .diff-find input { flex: 1; min-width: 8ch; }
+    .diff-find span { flex: none; }
+    .patch-hunk :global(.line-number) { padding-inline: .35ch; }
+    .patch-hunk :global(.line-marker) { width: 1.25ch; }
+    .patch-hunk :global(.diff-code code) { padding-inline: .35ch; }
+  }
+  @container patch (max-width: 240px) {
+    .diff-toolbar, .diff-find { padding-inline: 4px; }
+    .diff-tools :global(.segmented) { flex: 1 0 100%; flex-wrap: wrap; }
+    .diff-tools :global(.segmented button) { flex: auto; white-space: nowrap; font-size: 12px; padding-inline: 2px; }
+    .diff-find input[type="search"] { flex-basis: 75%; }
+    .diff-find span { flex: 1; }
+    .revision-bar { font-size: 12px; }
+    .revision-bar > div { padding-inline: 6px; gap: 4px; }
+    .split .revision-bar > div { padding-inline: 3px; gap: 2px; }
+    .line-review-tools :global(.button) { max-width: 100%; white-space: normal; }
   }
 </style>

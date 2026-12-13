@@ -6,6 +6,8 @@ import { preferences } from './preferences.svelte';
  */
 export type CommitDiffEntry = { id: string; file: string; parent?: string; oldPath?: string; base?: string; labels?: [string, string] };
 
+export type OpenCommitDiff = (entry: CommitDiffEntry, mode?: 'pin' | 'resume') => void;
+
 interface SavedDiffTabs {
   pinned: CommitDiffEntry[];
   preview: CommitDiffEntry | null;
@@ -31,16 +33,17 @@ function isDiffEntry(value: unknown): value is CommitDiffEntry {
 
 function readDiffTabs(checkoutId: string) {
   const checkout = preferences.checkoutState[checkoutId] as {
-    diffOverlay?: unknown;
     diffTabs?: Partial<SavedDiffTabs>;
   } | undefined;
   const saved = checkout?.diffTabs;
-  const active = isDiffEntry(checkout?.diffOverlay) ? checkout.diffOverlay : null;
-  const pinned = Array.isArray(saved?.pinned) ? saved.pinned.filter(isDiffEntry) : [];
+  const active = activeDiff(checkoutId);
+  const valid = Array.isArray(saved?.pinned) ? saved.pinned.filter(isDiffEntry) : [];
+  const pins = new Map(valid.map(entry => [diffTabKey(entry), entry]));
+  const pinned = [...pins.values()];
   const recent = Array.isArray(saved?.recent) ? saved.recent : [];
   // Before tabs were introduced, the active diff was the only saved entry.
-  const activePreview = active && !pinned.some(entry => diffTabKey(entry) === diffTabKey(active)) ? active : null;
-  const preview = isDiffEntry(saved?.preview) ? saved.preview : activePreview;
+  const activePreview = active && !pins.has(diffTabKey(active)) ? active : null;
+  const preview = activePreview ?? (isDiffEntry(saved?.preview) && !pins.has(diffTabKey(saved.preview)) ? saved.preview : null);
   return { active, pinned, preview, recent };
 }
 
@@ -53,6 +56,11 @@ function saveDiffTabs(checkoutId: string, active: CommitDiffEntry | null, tabs: 
     diffOverlay: active,
     diffTabs: { ...tabs, recent },
   });
+}
+
+export function activeDiff(checkoutId: string) {
+  const checkout = preferences.checkoutState[checkoutId] as { diffOverlay?: unknown } | undefined;
+  return isDiffEntry(checkout?.diffOverlay) ? checkout.diffOverlay : null;
 }
 
 export function getDiffTabs(checkoutId: string) {
@@ -123,7 +131,11 @@ const emptyReview: ReviewState = { filesByTab: {}, reviewedByCommit: {} };
 
 export function getDiffReview(checkoutId: string): ReviewState {
   const checkout = preferences.checkoutState[checkoutId] as { diffReview?: ReviewState } | undefined;
-  return checkout?.diffReview ?? emptyReview;
+  const saved = checkout?.diffReview;
+  return saved ? {
+    filesByTab: saved.filesByTab ?? {},
+    reviewedByCommit: saved.reviewedByCommit ?? {},
+  } : emptyReview;
 }
 
 export function rememberReviewFile(checkoutId: string, tab: string, file: DiffReviewFile | null) {

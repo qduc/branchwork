@@ -12,12 +12,21 @@ fn digest(repo: &Path, bytes: &[u8]) -> Result<String> {
     Ok(with_input(repo, &["hash-object", "--stdin"], bytes)?.trim().to_owned())
 }
 
-fn operation_snapshot(repo: &Path, active: &str, head: &str, current: &str) -> Result<Vec<u8>> {
+struct OperationSnapshot {
+    bytes: Vec<u8>,
+    merge_head: Vec<u8>,
+}
+
+fn operation_snapshot(repo: &Path, active: &str, head: &str, current: &str) -> Result<OperationSnapshot> {
     let mut snapshot = format!("{active}\0{head}\0{current}\0").into_bytes();
+    let mut merge_head = Vec::new();
     let dir = git_dir(repo)?;
     for marker in [
         "MERGE_HEAD", "MERGE_MSG", "MERGE_MODE", "MERGE_AUTOSTASH", "ORIG_HEAD",
         "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD",
+        "rebase-merge/head-name", "rebase-apply/head-name",
+        "rebase-merge/orig-head", "rebase-merge/autostash", "rebase-apply/autostash",
+        "rebase-apply/orig-head", "rebase-apply/onto",
         "rebase-merge/onto", "rebase-merge/stopped-sha", "rebase-merge/done",
         "rebase-merge/git-rebase-todo", "rebase-apply/next", "rebase-apply/last",
         "rebase-apply/original-commit", "sequencer/head", "sequencer/todo",
@@ -25,32 +34,78 @@ fn operation_snapshot(repo: &Path, active: &str, head: &str, current: &str) -> R
         match fs::read(dir.join(marker)) {
             Ok(data) => {
                 snapshot.extend_from_slice(format!("{marker}\0{}\0", data.len()).as_bytes());
-                snapshot.extend(data);
+                snapshot.extend_from_slice(&data);
+                // Never re-read a potentially different MERGE_HEAD for display.
+                if active == "merge" && marker == "MERGE_HEAD" { merge_head = data; }
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.to_string()),
         }
     }
-    Ok(snapshot)
+    Ok(OperationSnapshot { bytes: snapshot, merge_head })
 }
 
-fn recovery_token(repo: &Path, mut snapshot: Vec<u8>) -> Result<String> {
+fn recovery_token(repo: &Path, mut snapshot: Vec<u8>) -> Result<(String, Vec<String>, Vec<String>)> {
     let index = cmd(repo).args(["ls-files", "--stage", "-z"]).output().map_err(|e| e.to_string())?;
     if !index.status.success() { return Err(String::from_utf8_lossy(&index.stderr).trim().to_owned()); }
     snapshot.extend(index.stdout);
-    digest(repo, &snapshot)
+    // Abort and Skip can reset tracked worktree edits without changing the index first.
+    // Include exact contents, even for unmerged paths whose status remains UU.
+    let status = run(repo, &["-c", "core.fsmonitor=false", "status", "--porcelain=v1",
+        "--no-renames", "--untracked-files=no", "--ignore-submodules=dirty", "-z"])?;
+    snapshot.extend(status.as_bytes());
+    let mut paths = Vec::new();
+    let mut staged = Vec::new();
+    let mut regular = Vec::new();
+    for entry in status.split_terminator('\0') {
+        let file = entry.get(3..).ok_or("Git returned an incomplete recovery path.")?;
+        paths.push(file.to_owned());
+        if staged_change(entry.as_bytes()[0], entry.as_bytes()[1]) { staged.push(file.to_owned()); }
+        if entry.as_bytes()[1] == b' ' { continue; }
+        let (path, metadata) = checked_path(repo, file)?;
+        match metadata {
+            Some(meta) if meta.is_file() => {
+                snapshot.extend_from_slice(b"file\0");
+                regular.push(file);
+            }
+            Some(meta) if meta.is_symlink() => {
+                let target = fs::read_link(path).map_err(|e| e.to_string())?;
+                snapshot.extend_from_slice(b"link\0");
+                snapshot.extend_from_slice(target.as_os_str().as_encoded_bytes());
+                snapshot.push(0);
+            }
+            Some(_) => snapshot.extend_from_slice(b"other\0"),
+            None => snapshot.extend_from_slice(b"missing\0"),
+        }
+    }
+    for files in regular.chunks(32) {
+        let mut args = vec!["hash-object", "--no-filters", "--"];
+        args.extend_from_slice(files);
+        snapshot.extend(run(repo, &args)?.as_bytes());
+    }
+    Ok((digest(repo, &snapshot)?, paths, staged))
+}
+
+#[derive(Default)]
+pub(super) struct RecoveryReview {
+    pub stamp: String,
+    pub token: Option<String>,
+    pub paths: Vec<String>,
+    pub staged: Vec<String>,
+    pub merge_head: Vec<u8>,
 }
 
 pub(super) fn recovery_review(
     repo: &Path, active: &str, head: &str, current: &str, include_index: bool,
-) -> Result<(String, Option<String>)> {
-    let snapshot = operation_snapshot(repo, active, head, current)?;
-    let stamp = digest(repo, &snapshot)?;
-    let token = if include_index { Some(recovery_token(repo, snapshot)?) } else { None };
-    Ok((stamp, token))
+) -> Result<RecoveryReview> {
+    let OperationSnapshot { bytes, merge_head } = operation_snapshot(repo, active, head, current)?;
+    let stamp = digest(repo, &bytes)?;
+    if !include_index { return Ok(RecoveryReview { stamp, ..Default::default() }); }
+    let (token, paths, staged) = recovery_token(repo, bytes)?;
+    Ok(RecoveryReview { stamp, token: Some(token), paths, staged, merge_head })
 }
 
-fn replayed_revision(repo: &Path, active: &str) -> Option<String> {
+pub(super) fn replayed_revision(repo: &Path, active: &str) -> Option<String> {
     let reference = match active {
         "rebase" => "REBASE_HEAD",
         "cherry-pick" => "CHERRY_PICK_HEAD",
@@ -60,13 +115,93 @@ fn replayed_revision(repo: &Path, active: &str) -> Option<String> {
     run(repo, &["rev-parse", "--verify", "--quiet", reference]).ok()
 }
 
+// While replaying commits HEAD is detached. Abort can move the original
+// branch back to orig-head even if another tool has advanced it since.
+fn check_rebase_branch(repo: &Path, state: &Path, original: &str) -> Result<()> {
+    let name = fs::read_to_string(state.join("head-name")).map_err(|e| e.to_string())?;
+    let reference = name.trim_end();
+    if reference == "detached HEAD" { return Ok(()); }
+    let branch = reference.strip_prefix("refs/heads/").ok_or(STALE)?;
+    let tip = run(repo, &["for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", "--", reference])?;
+    if tip.trim_end() != format!("{reference}\0{original}\0") {
+        return Err(format!("Branch {branch} changed since the rebase started. Check its history and preserve any new commits before aborting with Git."));
+    }
+    Ok(())
+}
+
+// Local files can appear after the initial review, while Git is paused.
+// Check both the reset performed by Abort/Skip and any remaining patches.
+pub(super) fn guard_recovery(repo: &Path, active: &str, flag: &str) -> Result<()> {
+    let dir = git_dir(repo)?;
+    let rebase = if dir.join("rebase-apply").is_dir() { "rebase-apply" } else { "rebase-merge" };
+    let marker = |name: &str| -> Result<String> {
+        let data = fs::read_to_string(dir.join(name)).map_err(|e| e.to_string())?;
+        if !full_oid(data.trim()) { return Err(STALE.into()); }
+        Ok(data.trim().to_owned())
+    };
+    let abort_head = (active == "rebase" && flag == "--abort")
+        .then(|| marker(&format!("{rebase}/orig-head"))).transpose()?;
+    let mut files = String::new();
+    if flag != "--continue" {
+        if active == "rebase" {
+            let action = if flag == "--abort" { "Aborting this rebase" } else { "Skipping this commit" };
+            rewrite::protect_hidden_edits(repo, action)?;
+        }
+        let target = match (active, flag) {
+            ("cherry-pick" | "revert", "--abort") if dir.join("sequencer/head").exists() => marker("sequencer/head")?,
+            _ => abort_head.clone().unwrap_or_else(|| "HEAD".into()),
+        };
+        for cached in [true, false] {
+            let mut args = vec!["diff", "--name-only", "--no-renames", "-z"];
+            if cached { args.push("--cached"); }
+            args.extend([&target, "--"]);
+            files.push_str(&run(repo, &args)?);
+        }
+    }
+    rewrite::guard_replay_paths(repo, "Recovery", || {
+        for stash in ["MERGE_AUTOSTASH", &format!("{rebase}/autostash")] {
+            if dir.join(stash).exists() {
+                let oid = marker(stash)?;
+                files.push_str(&integration_paths::patch(repo, &format!("{oid}^1"), &oid)?);
+            }
+        }
+        if flag == "--abort" || active == "merge" { return Ok(files); }
+        if active == "rebase" && rebase == "rebase-apply" {
+            let onto = marker("rebase-apply/onto")?;
+            files.push_str(&integration_paths::rebase(repo, &marker("rebase-apply/orig-head")?, &onto)?);
+            return Ok(files);
+        }
+        let todo = dir.join(if active == "rebase" { "rebase-merge/git-rebase-todo" } else { "sequencer/todo" });
+        if todo.exists() {
+            let data = fs::read(todo).map_err(|e| e.to_string())?;
+            let todo = String::from_utf8_lossy(&data);
+            // Unlike rebase, the cherry-pick/revert sequencer keeps the
+            // stopped commit as its first entry until recovery completes.
+            let pending = todo.lines().skip(usize::from(active != "rebase")).filter_map(|line| {
+                let mut fields = line.split_ascii_whitespace();
+                match fields.next()? {
+                    "pick" | "p" | "revert" | "edit" | "e" | "reword" | "r" | "fixup" | "f" | "squash" | "s" | "merge" | "m" =>
+                        fields.find(|word| !matches!(*word, "-C" | "-c")).filter(|oid| oid.bytes().all(|b| b.is_ascii_hexdigit())),
+                    _ => None,
+                }
+            }).collect::<Vec<_>>();
+            files.push_str(&integration_paths::series(repo, &pending, active == "revert")?);
+        }
+        Ok(files)
+    })?;
+    if let Some(original) = abort_head {
+        check_rebase_branch(repo, &dir.join(rebase), &original)?;
+    }
+    Ok(())
+}
+
 pub(super) fn recover(repo: &Path, r: &Request) -> Result<bool> {
     let active = operation(repo)?;
     if !recoverable(&active) {
         return Err(STALE.into());
     }
     let snapshot = operation_snapshot(repo, &active, &head(repo)?, &current_ref(repo))?;
-    if recovery_token(repo, snapshot)? != r.get("token")? { return Err(STALE.into()); }
+    if recovery_token(repo, snapshot.bytes)?.0 != r.get("token")? { return Err(STALE.into()); }
     let flag = match r.get("decision")? {
         "abort" => "--abort",
         "continue" => {
@@ -78,6 +213,7 @@ pub(super) fn recover(repo: &Path, r: &Request) -> Result<bool> {
         "skip" if active != "merge" => "--skip",
         _ => return Err("This recovery action is unavailable.".into()),
     };
+    guard_recovery(repo, &active, flag)?;
     let before = replayed_revision(repo, &active);
     let applied = (|| {
         if active == "rebase" && flag == "--continue" && rewrite::continue_with_reviewed_message(repo)? {
@@ -205,7 +341,7 @@ fn conflict(repo: &Path, file: &str) -> Result<Conflict> {
         }
     }
     let marker_size = conflict_marker_size(repo, file)?;
-    let mut snapshot = operation_snapshot(repo, &active, &head(repo)?, &current_ref(repo))?;
+    let mut snapshot = operation_snapshot(repo, &active, &head(repo)?, &current_ref(repo))?.bytes;
     snapshot.extend_from_slice(format!("file\0{file}\0{entries}\0{fingerprint}\0{marker_size}").as_bytes());
     let token = digest(repo, &snapshot)?;
     let regular_stages = stages.iter().all(|stage| stage.regular);
@@ -270,9 +406,9 @@ pub(super) fn inspect_conflict(repo: &Path, file: &str) -> Result<Response> {
         stage.number, json(&stage.oid), stage.text.as_deref().map(json).unwrap_or_else(|| "null".into())
     )).collect::<Vec<_>>();
     let text = view.worktree.as_deref().map(json).unwrap_or_else(|| "null".into());
-    Ok(answer(JSON, format!("{{\"file\":{},\"operation\":{},\"markerSize\":{},\"token\":{},\"sideNames\":{{\"ours\":{},\"theirs\":{}}},\"sides\":[{}],\"worktree\":{{\"text\":{}}},\"choices\":{}}}",
+    Ok(answer(JSON, format!("{{\"file\":{},\"operation\":{},\"markerSize\":{},\"token\":{},\"sideNames\":{{\"ours\":{},\"theirs\":{}}},\"sides\":[{}],\"worktree\":{{\"text\":{},\"missing\":{}}},\"choices\":{}}}",
         json(file), json(&view.operation), view.marker_size, json(&view.token), json(&ours), json(&theirs),
-        sides.join(","), text, strings(&view.choices))))
+        sides.join(","), text, view.permissions.is_none(), strings(&view.choices))))
 }
 
 pub(super) fn conflict_diff(repo: &Path, r: &Request) -> Result<Response> {

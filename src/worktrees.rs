@@ -106,7 +106,7 @@ pub(super) fn mutate(
     let path = std::str::from_utf8(&request.body).map_err(|_| "Enter a UTF-8 worktree path.")?;
     match request.get("op")? {
         "add" => add(repo, path, request, allowed_root),
-        "remove" => remove(repo, path, request.get("confirm")?, allowed_root),
+        "remove" => remove(repo, path, request, allowed_root),
         _ => return Err("Unknown worktree operation.".into()),
     }
 }
@@ -116,7 +116,8 @@ fn add(repo: &Path, path: &str, request: &Request, allowed_root: Option<&Path>) 
     let reference = request.get("ref")?;
     let mut operation = cmd(repo);
     operation.args(["worktree", "add", "--no-guess-remote"]);
-    let revision = if let Some(name) = request.query.get("newBranch") {
+    let mut local_branch = None;
+    let tip = if let Some(name) = request.query.get("newBranch") {
         if name.is_empty()
             || name.starts_with('-')
             || name.contains('\0')
@@ -138,37 +139,45 @@ fn add(repo: &Path, path: &str, request: &Request, allowed_root: Option<&Path>) 
                 {
                     return Err("Select an existing local branch.".into());
                 }
-                if run(
-                    repo,
-                    &["show-ref", "--verify", "--", &format!("refs/heads/{name}")],
-                )
-                .is_err()
-                {
-                    return Err("Select an existing local branch.".into());
-                }
-                name.to_owned()
+                local_branch = Some(name);
+                run(repo, &["show-ref", "--verify", "--hash", "--", &format!("refs/heads/{name}")])
+                    .map_err(|_| "Select an existing local branch.")?.trim().to_owned()
             }
             _ => return Err("Invalid detached worktree option.".into()),
         }
     };
+    if request.query.get("expected").is_some_and(|expected| expected != &tip) {
+        return Err("The starting revision moved. Refresh worktrees and check the new tip.".into());
+    }
     checked(
         operation
             .arg("--")
             .arg(&target)
-            .arg(revision)
+            .arg(local_branch.unwrap_or(&tip))
             .output()
             .map_err(|error| error.to_string())?,
     )?;
     Ok(target)
 }
 
+pub(super) fn reviewed_checkout(repo: &Path, target: &Path, request: &Request) -> Result<()> {
+    workspace::validate_checkout(target)?;
+    let current = commit_checkout(target)?;
+    if target == repo || workspace::common_dir(target)? != workspace::common_dir(repo)?
+        || current.reference != request.get("currentRef")? || current.head != request.get("head")?
+    {
+        return Err("The worktree changed. Refresh the list and review its branch and commit again.".into());
+    }
+    Ok(())
+}
+
 fn remove(
     repo: &Path,
     path: &str,
-    confirmed: &str,
+    request: &Request,
     allowed_root: Option<&Path>,
 ) -> Result<PathBuf> {
-    if path.is_empty() || path != confirmed {
+    if path.is_empty() || path != request.get("confirm")? {
         return Err("Enter the exact worktree path to confirm removal.".into());
     }
     let output = run(repo, &["worktree", "list", "--porcelain", "-z"])?;
@@ -186,10 +195,13 @@ fn remove(
     if allowed_root.is_some_and(|root| !target.starts_with(root)) {
         return Err("This worktree is outside the configured workspace root.".into());
     }
+    reviewed_checkout(repo, &target, request)?;
     actions::require_idle(&target)?;
+    rewrite::protect_hidden_edits(&target, "Removing this worktree")?;
     if !run(
         &target,
         &[
+            "-c", "core.fsmonitor=false",
             "status",
             "--porcelain",
             "-z",
@@ -201,6 +213,9 @@ fn remove(
     .is_empty()
     {
         return Err("The worktree has modified, untracked or ignored files. Move or remove them before removing the worktree.".into());
+    }
+    if request.get("currentRef")?.is_empty() && !actions::referenced_commit(repo, request.get("head")?)? {
+        return Err("This detached commit could be lost. Open the worktree and create a branch here before removing it.".into());
     }
     run(repo, &["worktree", "remove", "--", path])?;
     Ok(target)

@@ -1,10 +1,9 @@
 <script lang="ts">
   import { Plus, Tag } from '@lucide/svelte';
   import { BranchworkClient } from '../../api/client';
-  import { copyText } from '../../clipboard';
+  import { tagActions } from '../../git/tagActions';
   import { checkoutStore } from '../../stores/checkout.svelte';
   import type { TagItem } from '../../types/git';
-  import type { MenuItem } from '../../components/ui/ActionDropdown.svelte';
   import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
   import Button from '../../components/ui/Button.svelte';
   import Disclosure from '../../components/ui/Disclosure.svelte';
@@ -42,17 +41,6 @@
       if (generation === request) loading = false;
     }
   }
-
-  function actions({ id, name }: TagItem): MenuItem[] {
-    const reason = id ? undefined : 'This tag does not point to a commit.';
-    return [
-      { label: 'Open tagged commit', disabled: !id, reason, action: () => onaction(`show-commit:${id}`) },
-      { label: 'Browse tagged tree', disabled: !id, reason, action: () => onaction(`tree:${id}`) },
-      { label: 'Copy tag name', action: () => copyText(name, 'Tag name') },
-      { divider: true, label: '' },
-      { label: 'Create branch from tag…', disabled: !id, reason, action: () => onaction(`create-branch:${id}`) },
-    ];
-  }
 </script>
 
 <Disclosure title="Tags" count={open && !loading && !error ? total : undefined} bind:open>
@@ -60,7 +48,7 @@
   {#if error}<p class="empty-inline" role="alert">{error}</p>
   {:else if !tags.length}<p class="empty-inline">{loading ? 'Loading tags…' : 'No tags yet'}</p>{/if}
   {#each tags as tag (tag.name)}
-    <ActionContextMenu items={actions(tag)} label={`Actions for tag ${tag.name}`}>
+    <ActionContextMenu items={tagActions(tag, onaction)} label={`Actions for tag ${tag.name}`}>
       <button class="nav-row" title={tag.subject ?? tag.name} aria-disabled={!tag.id}
         onclick={() => { if (tag.id) onaction(`show-commit:${tag.id}`); }}>
         <Tag size={13} /><span>{tag.name}</span>{#if tag.id}<small>{tag.id.slice(0, 7)}</small>{/if}

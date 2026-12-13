@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { tick } from 'svelte';
+  import { tagActions } from '../git/tagActions';
+  import { navigateResults } from './resultNavigation';
   import Modal from '../components/ui/Modal.svelte';
   import Button from '../components/ui/Button.svelte';
   import ActionContextMenu from '../components/ui/ActionContextMenu.svelte';
-  import type { MenuItem } from '../components/ui/ActionDropdown.svelte';
   import SearchInput from '../components/ui/SearchInput.svelte';
   import { BranchworkClient } from '../api/client';
   import { checkoutStore } from '../stores/checkout.svelte';
@@ -22,6 +24,23 @@
   const pageSize = 50;
   const client = $derived(new BranchworkClient(checkoutStore.id));
   let request = 0;
+  let list = $state<HTMLDivElement>();
+
+  function navigate(event: KeyboardEvent) {
+    if (loading || event.isComposing || !data) return;
+    if (event.key === 'Enter' && event.currentTarget instanceof HTMLInputElement) {
+      event.preventDefault();
+      const match = data.exact ?? (data.matches === 1 ? data.items[0] : null);
+      if (match?.id && query.trim()) openCommit(match.id);
+      else list?.querySelector<HTMLButtonElement>('[data-result]')?.focus();
+    } else navigateResults(event, list, 'find-tags');
+  }
+
+  async function page(offset: number) {
+    await load(offset);
+    await tick();
+    if (!loading) (list?.querySelector<HTMLButtonElement>('[data-result]') ?? document.getElementById('find-tags'))?.focus();
+  }
 
   $effect(() => {
     if (!open) return;
@@ -58,33 +77,18 @@
     open = false;
     onopencommit(id);
   }
-
-  function tagActions(tag: TagItem): MenuItem[] {
-    const { id, name } = tag;
-    const reason = id ? undefined : 'This tag does not point to a commit.';
-    return [
-      { label: 'Open tagged commit', disabled: !id, reason, action: () => openCommit(id) },
-      { label: 'Browse tagged tree', disabled: !id, reason, action: () => { if (id) onaction(`tree:${id}`); } },
-      { label: 'Copy tag name', action: async () => {
-        try { await navigator.clipboard.writeText(name); }
-        catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
-      } },
-      { divider: true, label: '' },
-      { label: 'Create branch from tag…', disabled: !id, reason, action: () => { if (id) onaction(`create-branch:${id}`); } },
-    ];
-  }
 </script>
 
 {#snippet tagRow(tag: TagItem)}
-  <ActionContextMenu items={tagActions(tag)} label={`Actions for tag ${tag.name}`}>
-    <button aria-haspopup="menu" aria-disabled={!tag.id} onclick={() => openCommit(tag.id)}>
+  <ActionContextMenu items={tagActions(tag, onaction, openCommit)} label={`Actions for tag ${tag.name}`}>
+    <button data-result class="tag-row" aria-keyshortcuts="Shift+F10" aria-disabled={!tag.id} onkeydown={navigate} onclick={() => openCommit(tag.id)}>
       <strong>{tag.name}</strong> {#if tag.id}<code>{tag.id.slice(0, 12)}</code>{:else}<span>No commit</span>{/if}
     </button>
   </ActionContextMenu>
 {/snippet}
 
-<Modal title="Tags" subtitle={checkoutStore.status?.repo} bind:open {error}>
-  <SearchInput bind:value={query} label="Find tags" />
+<Modal title="Tags" subtitle={checkoutStore.repositoryLabel} bind:open {error}>
+  <SearchInput id="find-tags" bind:value={query} label="Find tags" placeholder="Find tag" onkeydown={navigate} />
   <label>Sort tags<select bind:value={sort}>
     <option value="recent">Recently created</option>
     <option value="version">Version, newest first</option>
@@ -93,7 +97,7 @@
   {#if loading}
     <p class="empty-inline">Loading tags…</p>
   {:else if data}
-    <div class="workflow-list">
+    <div class="workflow-list" bind:this={list}>
       {#if data.exact && !data.items.some(tag => tag.name === data?.exact?.name)}
         {@render tagRow(data.exact)}
       {/if}
@@ -105,14 +109,24 @@
     </div>
     {#if data.matches > pageSize}
       <div class="inline">
-        <Button onclick={() => load((data?.offset ?? 0) - pageSize)} disabled={!data.offset}>Previous</Button>
+        <Button onclick={() => page((data?.offset ?? 0) - pageSize)} disabled={!data.offset}>Previous</Button>
         <span>{data.offset + 1}–{data.offset + data.items.length} of {data.matches}</span>
-        <Button onclick={() => load((data?.offset ?? 0) + pageSize)} disabled={data.offset + pageSize >= data.matches}>Next</Button>
+        <Button onclick={() => page((data?.offset ?? 0) + pageSize)} disabled={data.offset + pageSize >= data.matches}>Next</Button>
       </div>
     {/if}
+  {:else if error}
+    <Button onclick={() => page(0)}>Retry</Button>
   {/if}
   {#snippet footer()}
     <Button onclick={() => open = false}>Close</Button>
     <Button variant="primary" onclick={oncreate}>Create tag…</Button>
   {/snippet}
 </Modal>
+
+<style>
+  .workflow-list { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
+  .tag-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 8px; min-width: 0; text-align: left; border-radius: 4px; }
+  .tag-row:hover { background: var(--color-selection); }
+  .tag-row strong { overflow-wrap: anywhere; font-weight: 500; }
+  .tag-row code, .tag-row span { flex: none; color: var(--color-muted); font-size: 12px; }
+</style>

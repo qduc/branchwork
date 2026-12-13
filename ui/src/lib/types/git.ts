@@ -44,7 +44,18 @@ export interface WorkspaceEntry {
 export interface WorkspaceResponse { repos: WorkspaceEntry[]; defaultId: string | null; canAdd: boolean }
 export interface DirectorySelection { path: string; separator: '/' | '\\' }
 export interface BranchTarget { ref: string; name: string; branch: string; kind: 'local' | 'remote'; oid: string }
-export interface ActionSnapshot { operation?: string; head?: string; conflicts?: string[]; details?: string[]; branches?: BranchTarget[] | null; [key: string]: unknown }
+export interface ActionSnapshot {
+  operation?: string;
+  recovery?: { stamp: string } | null;
+  head?: string;
+  currentRef?: string;
+  conflicts?: string[];
+  details?: string[];
+  branches?: BranchTarget[] | null;
+  localBranches?: string[];
+  remoteBranches?: string[];
+  [key: string]: unknown;
+}
 export interface BranchInfo { name: string; ref: string; head?: string; current?: boolean; worktree?: string; remote?: boolean }
 export interface OperationRecovery { operation: string; message?: string; actions?: string[] }
 export interface CommitRow {
@@ -90,7 +101,7 @@ export interface ConflictDetails {
   token: string;
   sideNames: { ours: string; theirs: string };
   sides: Array<{ stage: 1 | 2 | 3; oid: string; text: string | null; available: boolean }>;
-  worktree: { text: string | null };
+  worktree: { missing: boolean; text: string | null };
   choices: ConflictChoice[];
 }
 export interface ConflictBlock { start: number; end: number; ours: string; base?: string; theirs: string; marker: string }
@@ -104,7 +115,8 @@ export interface CompareSummary { from: string; to: string; fromLabel: string; t
 export interface CompareCommitPage { from: string; to: string; rows: Array<{ side: 'left' | 'right'; id: string; subject: string }>; nextOffset: number | null }
 export interface LineInspectionTarget { ref: string; path: string; start: number; end: number }
 export interface TreePage { revision: string; entries: Array<{ path: string; kind: string }>; nextCursor: string | null }
-export interface NetworkReview { fetchIdentity?: string; fetchUrl?: string; pushUrl?: string; kind: string; checkout: boolean; fetch: boolean; update: boolean; current: boolean; worktree: string; 'switch-update': boolean; 'switch-rebase': boolean; 'pull-rebase': boolean; 'pull-merge': boolean; push: boolean; 'push-lease': boolean; publish: boolean; 'delete-remote': boolean; head: string; oid: string; upstreamOid: string; remote: string; branch: string; ticket: string; counts: { ahead: number; behind: number } | null }
+export interface MergePolicy { mergeMode?: string; mergeBlock?: string }
+export interface NetworkReview extends MergePolicy { fetchIdentity?: string; fetchUrl?: string; pushUrl?: string; kind: string; checkout: boolean; fetch: boolean; update: boolean; current: boolean; worktree: string; 'switch-update': boolean; 'switch-rebase': boolean; 'pull-rebase': boolean; 'pull-merge': boolean; push: boolean; 'push-lease': boolean; publish: boolean; 'delete-remote': boolean; head: string; oid: string; upstreamOid: string; remote: string; branch: string; ticket: string; counts: { ahead: number; behind: number } | null }
 export interface NetworkSettings { remotes: Array<{ name: string; fetch: string[]; push: string[] }>; localBranches: Array<{ name: string; ref: string; upstream: string; missingUpstream: boolean }>; remoteBranches: string[]; head: string; ticket: string }
 export interface StashReview { branch: string; token: string; files: string[] }
 export interface MergeRelationship { kind: 'unrelated' | 'fast-forward' | 'diverged' | 'ancestor'; ahead: number; behind: number; base?: string }

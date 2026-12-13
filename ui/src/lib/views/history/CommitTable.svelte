@@ -1,21 +1,26 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { logColumnLabels, preferences, type LogColumn } from '../../stores/preferences.svelte';
+  import { logColumnLabels, logRowHeights, preferences, type LogColumn } from '../../stores/preferences.svelte';
   import type { CommitRow } from '../../types/git';
   import { computeCommitGraph } from '../../git/graph';
   import CommitGraphCell from './CommitGraphCell.svelte';
   import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
   import { commitActions } from '../../git/commitActions';
-  let { rows, selected, head, onselect, onaction }: {
+  let { rows, selected, head, onselect, onaction, onauthor, onboundary, onfiles, batch, onbatch, onpage }: {
     rows: CommitRow[];
+    batch?: string[];
+    onbatch?: (id: string, range?: boolean) => void;
+    onpage?: () => void;
     selected?: string;
     head?: string;
     onselect: (row: CommitRow) => void;
     onaction: (action: string) => void;
+    onfiles?: () => void;
+    onauthor?: (author: string) => void;
+    onboundary?: (step: -1 | 1) => void;
   } = $props();
   const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-  const heights = { compact: 22, standard: 26, relaxed: 32 };
-  const graph = $derived(computeCommitGraph(rows, heights[preferences.rowDensity]));
+  const graph = $derived(computeCommitGraph(rows, logRowHeights[preferences.rowDensity]));
   let table: HTMLDivElement;
   let columnMenuButton: HTMLButtonElement;
   let draggedColumn = $state<LogColumn>();
@@ -54,18 +59,47 @@
   }
 
   function navigate(event: KeyboardEvent, index: number) {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (event.key === 'ArrowRight' || event.key === 'Enter') {
+    if (event.target !== event.currentTarget || event.isComposing || event.defaultPrevented) return;
+    if (onpage && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a') {
       event.preventDefault();
-      table.closest('.history-view')?.querySelector<HTMLButtonElement>('.commit-files button')?.focus();
+      if (!event.repeat) onpage();
       return;
     }
-    const moves: Record<string, number> = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: rows.length - 1 };
+    if (batch && onbatch && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'Enter') {
+      event.preventDefault();
+      if (!event.repeat) onbatch(rows[index].id, true);
+      return;
+    }
+    if (event.key === ' ' && onbatch && (batch || event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      if (!event.repeat) onbatch(rows[index].id);
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === ' ') {
+      event.preventDefault();
+      if (!event.repeat) onselect(rows[index]);
+      return;
+    }
+    if (event.key === 'ArrowRight' || event.key === 'Enter') {
+      event.preventDefault();
+      onfiles?.();
+      return;
+    }
+    const visible = Math.max(1, Math.floor((table.parentElement?.clientHeight ?? 0) / graph.rowHeight) - 1);
+    const moves: Record<string, number> = {
+      ArrowUp: index - 1, ArrowDown: index + 1, PageUp: index - visible, PageDown: index + visible,
+      Home: 0, End: rows.length - 1,
+    };
     if (!Object.hasOwn(moves, event.key)) return;
     event.preventDefault();
     const next = Math.max(0, Math.min(rows.length - 1, moves[event.key]));
+    if (index === next && moves[event.key] !== next) {
+      onboundary?.(moves[event.key] < 0 ? -1 : 1);
+      return;
+    }
     onselect(rows[next]);
-    table.querySelectorAll<HTMLButtonElement>('.commit-row')[next]?.focus();
+    table.querySelectorAll<HTMLElement>('.commit-row')[next]?.focus();
   }
   function formatDate(value: string) {
     const time = Date.parse(value);
@@ -79,64 +113,91 @@
 <div bind:this={table} class="commit-table" class:has-author={preferences.logColumns.author}
   style:--row-height={`${graph.rowHeight}px`} style:--graph-width={`${graph.width}px`}
   style:--log-columns={columns.map(column => trackSizes[column]).join(' ')}
-  role="table" aria-label="Commit history">
+  role="grid" aria-label="Commit history" aria-readonly="true">
   <div class="commit-head" role="row">
     <span aria-hidden="true"></span>
-    <ActionContextMenu label="Commit log columns" items={columnItems}>
-      {#snippet children(openAt)}
-        <button bind:this={columnMenuButton} class="commit-subject-heading" aria-haspopup="menu"
-          aria-label="Commit log columns" aria-keyshortcuts="Shift+F10" title="Show or hide columns" onclick={event => openAt(event.currentTarget)}>Commit</button>
-      {/snippet}
-    </ActionContextMenu>
-    {#each columns as column, index (column)}
-      <ActionContextMenu label="Commit log columns" items={headerItems(index)}>
+    <div role="columnheader">
+      <ActionContextMenu label="Commit log columns" items={columnItems}>
         {#snippet children(openAt)}
-          <button class="commit-column-heading" data-column={column} draggable="true" aria-haspopup="menu"
-            aria-keyshortcuts="Shift+F10" title="Drag to reorder or open column options"
-            onclick={event => openAt(event.currentTarget)}
-            ondragstart={event => {
-              draggedColumn = column;
-              event.dataTransfer?.setData('text/plain', column);
-              if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-            }}
-            ondragover={event => {
-              if (!draggedColumn || draggedColumn === column) return;
-              event.preventDefault();
-              if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-            }}
-            ondragend={() => draggedColumn = undefined}
-            ondrop={event => moveColumn(event, column)}>{logColumnLabels[column]}</button>
+          <button bind:this={columnMenuButton} class="commit-subject-heading" aria-haspopup="menu"
+            aria-label="Commit log columns" aria-keyshortcuts="Shift+F10" title="Show or hide columns" onclick={event => openAt(event.currentTarget)}>Commit</button>
         {/snippet}
       </ActionContextMenu>
+    </div>
+    {#each columns as column, index (column)}
+      <div role="columnheader" data-column={column}>
+        <ActionContextMenu label="Commit log columns" items={headerItems(index)}>
+          {#snippet children(openAt)}
+            <button class="commit-column-heading" data-column={column} draggable="true" aria-haspopup="menu"
+              aria-keyshortcuts="Shift+F10" title="Drag to reorder or open column options"
+              onclick={event => openAt(event.currentTarget)}
+              ondragstart={event => {
+                draggedColumn = column;
+                event.dataTransfer?.setData('text/plain', column);
+                if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+              }}
+              ondragover={event => {
+                if (!draggedColumn || draggedColumn === column) return;
+                event.preventDefault();
+                if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+              }}
+              ondragend={() => draggedColumn = undefined}
+              ondrop={event => moveColumn(event, column)}>{logColumnLabels[column]}</button>
+          {/snippet}
+        </ActionContextMenu>
+      </div>
     {/each}
   </div>
   {#each rows as row, index (row.id)}
     {@const labels = refs(row.refs)}
     {@const extra = Math.max(0, labels.length - 1) + (row.hiddenRefs ?? 0)}
-    <ActionContextMenu label={row.id.slice(0, 10) + ' · ' + row.subject} items={commitActions(row.id, head, action => { onselect(row); onaction(action); })}><button class="commit-row" class:selected={selected === row.id} role="row" aria-selected={selected === row.id}
-    tabindex={selected === row.id || (!selected && index === 0) ? 0 : -1}
-    onkeydown={(event) => navigate(event, index)} onclick={() => onselect(row)} aria-keyshortcuts="Shift+F10">
-    <CommitGraphCell {graph} {index} />
-    <span class="commit-subject">
-      <span title={row.subject}>{row.subject}</span>
-      <span class="commit-refs">
-        {#each labels.slice(0, 1) as ref}
-          <span title={ref} class:head={ref === 'HEAD' || ref.startsWith('HEAD -> ')}
-            class:tag={ref.startsWith('tag: ')} class:remote={ref.startsWith('origin/')}>
-            {ref.replace(/^HEAD -> |^tag: /, '')}
+    <ActionContextMenu label={row.id.slice(0, 10) + ' · ' + row.subject} items={commitActions(row.id, head, action => { onselect(row); onaction(action); }, row.author, onauthor, selected)}>
+      <div class="commit-row" class:selected={selected === row.id} role="row" aria-selected={selected === row.id}
+        tabindex={selected === row.id || (!selected && index === 0) ? 0 : -1}
+        onkeydown={(event) => navigate(event, index)} onclick={event => {
+          if (batch && event.shiftKey) onbatch?.(row.id, true);
+          else onselect(row);
+        }} aria-keyshortcuts="Shift+F10 Control+Space Meta+Space Control+A Meta+A Shift+Enter">
+        <CommitGraphCell {graph} {index} />
+        <span class="commit-subject" role="gridcell">
+          {#if batch}
+            <input type="checkbox" aria-label={`Select ${row.subject} (${row.id.slice(0, 10)})`} tabindex="-1"
+              checked={batch.includes(row.id)} disabled={batch.length >= 50 && !batch.includes(row.id)}
+              onclick={(event) => {
+                event.stopPropagation();
+                // Shift can include an already checked row, or exceed the selection limit.
+                event.currentTarget.checked = batch.includes(row.id);
+                onbatch?.(row.id, event.shiftKey);
+                event.currentTarget.closest<HTMLElement>('.commit-row')?.focus();
+              }}
+              />
+          {/if}
+          <span class="subject-text" title={row.subject}>{row.subject}</span>
+          <span class="commit-refs">
+            {#each labels.slice(0, 1) as ref}
+              <span title={ref} class:head={ref === 'HEAD' || ref.startsWith('HEAD -> ')}
+                class:tag={ref.startsWith('tag: ')} class:remote={ref.startsWith('origin/')}>
+                {ref.replace(/^HEAD -> |^tag: /, '')}
+              </span>
+            {/each}
+            {#if extra}<small title={row.refs}>+{extra}</small>{/if}
           </span>
+        </span>
+        {#each columns as column (column)}
+          {#if column === 'author'}
+            <span role="gridcell" class="person" title={row.author}>{row.author}</span>
+          {:else if column === 'date'}
+            <span role="gridcell" class="date" title={new Date(row.date).toLocaleString()}>{formatDate(row.date)}</span>
+          {:else}
+            <span role="gridcell" class="oid">{row.id.slice(0, 7)}</span>
+          {/if}
         {/each}
-        {#if extra}<small title={row.refs}>+{extra}</small>{/if}
-      </span>
-    </span>
-    {#each columns as column (column)}
-      {#if column === 'author'}
-        <span class="person" title={row.author}>{row.author}</span>
-      {:else if column === 'date'}
-        <span class="date" title={new Date(row.date).toLocaleString()}>{formatDate(row.date)}</span>
-      {:else}
-        <span class="oid">{row.id.slice(0, 7)}</span>
-      {/if}
-    {/each}
-  </button></ActionContextMenu>{/each}
+      </div>
+    </ActionContextMenu>
+  {/each}
 </div>
+
+<style>
+  .commit-subject input { flex: none; width: 14px; height: 14px; min-height: 0; margin: 0; accent-color: var(--color-accent); }
+  .subject-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>

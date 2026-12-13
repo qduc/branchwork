@@ -1,4 +1,6 @@
+import { readSetting, readStoredSetting, saveSetting, writeStoredSetting } from './storage';
 export type RowDensity = 'compact' | 'standard' | 'relaxed';
+export const logRowHeights = { compact: 22, standard: 26, relaxed: 32 };
 export type DiffLayout = 'auto' | 'split' | 'unified';
 export const logColumnLabels = { author: 'Author', date: 'Date', hash: 'SHA' } as const;
 export type LogColumn = keyof typeof logColumnLabels;
@@ -20,6 +22,7 @@ interface SavedLayout {
 }
 
 interface NamedLayout extends SavedLayout { name: string }
+interface LayoutEdit { id: string; name: string; layout?: NamedLayout }
 
 const defaultLayout: WorkspaceLayout = {
   rowDensity: 'standard',
@@ -69,8 +72,11 @@ function normalizeLayout(value: unknown): WorkspaceLayout {
   };
 }
 
-function readCustomLayouts(): Record<string, NamedLayout[]> {
-  return Object.fromEntries(Object.entries(record(read<unknown>(customLayoutsKey, {}))).flatMap(([id, value]) => {
+function readCustomLayouts(raw = readSetting(customLayoutsKey)): Record<string, NamedLayout[]> {
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw ?? '{}'); }
+  catch { return {}; }
+  return Object.fromEntries(Object.entries(record(parsed)).flatMap(([id, value]) => {
     // Older releases stored a single unnamed layout for each checkout.
     const entries = Array.isArray(value) ? value : [{ ...record(value), name: 'Custom' }];
     const layouts = entries.flatMap<NamedLayout>(entry => {
@@ -86,13 +92,11 @@ function readCustomLayouts(): Record<string, NamedLayout[]> {
 }
 
 function read<T>(key: string, fallback: T, session = false): T {
-  try { return JSON.parse((session ? sessionStorage : localStorage).getItem(key) ?? 'null') ?? fallback; }
+  try { return JSON.parse(readSetting(key, session) ?? 'null') ?? fallback; }
   catch { return fallback; }
 }
 function write(key: string, value: unknown, session = false) {
-  const storage = session ? sessionStorage : localStorage;
-  const next = JSON.stringify(value);
-  if (storage.getItem(key) !== next) storage.setItem(key, next);
+  saveSetting(key, JSON.stringify(value), session);
 }
 
 class Preferences {
@@ -128,10 +132,13 @@ class Preferences {
     this.editLayout(this.layoutCheckout, { logColumnOrder: order });
   }
 
-  checkoutState = $state<Record<string, unknown>>(read('branchwork.checkout-state', {}, true));
+  checkoutState = $state<Record<string, unknown>>(record(read('branchwork.checkout-state', {}, true)));
   pinnedBranches = $state<string[]>(read('branchwork.pinned-branches', []));
   recentBranches = $state<string[]>(read('branchwork.recent-branches', []));
-  drafts = $state<Record<string, string>>(read('branchwork.commit-drafts', {}, true));
+  drafts = $state<Record<string, string>>(Object.fromEntries(
+    Object.entries(record(read('branchwork.commit-drafts', {}, true)))
+      .filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+  ));
   setDensity(value: RowDensity) {
     this.rowDensity = value;
     if (!this.hasActiveLayout) write('branchwork.row-spacing', value);
@@ -173,19 +180,38 @@ class Preferences {
   private layoutFor(id: string) {
     return Object.hasOwn(this.activeLayouts, id) ? this.activeLayouts[id] : this.defaults;
   }
-  private updateSavedLayouts(id: string, layouts: NamedLayout[]) {
-    const next = { ...this.customLayouts, [id]: layouts };
-    write(customLayoutsKey, next);
+  // Replay only this window's unsaved edits. A stale snapshot would overwrite
+  // layouts saved or deleted in another checkout while this window was open.
+  private pendingLayouts: LayoutEdit[] = [];
+  private updateSavedLayouts(id: string, name: string, layout?: NamedLayout) {
+    const raw = readStoredSetting(customLayoutsKey);
+    const next = raw === undefined ? { ...this.customLayouts } : readCustomLayouts(raw);
+    const apply = (edit: LayoutEdit) => {
+      const current = Object.hasOwn(next, edit.id) ? next[edit.id] : [];
+      const other = current.filter(item => item.name !== edit.name);
+      next[edit.id] = edit.layout ? [...other, edit.layout] : other;
+    };
+    if (raw !== undefined) this.pendingLayouts.forEach(apply);
+    if (layout && Object.hasOwn(next, id) && next[id].some(item => item.name === name)) {
+      this.customLayouts = next;
+      return 'duplicate';
+    }
+    const change = { id, name, layout };
+    apply(change);
     this.customLayouts = next;
+    if (raw === undefined || !writeStoredSetting(customLayoutsKey, JSON.stringify(next))) {
+      this.pendingLayouts.push(change);
+      return 'temporary';
+    }
+    this.pendingLayouts = [];
+    return 'saved';
   }
   saveCustomLayout(id: string, name: string, view?: LayoutView, drawerCollapsed = this.layoutFor(id).drawerCollapsed) {
     name = name.trim();
-    if (!name || this.savedLayouts(id).some(layout => layout.name === name)) return false;
-    this.updateSavedLayouts(id, [
-      ...this.savedLayouts(id),
-      { name, settings: normalizeLayout({ ...this.layoutFor(id), drawerCollapsed }), view },
-    ]);
-    return true;
+    if (!name) return 'invalid';
+    return this.updateSavedLayouts(id, name, {
+      name, settings: normalizeLayout({ ...this.layoutFor(id), drawerCollapsed }), view,
+    });
   }
   loadCustomLayout(id: string, name: string) {
     const layout = this.savedLayouts(id).find(layout => layout.name === name);
@@ -194,7 +220,7 @@ class Preferences {
     return layout.view;
   }
   deleteCustomLayout(id: string, name: string) {
-    this.updateSavedLayouts(id, this.savedLayouts(id).filter(layout => layout.name !== name));
+    return this.updateSavedLayouts(id, name);
   }
   resetLayout(id: string) { delete this.activeLayouts[id]; }
   branchPreferences(id: string) {
@@ -210,6 +236,37 @@ class Preferences {
       : value;
     this.checkoutState = { ...this.checkoutState, [id]: merged };
     write('branchwork.checkout-state', this.checkoutState, true);
+  }
+  // Keep a pre-upgrade draft and cursor on the first branch we see. Subsequent
+  // branches use their full ref, so advancing a branch doesn't hide its draft.
+  rememberBranch(id: string, branch: string, currentRef?: string) {
+    const { draftRef } = record(this.checkoutState[id]);
+    this.rememberCheckout(id, { branch, lastDraftRef: currentRef, draftRef: typeof draftRef === 'string' ? draftRef : currentRef || undefined });
+  }
+  draftKey(id: string, currentRef?: string) {
+    const { draftRef, lastDraftRef } = record(this.checkoutState[id]);
+    const ref = currentRef ?? lastDraftRef;
+    return typeof ref !== 'string' || ref === draftRef || (ref && typeof draftRef !== 'string')
+      ? id : JSON.stringify([id, ref]);
+  }
+  renameBranchDraft(id: string, from: string, to: string) {
+    const source = this.draftKey(id, from);
+    const destination = this.draftKey(id, to);
+    if (source === destination) return;
+    // The destination name might have belonged to a deleted branch earlier
+    // in this session. Keep its text and selection recoverable under the old name.
+    const drafts = { ...this.drafts, [destination]: this.drafts[source] ?? '', [source]: this.drafts[destination] ?? '' };
+    const before = record(this.checkoutState[source]);
+    const after = record(this.checkoutState[destination]);
+    const state = {
+      ...this.checkoutState,
+      [source]: { ...before, draftCursor: after.draftCursor },
+      [destination]: { ...after, draftCursor: before.draftCursor },
+    };
+    this.drafts = drafts;
+    this.checkoutState = state;
+    write('branchwork.commit-drafts', drafts, true);
+    write('branchwork.checkout-state', state, true);
   }
   setDraft(id: string, value: string) {
     this.drafts = { ...this.drafts, [id]: value };

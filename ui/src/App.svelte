@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { openDiffTab, hideDiffTabs, getDiffReviewFile, restoreDiffLocation, type CommitDiffEntry } from './lib/stores/diffTabs.svelte';
+  import { activeDiff, hideDiffTabs, getDiffReviewFile, restoreDiffLocation, type OpenCommitDiff } from './lib/stores/diffTabs.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import WorkspaceView from './lib/views/workspace/WorkspaceView.svelte';
   import CheckoutShell from './lib/views/checkout/CheckoutShell.svelte';
@@ -17,15 +17,20 @@
   import CompareRevisionsModal from './lib/modals/CompareRevisionsModal.svelte';
   import NetworkActionModal from './lib/modals/NetworkActionModal.svelte';
   import StaleTrackingModal from './lib/modals/StaleTrackingModal.svelte';
+  import StashActionModal from './lib/modals/StashActionModal.svelte';
   import { toolTabs, type ToolTab } from './lib/stores/toolTabs.svelte';
   import BranchCleanupModal from './lib/modals/BranchCleanupModal.svelte';
   import KeyboardShortcutsModal from './lib/modals/KeyboardShortcutsModal.svelte';
   import TagsModal from './lib/modals/TagsModal.svelte';
   import CommitDiffOverlay from './lib/views/diff/CommitDiffOverlay.svelte';
   import { router, type CheckoutView } from './lib/stores/router.svelte';
-  import { loadComparison } from './lib/git/comparison';
+  import { BranchworkClient } from './lib/api/client';
+  import { comparisonLabel, loadComparison } from './lib/git/comparison';
+  import { exportCommitPatch } from './lib/git/patchExport';
   import { toasts } from './lib/stores/toast.svelte';
   import { listenNative } from './lib/api/transport';
+  import { checkoutStore } from './lib/stores/checkout.svelte';
+  import { workspaceStore } from './lib/stores/workspace.svelte';
   import { preferences } from './lib/stores/preferences.svelte';
   import type { LineInspectionTarget } from './lib/types/git';
 
@@ -54,9 +59,7 @@
     };
   }
   $effect.pre(() => preferences.setLayoutCheckout(currentCheckout));
-  const diff = $derived(router.route.page === 'checkout'
-    ? (preferences.checkoutState[router.route.checkoutId] as { diffOverlay?: CommitDiffEntry | null } | undefined)?.diffOverlay ?? null
-    : null);
+  const diff = $derived(currentCheckout ? activeDiff(currentCheckout) : null);
   const tool = $derived(currentCheckout ? toolTabs.active(currentCheckout) : null);
   const editorOpen = $derived(!!diff || !!tool);
   type CheckoutReview = { checkoutId: string; kind: 'discard' };
@@ -69,6 +72,7 @@
     checkoutReview = null;
     dialog = null;
     toolTabs.open(currentCheckout, tab);
+    router.recordTool(currentCheckout, tab);
   }
   function openLineInspection(target: LineInspectionTarget) { openTool({ kind: 'lines', target }); }
   function viewFor(value: string): CheckoutView | undefined {
@@ -105,9 +109,19 @@
       return;
     }
     const checkoutId = currentCheckout;
-    if (command === 'compare' && target) {
+    if (command === 'export-commit' && target) {
+      void exportCommitPatch(checkoutId, target);
+      return;
+    }
+    if (command === 'working' && target) {
       dialog = null;
-      void compareWithHead(target);
+      void compareRevisions(target);
+      return;
+    }
+    if ((command === 'compare' || command === 'compare-pair') && target) {
+      dialog = null;
+      if (command === 'compare-pair') void compareRevisions(parts[0], parts[1]);
+      else void compareRevisions('HEAD', target);
       return;
     }
     if (command === 'network') {
@@ -117,75 +131,123 @@
     } else if (['merge','rebase','cherry-pick','revert','fixup','squash','reword','undo','rename','delete','tag','checkout'].includes(command)) {
       dialog = { checkoutId, action: 'operation', target, operation: command };
     } else {
-      const action = ['create-branch', 'reset', 'interactive-rebase', 'autosquash', 'batch-pick', 'stale-tracking', 'compare'].includes(command)
+      const action = ['create-branch', 'reset', 'interactive-rebase', 'autosquash', 'batch', 'batch-pick', 'stale-tracking', 'compare'].includes(command)
         ? command : value;
       dialog = { checkoutId, action, target };
     }
   }
   let diffOpener: HTMLElement | null = null;
-  function openDiff(id: string, file: string, parent?: string, oldPath?: string, pin = false) {
-    openDiffEntry({ id, file, parent, oldPath }, pin);
-  }
-  function openDiffEntry(entry: CommitDiffEntry, pin = false) {
+  const openDiffEntry: OpenCommitDiff = (entry, mode) => {
     if (router.route.page !== 'checkout') return;
     const { checkoutId } = router.route;
+    navigationIntent++;
     diffOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    openDiffTab(checkoutId, entry, pin);
-    router.recordDiff(checkoutId, entry, getDiffReviewFile(checkoutId, entry));
-  }
-  /** "Compare with HEAD" on a branch, tag or commit opens the comparison tab directly. */
-  async function compareWithHead(target: string) {
+    // F8 may have moved a tab away from the file that originally opened it.
+    // Only an explicit resume should prefer that location over the clicked file.
+    const file = mode === 'resume' ? getDiffReviewFile(checkoutId, entry) : null;
+    restoreDiffLocation(checkoutId, entry, file, mode === 'pin');
+    router.recordDiff(checkoutId, entry, file);
+  };
+  async function compareRevisions(from: string, to?: string) {
     const checkoutId = currentCheckout;
-    const intent = navigationIntent;
+    const intent = ++navigationIntent;
+    const route = router.route;
+    const current = () => intent === navigationIntent && router.route === route;
     try {
-      const entry = await loadComparison(checkoutId, { from: 'HEAD', to: target, base: 'tip' });
-      if (intent !== navigationIntent || currentCheckout !== checkoutId) return;
-      if (entry) openDiffEntry(entry);
-      else toasts.notify(`HEAD and ${target.length === 40 ? target.slice(0, 12) : target} have no differences.`);
+      if (!to) {
+        const client = new BranchworkClient(checkoutId);
+        const { oid } = await client.runAction<{ oid: string }>('resolve', { ref: from });
+        if (current()) openTool({ kind: 'working', id: oid, label: comparisonLabel(from) });
+      } else {
+        const entry = await loadComparison(checkoutId, { from, to, base: 'tip' });
+        if (!current()) return;
+        if (entry) openDiffEntry(entry);
+        else toasts.notify(`${comparisonLabel(from)} and ${comparisonLabel(to)} have no differences.`);
+      }
     } catch (cause) {
-      if (intent === navigationIntent) toasts.notifyError(cause);
+      if (current()) toasts.notifyError(cause);
     }
   }
   function restoreDiffOpener() {
     const opener = diffOpener;
+    const checkout = currentCheckout;
+    void tick().then(() => {
+      if (checkout !== currentCheckout || editorOpen || open) return;
+      if (opener?.isConnected && opener !== document.body && !opener.closest('[inert]')) opener.focus();
+      // A checkout switch remounts the old opener. Applying a stash can
+      // likewise replace an empty Local Changes view with the files list.
+      if (document.activeElement === document.body) {
+        document.querySelector<HTMLElement>('.commit-files [data-path][aria-current="true"], .changed-file.selected, .recovery-panel .resolve')
+          ?.focus();
+        if (document.activeElement === document.body) document.querySelector<HTMLElement>('.commit-row.selected')?.focus();
+      }
+    });
+  }
+  function closeEditor(returnToOpener = true) {
+    if (!currentCheckout) return;
+    if (returnToOpener) restoreDiffOpener();
+    hideDiffTabs(currentCheckout);
+    toolTabs.activate(currentCheckout, null);
+    if (returnToOpener) router.returnFromEditor();
+  }
+  $effect.pre(() => {
+    currentCheckout;
     diffOpener = null;
-    void tick().then(() => { if (opener?.isConnected && !editorOpen && !open) opener.focus(); });
-  }
-  function closeDiff(returnToLog = true) {
-    restoreDiffOpener();
-    if (router.route.page === 'checkout') {
-      hideDiffTabs(router.route.checkoutId);
-      toolTabs.activate(router.route.checkoutId, null);
-    }
-    if (returnToLog) router.returnFromDiff();
-  }
+  });
   $effect.pre(() => {
     if (!router.traversal) return;
     untrack(() => {
       navigationIntent++;
       dialog = null;
       checkoutReview = null;
-      if (!currentCheckout) {
-        diffOpener = null;
-        return;
-      }
-      const destination = router.diffDestination;
+      if (!currentCheckout) return;
+      const destination = router.editorDestination;
       if (destination?.checkoutId === currentCheckout) {
-        restoreDiffLocation(currentCheckout, destination.entry, destination.file);
-      } else if (diff) {
-        hideDiffTabs(currentCheckout);
+        if ('tool' in destination) toolTabs.resume(currentCheckout, destination.tool);
+        else {
+          toolTabs.activate(currentCheckout, null);
+          restoreDiffLocation(currentCheckout, destination.entry, destination.file);
+        }
+      } else if (editorOpen) {
         restoreDiffOpener();
+        closeEditor(false);
+      }
+    });
+  });
+  $effect.pre(() => {
+    const action = checkoutStore.action;
+    const id = checkoutStore.id;
+    if (!action || !id) return;
+    untrack(() => {
+      for (const tab of toolTabs.tabs(id)) {
+        if (tab.kind !== 'conflict' || action.conflicts?.includes(tab.file)) continue;
+        if (toolTabs.active(id)?.key === tab.key && currentCheckout === id) closeEditor();
+        toolTabs.close(id, tab.key);
       }
     });
   });
   $effect(() => {
     if (checkoutReview && !activeReview) checkoutReview = null;
   });
+  function switchRepository(id?: string) {
+    // Native accelerators can arrive even while a review or a form owns the keyboard.
+    const blocked = open || activeReview || document.querySelector('[role=dialog],.context-menu');
+    // Entering CheckoutShell from Workspace already loads the registry. A
+    // direct switch reuses the shell, and even a blocked open saved the folder.
+    if (id && (currentCheckout || blocked)) workspaceStore.includeRepository(id);
+    if (blocked) {
+      if (id) toasts.notify('Close the current dialog, then switch to the repository from Workspace.');
+      return;
+    }
+    if (id) router.checkout(id);
+    else dispatch('repo-switcher');
+  }
   onMount(() => {
-    const removeKey = () => undefined;
-    const removeOpen = listenNative('branchwork://open-repository', payload => { if (typeof payload === 'string') router.checkout(payload); });
-    const removeSwitch = listenNative('branchwork://switch-repository', payload => { if (typeof payload === 'string') router.checkout(payload); else dispatch('repo-switcher'); });
-    return () => { removeKey(); void removeOpen?.then(remove => remove()); void removeSwitch?.then(remove => remove()); };
+    const removeOpen = listenNative('branchwork://open-repository', id => {
+      if (typeof id === 'string' && id) switchRepository(id);
+    });
+    const removeSwitch = listenNative('branchwork://switch-repository', () => switchRepository());
+    return () => { void removeOpen?.then(remove => remove()); void removeSwitch?.then(remove => remove()); };
   });
 </script>
 <svelte:window onmousedown={(event) => {
@@ -193,27 +255,32 @@
 }} onmouseup={(event) => {
   if (event.button !== 3 && event.button !== 4) return;
   event.preventDefault();
-  if (open || activeReview || document.querySelector('[data-local-dialog] [role=dialog]')) return;
+  if (open || activeReview || document.querySelector('[role=dialog],.context-menu')) return;
   if (event.button === 3) router.back();
   else router.forward();
 }} onkeydown={(event) => {
   if (event.defaultPrevented || event.isComposing) return;
-  const localDialog = document.querySelector('[data-local-dialog] [role=dialog]');
+  const localDialog = document.querySelector('[role=dialog],.context-menu');
   if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
       (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    // Option+Arrow moves by word in Apple text fields.
+    const field = event.target;
+    if (/Mac|iPhone|iPad/.test(navigator.platform) && field instanceof HTMLElement &&
+        (field.isContentEditable || field instanceof HTMLTextAreaElement ||
+          (field instanceof HTMLInputElement && field.selectionStart !== null))) return;
     event.preventDefault();
     if (open || activeReview || localDialog || event.repeat) return;
     if (event.key === 'ArrowLeft') router.back();
     else router.forward();
     return;
   }
-  if (localDialog) return;
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+  if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
     event.preventDefault();
-    dispatch('repo-switcher');
+    if (!event.repeat) switchRepository();
     return;
   }
-  if (event.key === 'Escape' && editorOpen && !open && !activeReview) { closeDiff(!!diff); return; }
+  if (localDialog) return;
+  if (event.key === 'Escape' && editorOpen && !open && !activeReview) { closeEditor(); return; }
   const target = event.target;
   if (open || activeReview || event.ctrlKey || event.metaKey || event.altKey ||
       (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="dialog"]')))) return;
@@ -226,7 +293,7 @@
     if (search) { event.preventDefault(); search.focus(); }
   }
 }} />
-{#if router.route.page === 'workspace'}<WorkspaceView onswitch={() => dispatch('repo-switcher')} begincheckout={beginWorkspaceCheckout} />{:else}<CheckoutShell covered={editorOpen} checkoutId={router.route.checkoutId} initialView={router.route.initialView} onaction={dispatch} ondiff={openDiff} />{/if}
+{#if router.route.page === 'workspace'}<WorkspaceView onswitch={() => dispatch('repo-switcher')} begincheckout={beginWorkspaceCheckout} />{:else}<CheckoutShell covered={editorOpen} checkoutId={router.route.checkoutId} initialView={router.route.initialView} onaction={dispatch} ondiff={openDiffEntry} />{/if}
 {#if activeReview}
   {@const review = activeReview}
   {@const close = () => { if (checkoutReview === review) checkoutReview = null; }}
@@ -254,19 +321,27 @@
   {#if action === 'autosquash'}<AutosquashModal bind:open={() => true, setOpen} target={target} />{/if}
   {#if action === 'rewrite'}<RewriteCommitModal bind:open={() => true, setOpen} operation={operation as RewriteOperation} {target} />{/if}
   {#if action === 'reset'}<ResetModal bind:open={() => true, setOpen} target={target} />{/if}
-  {#if action === 'compare'}<CompareRevisionsModal bind:open={() => true, setOpen} onopen={(entry) => { if (dialog === session || !dialog) openDiffEntry(entry); }} />{/if}
+  {#if action === 'compare'}
+    <CompareRevisionsModal bind:open={() => true, setOpen}
+      onreview={entry => { if (dialog === session) openTool(entry); }}
+      onopen={entry => { if (dialog === session) openDiffEntry(entry); }} />
+  {/if}
   {#if action === 'network'}<NetworkActionModal initialAction={target === 'push' || target === 'pull' ? target : undefined} onpull={() => navigate('network:pull')} bind:open={() => true, setOpen} onsettings={() => navigate('remote-settings')} />{/if}
   {#if action === 'stale-tracking'}<StaleTrackingModal bind:open={() => true, setOpen} initialRemote={target || 'origin'} />{/if}
   {#if action === 'tags'}<TagsModal onaction={navigate} bind:open={() => true, setOpen} onopencommit={viewCommit} oncreate={() => navigate('tag')} />{/if}
+  {#if action === 'save-stash'}<StashActionModal action="save" bind:open={() => true, setOpen} />{/if}
   {#if action === 'cleanup'}<BranchCleanupModal bind:open={() => true, setOpen} />{/if}
   {#if action === 'shortcuts'}<KeyboardShortcutsModal bind:open={() => true, setOpen} />{/if}
 {/each}
 {#if router.route.page === 'checkout' && editorOpen}
-  <CommitDiffOverlay checkoutId={router.route.checkoutId} commitId={diff?.id} file={diff?.file} parent={diff?.parent} oldPath={diff?.oldPath}
-    base={diff?.base} labels={diff?.labels} {tool}
-    onclose={() => closeDiff(!!diff)} oninspect={openLineInspection}
-    oncommit={(id) => { closeDiff(false); openHistory(id, id); }}
-    onlocationchange={(entry, file) => router.recordDiff(currentCheckout, entry, file)}
-    canBack={router.canBack} canForward={router.canForward} onback={() => router.back()} onforward={() => router.forward()} />
+  {#key router.route.checkoutId}
+    <CommitDiffOverlay checkoutId={router.route.checkoutId} commitId={diff?.id} file={diff?.file} parent={diff?.parent} oldPath={diff?.oldPath}
+      base={diff?.base} labels={diff?.labels} {tool}
+      onclose={() => closeEditor()} oninspect={openLineInspection}
+      oncommit={(id) => { closeEditor(false); openHistory(id, id); }}
+      ontoolchange={(tab) => router.recordTool(currentCheckout, tab)}
+      onlocationchange={(entry, file) => router.recordDiff(currentCheckout, entry, file)}
+      canBack={router.canBack} canForward={router.canForward} onback={() => router.back()} onforward={() => router.forward()} />
+  {/key}
 {/if}
 <ToastViewport />

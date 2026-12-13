@@ -69,3 +69,18 @@ describe('history paging', () => {
     expect(checkoutStore.historyError).toBe('Commit not found in this history.');
   });
 });
+
+it('keeps same-scope results on a missed jump but never shows old results under failed filters', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ rows: [commit('main-tip')] }))
+    .mockResolvedValueOnce(Response.json({ found: false }))
+    .mockResolvedValueOnce(new Response('Unknown revision', { status: 400 }));
+  vi.stubGlobal('fetch', fetch);
+  await checkoutStore.loadHistory({ branch: 'main' });
+  await checkoutStore.loadHistory({ branch: 'main' }, 1, 'missing');
+  expect(checkoutStore.activeCommit?.id).toBe('main-tip');
+  await checkoutStore.loadHistory({ branch: 'deleted' });
+  expect(checkoutStore.historyError).toBe('Unknown revision');
+  expect(checkoutStore.activeCommit).toBeNull();
+  expect(checkoutStore.history).toBeNull();
+});

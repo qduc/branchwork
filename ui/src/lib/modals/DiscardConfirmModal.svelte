@@ -30,7 +30,7 @@
     }
     client = new BranchworkClient(id);
     revision = { tree: status.tree, head: status.head, currentRef: status.currentRef };
-    subtitle = `${status.repo} · ${status.branch}`;
+    subtitle = checkoutStore.operationLabel(status);
     const untracked = new Set(status.untracked);
     const available = (status.unstaged ?? []).filter(file => !untracked.has(file));
     files = paths ? available.filter(file => paths.includes(file)) : available;
@@ -80,6 +80,7 @@
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
       review = undefined;
+      await checkoutStore.refreshAfterDiscard(checkout, paths);
     } finally { busy = false; }
   }
 </script>
@@ -90,7 +91,7 @@
       {#each files as file (file)}
         {@const reviewed = review?.result.files.find(entry => entry.path === file)}
         <label>
-          <input type="checkbox" value={file} checked={selected.includes(file)} disabled={busy} onchange={(event) => toggle(file, event.currentTarget.checked)} />
+          <input type="checkbox" value={file} checked={selected.includes(file)} disabled={busy || !!error} onchange={(event) => toggle(file, event.currentTarget.checked)} />
           <code>{file}</code>
           {#if reviewed?.restoreFrom === 'staged'}<span class="row-tag" title="Restores the staged version">keeps staged</span>{/if}
         </label>
@@ -105,7 +106,11 @@
     </Verdict>
   {/if}
   {#snippet footer()}
-    <Button onclick={onclose} disabled={busy}>Cancel</Button>
+    <Button onclick={onclose} disabled={busy}>{error ? 'Back to changes' : 'Cancel'}</Button>
     <Button onclick={discard} variant="danger" disabled={busy || loading || !review}>Discard {plural(selected.length, 'file')}</Button>
   {/snippet}
 </Modal>
+
+<style>
+  code { overflow-wrap: anywhere; white-space: pre-wrap; }
+</style>

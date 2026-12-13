@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { afterEach, expect, it, vi } from 'vitest';
 import { getDiffTabs, hideDiffTabs, lastPinnedDiffTab, openDiffTab, restoreDiffLocation, type CommitDiffEntry } from '../../stores/diffTabs.svelte';
 import { preferences } from '../../stores/preferences.svelte';
+import { checkoutStore } from '../../stores/checkout.svelte';
 import CommitDiffOverlay from './CommitDiffOverlay.svelte';
 
 const first = { id: '111111111', file: 'src/first.ts' };
@@ -20,6 +21,8 @@ function openEditor(checkoutId: string, onlocationchange = vi.fn()) {
     get commitId() { return (activeDiff(checkoutId) ?? fallback).id; },
     get file() { return (activeDiff(checkoutId) ?? fallback).file; },
     get parent() { return (activeDiff(checkoutId) ?? fallback).parent; },
+    get base() { return (activeDiff(checkoutId) ?? fallback).base; },
+    get labels() { return (activeDiff(checkoutId) ?? fallback).labels; },
     get oldPath() { return (activeDiff(checkoutId) ?? fallback).oldPath; },
     onclose: close,
     oninspect: vi.fn(),
@@ -30,6 +33,9 @@ function openEditor(checkoutId: string, onlocationchange = vi.fn()) {
 
 afterEach(() => {
   cleanup();
+  checkoutStore.status = null;
+  checkoutStore.id = '';
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -69,6 +75,9 @@ it('pins from the editor, switches by keyboard, and closes the targeted tab', as
   openDiffTab(checkout, second);
   const close = openEditor(checkout);
 
+  const list = screen.getByRole('tablist', { name: 'Open reviews' });
+  expect(list.querySelector('button:not([role=tab])')).toBeNull();
+  expect(screen.getByRole('region', { name: 'Review editor' }).contains(list)).toBe(true);
   const firstTab = screen.getByRole('tab', { name: 'src/first.ts at 1111111' });
   const preview = screen.getByRole('tab', { name: 'src/second.ts at 2222222 against 4444444, preview' });
   expect(preview.getAttribute('aria-selected')).toBe('true');
@@ -88,6 +97,97 @@ it('pins from the editor, switches by keyboard, and closes the targeted tab', as
   await fireEvent.keyDown(firstTab, { key: 'Delete' });
   expect(close).toHaveBeenCalledOnce();
   expect(lastPinnedDiffTab(checkout)).toBeNull();
+});
+
+it.each(['MacIntel', 'Linux x86_64', 'Win32'])('limits Delete to the focused tab on %s', async platform => {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+  vi.stubGlobal('fetch', async (path: string) => path.includes('/files')
+    ? Response.json({ parents: [] }) : new Response('@@ -1 +1 @@\n-original\n+updated\n'));
+  const checkout = 'delete-' + platform;
+  openDiffTab(checkout, first, true);
+  openDiffTab(checkout, second, true);
+  const close = openEditor(checkout);
+  await waitFor(() => expect(screen.getAllByText('updated').length).toBeGreaterThan(0));
+  await fireEvent.click(screen.getByRole('button', { name: 'Find in diff' }));
+  const input = screen.getByRole('searchbox', { name: 'Find in diff' });
+  expect(await fireEvent.keyDown(input, { key: 'Backspace' })).toBe(true);
+  expect(await fireEvent.keyDown(input, { key: 'Delete' })).toBe(true);
+
+  const tab = screen.getByRole('tab', { selected: true });
+  tab.focus();
+  const mac = platform === 'MacIntel';
+  expect(tab.getAttribute('aria-keyshortcuts')).toBe(mac ? 'Backspace Delete' : 'Delete');
+  expect(await fireEvent.keyDown(tab, { key: 'Backspace', metaKey: true })).toBe(true);
+  expect(await fireEvent.keyDown(tab, { key: 'Backspace', isComposing: true })).toBe(true);
+  expect(await fireEvent.keyDown(tab, { key: 'Backspace' })).toBe(!mac);
+  if (!mac) {
+    expect(getDiffTabs(checkout)).toHaveLength(2);
+    await fireEvent.keyDown(tab, { key: 'Delete' });
+  }
+  const remaining = screen.getByRole('tab');
+  expect(document.activeElement).toBe(remaining);
+  expect(activeDiff(checkout)).toEqual(first);
+  await fireEvent.keyDown(remaining, { key: mac ? 'Backspace' : 'Delete', repeat: true });
+  expect(close).not.toHaveBeenCalled();
+  await fireEvent.keyDown(remaining, { key: 'Delete' });
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it('resolves a normal commit’s parent without restarting the diff request', async () => {
+  const checkout = 'diff-parent';
+  let lookups = 0;
+  let reads = 0;
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    const url = new URL(path, window.location.origin);
+    if (url.pathname.endsWith('/files')) {
+      // Bound the test even if resolving the parent accidentally triggers another lookup.
+      return Response.json({ parents: ++lookups === 1 ? ['abcdef012345'] : [] });
+    }
+    reads++;
+    return new Response('@@ -1 +1 @@\n-original\n+updated\n');
+  }));
+  openDiffTab(checkout, first);
+  openEditor(checkout);
+
+  await waitFor(() => expect(screen.getAllByText('updated').length).toBeGreaterThan(0));
+  expect(lookups).toBe(1);
+  expect(reads).toBe(1);
+  expect(screen.getByRole('group', { name: 'Compared revisions' }).textContent).toContain('abcdef0');
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Diff content' }));
+});
+
+it('continues from the selected change when returning from a branch comparison by keyboard', async () => {
+  const checkout = 'review-across-tabs';
+  checkoutStore.id = checkout;
+  checkoutStore.status = {
+    repo: 'demo', root: '/demo', branch: 'main', changedCount: 1, stagedCount: 0, trackedChanges: true,
+  };
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path.includes('/files')) return Response.json({ files: [{ path: first.file }], pages: 1 });
+    return new Response('@@ -1,3 +1,3 @@\n-first\n+one\n context\n-second\n+two\n@@ -20 +20 @@\n-third\n+three\n');
+  }));
+  const review = { ...first, parent: second.id };
+  openDiffTab(checkout, review, true);
+  openEditor(checkout);
+  await screen.findByText('3 changes');
+  const content = screen.getByRole('region', { name: 'Diff content' });
+  await fireEvent.keyDown(content, { key: 'F7' });
+  await fireEvent.keyDown(content, { key: 'F7' });
+  expect(screen.getByText('2 of 3')).toBeTruthy();
+
+  openDiffTab(checkout, { ...first, base: third.id, labels: ['HEAD', 'topic'] });
+  const comparison = await screen.findByRole('tab', { name: /HEAD → topic/ });
+  const context = screen.getByRole('group', { name: 'Current checkout' });
+  expect(context.querySelector('strong')?.textContent).toBe('demo');
+  expect(screen.getByText('Checked out').parentElement?.textContent?.trim()).toBe('Checked out main');
+  await screen.findByText('3 changes');
+  await fireEvent.keyDown(comparison, { key: 'ArrowLeft' });
+  await screen.findByText('2 of 3');
+  const original = screen.getByRole('tab', { name: /against 2222222/ });
+  expect(document.activeElement).toBe(original);
+  await fireEvent.keyDown(original, { key: 'F7' });
+  expect(screen.getByText('3 of 3')).toBeTruthy();
+  expect(document.activeElement).toBe(content);
 });
 
 it('pins by shortcut and ignores a stale response after changing tabs', async () => {
@@ -175,7 +275,8 @@ it('closes tabs relative to a background tab using its keyboard context menu', a
 
   const background = screen.getByRole('tab', { name: 'src/first.ts at 1111111' });
   await fireEvent.keyDown(background, { key: 'F10', shiftKey: true });
-  await fireEvent.click(screen.getByRole('menuitem', { name: 'Close tabs to the right' }));
+  expect(screen.getByRole('menu').closest('[role=tablist]')).toBeNull();
+  await fireEvent.click(screen.getByRole('menuitem', { name: 'Close diff tabs to the right' }));
   expect(getDiffTabs(checkout).map(tab => tab.entry)).toEqual([first]);
   expect(background.getAttribute('aria-selected')).toBe('true');
   expect(document.activeElement).toBe(background);
@@ -218,7 +319,10 @@ it('opens tools as tabs beside diffs, keeps their state when switching, and clos
   openDiffTab(checkout, first, true);
   toolTabs.open(checkout, { kind: 'tree', ref: 'main' });
   const onclose = vi.fn();
+  const ontoolchange = vi.fn();
+  const onlocationchange = vi.fn();
   render(CommitDiffOverlay, {
+    ontoolchange, onlocationchange,
     checkoutId: checkout, commitId: first.id, file: first.file,
     get tool() { return toolTabs.active(checkout); },
     onclose, oninspect: vi.fn(),
@@ -234,10 +338,13 @@ it('opens tools as tabs beside diffs, keeps their state when switching, and clos
   await fireEvent.click(screen.getByRole('tab', { name: /first\.ts/ }));
   expect(toolTabs.active(checkout)).toBeNull();
   await fireEvent.click(screen.getByRole('tab', { name: 'Files at main' }));
+  expect(ontoolchange).toHaveBeenCalledWith(expect.objectContaining({ kind: 'tree', ref: 'main' }));
+  onlocationchange.mockClear();
   expect(screen.getByRole('button', { name: 'src/inner.ts' }), 'The tree kept its folder while hidden').toBeTruthy();
 
   await fireEvent.click(screen.getByRole('button', { name: 'Close Files at main' }));
   expect(toolTabs.tabs(checkout)).toHaveLength(0);
+  expect(onlocationchange).toHaveBeenCalledWith(first, null);
   expect(onclose, 'Closing a tool tab returns to the open diff').not.toHaveBeenCalled();
 });
 
@@ -248,6 +355,7 @@ it('closes the editor when the last tool tab closes and no diff is open', async 
   toolTabs.open(checkout, { kind: 'stash' });
   const onclose = vi.fn();
   render(CommitDiffOverlay, { checkoutId: checkout, get tool() { return toolTabs.active(checkout); }, onclose, oninspect: vi.fn() });
+  expect(document.activeElement).toBe(screen.getByLabelText('Find stashes'));
   await fireEvent.click(screen.getByRole('button', { name: 'Close Stashes' }));
   expect(onclose).toHaveBeenCalled();
 });

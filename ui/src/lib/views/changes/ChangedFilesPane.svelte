@@ -1,15 +1,19 @@
 <script lang="ts">
+  import { readSetting, saveSetting } from '../../stores/storage';
+  import { sharedFolders } from '../../sharedFolders';
   import { copyText } from '../../clipboard';
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { ChevronDown, ChevronRight, FileCode2, FolderOpen, List, ListChecks, ListTree, Minus, Plus, SquareArrowOutUpRight, Trash2 } from '@lucide/svelte';
   import { checkoutStore } from '../../stores/checkout.svelte';
+  import { toolTabs } from '../../stores/toolTabs.svelte';
   import { buildFileTree, type FileTreeNode } from '../../git/file-tree';
   import SearchInput from '../../components/ui/SearchInput.svelte';
   import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
   import type { MenuItem } from '../../components/ui/ActionDropdown.svelte';
   import type { ChangedFile } from '../../types/git';
   import { toasts } from '../../stores/toast.svelte';
-  import { patchExportItems } from '../../git/patchExport';
+  import { patchExportItems, type PatchArea } from '../../git/patchExport';
 
   type Area = 'staged' | 'unstaged';
   type Group = Area | 'conflicts' | 'untracked';
@@ -18,12 +22,13 @@
   type AfterStaging = 'follow' | 'next' | 'keep';
   const stagingPreferenceKey = 'branchwork.after-staging';
   function savedAfterStaging(): AfterStaging {
-    const value = localStorage.getItem(stagingPreferenceKey);
+    const value = readSetting(stagingPreferenceKey);
     return value === 'next' || value === 'keep' ? value : 'follow';
   }
 
-  let { onaction, ondelete, ondiscard, onexpand, onselect, onkeeppreview, visibleFiles,
-    query = $bindable(''), reviewArea = $bindable(null), pending = $bindable(false) }: {
+  let { composer, onaction, ondelete, ondiscard, onexpand, onselect, onkeeppreview, visibleFiles,
+    query = $bindable(''), reviewArea = $bindable(null) }: {
+    composer: Snippet<[shownStaged: number]>;
     onaction: (action: string) => void;
     ondelete: (paths: string[]) => void;
     ondiscard: (paths: string[]) => void;
@@ -33,22 +38,37 @@
     visibleFiles: ChangedFile[];
     query?: string;
     reviewArea?: 'staged' | 'partial' | null;
-    pending?: boolean;
   } = $props();
 
   let tree = $state(false);
   let choosing = $state(false);
   let selected = $state<Partial<Record<Group, string[]>>>({});
   let collapsed = $state<Partial<Record<Group, boolean>>>({});
+  const folded = new SvelteSet<string>();
   let afterStaging = $state(savedAfterStaging());
   let dragged = $state<{ file: ChangedFile; group: Group }>();
   let dragTarget = $state<Group>();
   let selectionVersion = 0;
   let fileList: HTMLDivElement;
+
+  // Only the four static Lucide icons below become masks. Reusing each drawing
+  // as an image avoids styling a separate SVG tree for every file and action.
+  function rowIcons(list: HTMLDivElement) {
+    const serializer = new XMLSerializer();
+    for (const icon of list.querySelectorAll<SVGElement>(':scope > .row-icons > svg[data-row-icon]')) {
+      const svg = encodeURIComponent(serializer.serializeToString(icon));
+      list.style.setProperty(`--row-${icon.dataset.rowIcon}`, `url("data:image/svg+xml,${svg}")`);
+    }
+  }
+
   const all = $derived(checkoutStore.changedFiles);
+  const shared = $derived(sharedFolders(all.map(({ path }) => ({ path, name: path.slice(path.lastIndexOf('/') + 1) })), '/'));
+  const currentRef = $derived(checkoutStore.status?.currentRef);
   const operation = $derived(!!checkoutStore.action?.operation);
-  const locked = $derived(pending || checkoutStore.busy);
+  const locked = $derived(checkoutStore.staging || checkoutStore.busy);
   const filter = $derived(query.trim().toLowerCase());
+  // A review reveals every matching file without changing the saved folds.
+  const reveal = $derived(!!filter || (!!reviewArea && !operation));
   const groups = $derived({
     conflicts: all.filter(file => file.conflicts),
     unstaged: all.filter(file => !file.conflicts && !file.staged && !file.untracked),
@@ -58,26 +78,67 @@
   const unstagedPaths = $derived(new Set([...groups.unstaged, ...groups.untracked].map(file => file.path)));
   const stagedPaths = $derived(new Set(groups.staged.map(file => file.path)));
   const rowIds = $props.id();
+  function descriptionId(group: Group, partial: boolean, multiple: boolean) {
+    return `${rowIds}-${group}${partial ? '-partial' : ''}${multiple ? '-selection' : ''}`;
+  }
   const visibleSet = $derived(new Set(visibleFiles));
   const undoPaths = $derived(checkoutStore.undoStagingPaths);
-  const showUndo = $derived(!collapsed.staged && undoPaths?.every(path =>
-    visibleFiles.some(file => file.staged && file.path === path)));
-  const discardable = $derived(visibleFiles.filter(file => !file.conflicts && !file.staged && !file.untracked));
   const visibleGroups = $derived.by(() => {
     const order = reviewArea && !operation ? ['staged'] as const : groupOrder;
-    return order.map(group => ({
-      group,
-      matches: groups[group].filter(file => visibleSet.has(file))
-    })).filter(({ group, matches }) => matches.length > 0 || canDrop(group));
+    return order.map(group => {
+      const matches = groups[group].filter(file => visibleSet.has(file));
+      const expanded = !collapsed[group] || reveal;
+      const shown = new Set<string>();
+      if (expanded) {
+        for (const { path } of matches) {
+          if (tree && !reveal && folded.size && [...path.matchAll(/\//g)].some(({ index }) =>
+            folded.has(`${group}:${path.slice(0, index)}`))) continue;
+          shown.add(path);
+        }
+      }
+      const paths = (selected[group] ?? []).filter(path => shown.has(path));
+      return { group, matches, expanded, shown, paths };
+    }).filter(({ group, matches }) => matches.length > 0 || canDrop(group));
   });
+  const checkedPaths = $derived(new Map(visibleGroups.map(({ group, paths }) => [group, new Set(paths)])));
+  const stagedShown = $derived(visibleGroups.find(item => item.group === 'staged')?.shown);
+  const showUndo = $derived(undoPaths?.every(path => stagedShown?.has(path)));
+  const discardable = $derived(visibleGroups.find(item => item.group === 'unstaged')?.shown);
+  const selectedCount = $derived(groupOrder.reduce((count, group) => count + (selected[group]?.length ?? 0), 0));
+  const visibleCount = $derived(visibleGroups.reduce((count, item) => count + item.paths.length, 0));
+  const hiddenCount = $derived(selectedCount - visibleCount);
+
+  function selectShown(group: Group, paths: Set<string>, checked: boolean) {
+    choosing = true;
+    const hidden = (selected[group] ?? []).filter(path => !paths.has(path));
+    selected[group] = checked ? [...hidden, ...paths] : hidden;
+  }
+
+  function deselectHidden() {
+    selected = Object.fromEntries(visibleGroups.map(({ group, paths }) => [group, paths]));
+  }
 
   $effect(() => {
     checkoutStore.id;
+    currentRef;
+    operation;
     choosing = false;
     selected = {};
     collapsed = {};
+    folded.clear();
     dragged = undefined;
     dragTarget = undefined;
+  });
+
+  $effect(() => {
+    // A path that leaves a group must not become checked again if it later returns.
+    for (const group of groupOrder) {
+      const checked = selected[group];
+      if (!checked?.length) continue;
+      const remaining = new Set(groups[group].map(file => file.path));
+      const kept = checked.filter(path => remaining.has(path));
+      if (kept.length !== checked.length) selected[group] = kept;
+    }
   });
 
   function toggleSelection(group: Group, path: string, checked: boolean) {
@@ -100,13 +161,34 @@
   }
 
   function visibleRows() {
-    return Array.from(fileList.querySelectorAll<HTMLButtonElement>('.changed-file')).filter(row => {
-      if (row.closest('[hidden]')) return false;
-      for (let folder = row.closest('details'); folder; folder = folder.parentElement?.closest('details') ?? null) {
-        if (!folder.open) return false;
-      }
-      return true;
-    });
+    return Array.from(fileList.querySelectorAll<HTMLButtonElement>('.changed-file'));
+  }
+
+  // On a repository round trip the original opener is gone. Track the
+  // visible row while the editor is open, then follow it through refresh.
+  let resolving: { checkout: string; file: string; index: number } | undefined;
+  $effect(() => {
+    const checkout = checkoutStore.id;
+    const tab = toolTabs.active(checkout);
+    const loading = checkoutStore.loading;
+    const previous = resolving;
+    if (tab || !loading) resolving = undefined;
+    if (tab?.kind === 'conflict' && !loading) {
+      const index = conflictRows().findIndex(row => row.dataset.path === tab.file);
+      if (index >= 0) resolving = { checkout, file: tab.file, index };
+      return;
+    }
+    if (tab || !previous || previous.checkout !== checkout || fileList.closest('[inert]') ||
+        document.activeElement !== document.body) return;
+    const rows = conflictRows();
+    const opener = rows.find(row => row.dataset.path === previous.file);
+    if (loading && !opener) return;
+    const next = opener ?? rows[Math.min(previous.index, rows.length - 1)];
+    (next ?? document.getElementById('reviewRecovery') ?? document.getElementById('changedFileSearch'))?.focus();
+  });
+
+  function conflictRows() {
+    return visibleRows().filter(row => row.dataset.conflict === 'true');
   }
 
   function navigateRows(event: KeyboardEvent, current?: HTMLButtonElement) {
@@ -125,9 +207,12 @@
   }
 
   function discardShown() {
-    const shown = new Set(visibleRows().filter(row => row.dataset.group === 'unstaged').map(row => row.dataset.path));
-    const paths = discardable.filter(file => shown.has(file.path)).map(file => file.path);
-    if (paths.length && !operation && !locked) ondiscard(paths);
+    if (!discardable?.size || operation || locked) return;
+    if (discardable.size > 200) {
+      toasts.notify('Filter the list or select up to 200 tracked files to discard together.', 'warning');
+      return;
+    }
+    ondiscard([...discardable]);
   }
 
   function canDrop(group: Group) {
@@ -164,7 +249,12 @@
   }
 
   async function changeStaging(group: Group, paths: string[], file?: ChangedFile) {
-    if (locked || operation || !paths.length || paths.length > 200) return;
+    if (locked || operation || !paths.length) return;
+    // Bulk Git pathspecs travel on stdin. Never split a selection into partial writes.
+    if (!file && new TextEncoder().encode(paths.join('\0')).length > 16 * 1024 * 1024) {
+      toasts.notify('The paths exceed 16 MiB. Filter the list or select fewer files.', 'error');
+      return;
+    }
     const checkout = checkoutStore.id;
     const opener = document.activeElement;
     const restoreFocus = opener instanceof HTMLElement && fileList.contains(opener);
@@ -184,7 +274,6 @@
     const nextPaths = [...rowsBefore.slice(start + 1), ...rowsBefore.slice(0, start + 1)]
       .filter(row => row.dataset.group === 'unstaged' || row.dataset.group === 'untracked')
       .map(row => row.dataset.path);
-    pending = true;
     try {
       if (file) {
         if (file.staged) await checkoutStore.unstage(file.path);
@@ -192,8 +281,9 @@
       } else {
         await checkoutStore.stageBatch(paths, group === 'staged');
       }
-      if (checkoutStore.id === checkout) {
-        selected[group] = selected[group]?.filter(path => !paths.includes(path)) ?? [];
+      if (fileList?.isConnected && checkoutStore.id === checkout) {
+        const moved = new Set(paths);
+        selected[group] = selected[group]?.filter(path => !moved.has(path)) ?? [];
         if (selectionVersion === version) {
           if (mode === 'next' && group !== 'staged' && !reviewArea) {
             const next = nextPaths.find(path => path && visibleFiles.some(file => file.path === path && !file.staged && !file.conflicts));
@@ -208,8 +298,6 @@
       }
     } catch (cause) {
       toasts.notifyError(cause);
-    } finally {
-      pending = false;
     }
 
     await tick();
@@ -231,28 +319,47 @@
     if (locked || operation || !checkoutStore.canUndoStaging) return;
     const checkout = checkoutStore.id;
     const opener = document.activeElement;
-    pending = true;
     try {
       await checkoutStore.undoStaging();
       if (checkoutStore.id === checkout) onkeeppreview(undefined);
     } catch (cause) {
       toasts.notifyError(cause);
-    } finally {
-      pending = false;
     }
     await tick();
-    if (checkoutStore.id === checkout && document.activeElement === document.body && opener !== document.body) {
+    if (fileList?.isConnected && checkoutStore.id === checkout && document.activeElement === document.body && opener !== document.body) {
       (visibleRows().find(row => row.classList.contains('selected')) ?? document.getElementById('changedFileSearch'))?.focus();
     }
   }
 
-  function menuFor(file: ChangedFile, group: Group, paths: string[]): MenuItem[] {
+  function exportItems(paths: string[], group?: Group, reason?: string): MenuItem[] {
+    if (!paths.length) return [];
+    if (reviewArea && !operation) return patchExportItems(checkoutStore.id, paths, ['staged'], reason);
+    if (group) {
+      const staged = group === 'staged';
+      const other = staged ? unstagedPaths : stagedPaths;
+      const area = staged ? 'staged' : 'unstaged';
+      return patchExportItems(checkoutStore.id, paths, paths.some(path => other.has(path)) ? [area, 'combined'] : [area], reason);
+    }
+    const [path] = paths;
+    const areas: PatchArea[] = [];
+    if (stagedPaths.has(path)) areas.push('staged');
+    if (unstagedPaths.has(path)) areas.push('unstaged');
+    areas.push('working');
+    return patchExportItems(checkoutStore.id, paths, areas, reason);
+  }
+
+  const currentExports = $derived(!locked && visibleGroups.some(({ group, shown }) =>
+    group !== 'conflicts' && (group === 'staged') === (checkoutStore.selectedArea === 'staged') && shown.has(checkoutStore.selectedFile)
+  ) ? exportItems([checkoutStore.selectedFile]) : []);
+
+  function menuFor(file: ChangedFile, group: Group, paths: string[], checked: boolean): MenuItem[] {
     const area = group === 'staged' ? 'staged' : 'unstaged';
     const selectedFiles = paths.length > 1;
     const scope = selectedFiles ? `${paths.length} selected files` : 'file';
     const busyReason = locked ? 'Wait for the current action to finish.' : undefined;
     const writeReason = operation ? 'Finish the current Git operation first.' : busyReason;
-    const stageReason = writeReason ?? (paths.length > 200 ? 'Select up to 200 files.' : undefined);
+    const limit = paths.length > 200 ? 'Select up to 200 files for this action.' : undefined;
+    const reviewReason = writeReason ?? limit;
     const items: MenuItem[] = [{
       label: file.conflicts ? 'Resolve conflict…' : selectedFiles ? 'Show diff for this file' : 'Show diff',
       action: () => selectFile(file, area),
@@ -264,9 +371,9 @@
     items.push({
       label: 'Expand diff',
       action: () => openDiff(file, area),
-    }, ...patchExportItems(checkoutStore.id, checkoutStore.changedFiles, paths, busyReason), { divider: true, label: '' }, {
+    }, ...exportItems(paths, checked ? group : undefined, busyReason ?? limit), { divider: true, label: '' }, {
       label: `${area === 'staged' ? 'Unstage' : 'Stage'} ${scope}`,
-      disabled: !!stageReason, reason: stageReason,
+      disabled: !!writeReason, reason: writeReason,
       action: () => void changeStaging(group, paths, selectedFiles ? undefined : file),
     });
     if (group !== 'staged') {
@@ -276,7 +383,7 @@
         : (selectedFiles ? `Discard changes in ${scope}…` : 'Discard unstaged changes…');
       items.push({
         label,
-        danger: true, disabled: !!writeReason, reason: writeReason,
+        danger: true, disabled: !!reviewReason, reason: reviewReason,
         action: () => deleting ? ondelete(paths) : ondiscard(paths),
       });
     }
@@ -295,26 +402,26 @@
       <button class="tool-button" aria-label="Select files" title="Select files" aria-pressed={choosing} disabled={locked}
         onclick={() => { choosing = !choosing; selected = {}; }}><ListChecks size={15} /></button>
     {/if}
-    <ActionContextMenu label="Export patch" items={patchExportItems(checkoutStore.id, checkoutStore.changedFiles, [checkoutStore.selectedFile])}>
+    <ActionContextMenu label="Export patch" items={currentExports}>
       {#snippet children(openAt)}
         <button class="tool-button" aria-label="Export patch" title="Export patch" aria-haspopup="menu"
-          disabled={locked || !visibleFiles.some(file => !file.conflicts && file.path === checkoutStore.selectedFile && file.staged === (checkoutStore.selectedArea === 'staged'))}
+          disabled={!currentExports.length}
           onclick={(event) => openAt(event.currentTarget)}><SquareArrowOutUpRight size={14} /></button>
       {/snippet}
     </ActionContextMenu>
   </div>
 </header>
 <div class="changed-filter">
-  <SearchInput id="changedFileSearch" shortcut="/" bind:value={query} label="Find changed files" placeholder="Filter files…" onkeydown={navigateRows} />
+  <SearchInput id="changedFileSearch" shortcut="/" bind:value={query} label="Find changed files" onclear={() => query = ''} placeholder="Filter files…" onkeydown={navigateRows} />
   <button class="filter-action" title="Review discard for shown tracked unstaged files"
-    disabled={!discardable.length || (collapsed.unstaged && !filter) || operation || locked} onclick={discardShown}>Discard…</button>
+    disabled={!discardable?.size || operation || locked} onclick={discardShown}>Discard…</button>
 </div>
 {#if !operation}
   <div class="staging-options">
     <label>After staging files
       <select value={afterStaging} onchange={(event) => {
         afterStaging = event.currentTarget.value as AfterStaging;
-        localStorage.setItem(stagingPreferenceKey, afterStaging);
+        saveSetting(stagingPreferenceKey, afterStaging);
       }}>
         <option value="follow">Follow staged</option>
         <option value="next">Next unstaged</option>
@@ -324,6 +431,21 @@
     {#if showUndo}<button title={undoPaths?.join('\n')} class="filter-action" disabled={locked} onclick={undoStaging}>Undo staging</button>{/if}
   </div>
 {/if}
+{#if choosing && selectedCount}
+  <div class="review-filter selection-summary">
+    <span role="status">
+      {#if !hiddenCount}
+        {visibleCount} selected
+      {:else if visibleCount}
+        {visibleCount} selected here · skipping {hiddenCount} hidden
+      {:else}
+        {hiddenCount === 1 ? 'The selected file is hidden' : `All ${hiddenCount} selected files are hidden`}
+      {/if}
+    </span>
+    {#if hiddenCount}<button disabled={locked} onclick={deselectHidden}>Deselect hidden</button>{/if}
+    {#if visibleCount}<button disabled={locked} onclick={() => selected = {}}>Clear selection</button>{/if}
+  </div>
+{/if}
 {#if reviewArea && !operation}
   <div class="review-filter">
     <span>{reviewArea === 'partial' ? 'Partially staged files' : 'Staged files'}</span>
@@ -331,72 +453,88 @@
   </div>
 {/if}
 
-<div class="changed-files-scroll" bind:this={fileList}>
+<div class="changed-files-scroll" bind:this={fileList} use:rowIcons>
+  <div class="row-icons" hidden>
+    <FileCode2 data-row-icon="file" size={14} strokeWidth={1.7} />
+    <Minus data-row-icon="minus" size={14} />
+    <Plus data-row-icon="plus" size={14} />
+    <Trash2 data-row-icon="delete" size={13} />
+  </div>
   {#snippet row(file: ChangedFile, group: Group, selectedPaths: string[], inTree = false)}
     {@const area = file.staged ? 'staged' : 'unstaged'}
     {@const slash = file.path.lastIndexOf('/')}
     {@const directory = file.path.slice(0, slash + 1)}
     {@const name = file.path.slice(slash + 1)}
+    {@const prefix = shared.get(name)}
     {@const current = checkoutStore.selectedFile === file.path && checkoutStore.selectedArea === area}
     {@const partial = file.staged ? unstagedPaths.has(file.path) : stagedPaths.has(file.path)}
-    {@const partialLabel = `${rowIds}-${group}-${encodeURIComponent(file.path)}-partial`}
-    {@const paths = selectedPaths.includes(file.path) ? selectedPaths : [file.path]}
-    <ActionContextMenu items={menuFor(file, group, paths)} label={`Actions for ${paths.length > 1 ? `${paths.length} selected ${group} files` : `${file.path} · ${groupTitle[group]}`}`}>
-    <div class="changed-file-row" class:current>
+    {@const canStage = !file.conflicts && !locked && !operation}
+    {@const checked = checkedPaths.get(group)?.has(file.path) ?? false}
+    {@const paths = checked ? selectedPaths : [file.path]}
+    <ActionContextMenu items={menuFor(file, group, paths, checked)} label={`Actions for ${paths.length > 1 ? `${paths.length} selected ${group} files` : `${file.path} · ${groupTitle[group]}`}`}>
+    <div class="changed-file-row" class:current class:related={!!reviewArea && !operation && partial && checkoutStore.selectedFile === file.path}>
       {#if choosing && !file.conflicts && !operation}
-        <input type="checkbox" checked={selected[group]?.includes(file.path) ?? false}
-          aria-label={`Select ${group} ${file.path}`} disabled={locked}
-          onchange={(event) => toggleSelection(group, file.path, event.currentTarget.checked)} />
+        <label class="file-check">
+          <input type="checkbox" {checked}
+            aria-label={`Select ${group} ${file.path}`} disabled={locked}
+            onchange={(event) => toggleSelection(group, file.path, event.currentTarget.checked)} />
+        </label>
       {/if}
-      <button
-        class="changed-file"
-        class:selected={current}
-        title={file.path}
-        data-path={file.path}
-        data-group={group}
-        data-conflict={file.conflicts}
-        aria-haspopup="menu"
-        aria-current={current ? 'true' : undefined}
-        aria-label={file.conflicts ? `Resolve conflict in ${file.path}` : file.path}
-        aria-describedby={partial ? partialLabel : undefined}
-        aria-keyshortcuts={file.conflicts ? undefined : 'Space F4'}
-        draggable={!file.conflicts && !locked && !operation}
-        ondragstart={(event) => startDrag(event, file, group)}
-        ondragend={endDrag}
-        onkeydown={(event) => {
-          if (!file.conflicts && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-            if (event.key === ' ') {
+      <div class="file-details">
+        <button
+          class="changed-file"
+          class:selected={current}
+          title={file.path}
+          data-path={file.path}
+          data-group={group}
+          data-conflict={file.conflicts}
+          aria-current={current ? 'true' : undefined}
+          aria-label={file.conflicts ? `Resolve conflict in ${file.path}` : file.path}
+          aria-describedby={descriptionId(group, partial, paths.length > 1)}
+          aria-keyshortcuts={file.conflicts ? 'Shift+F10' : canStage ? 'Shift+F10 Space F4 Control+A Meta+A' : 'Shift+F10 F4'}
+          draggable={!file.conflicts && !locked && !operation}
+          ondragstart={(event) => startDrag(event, file, group)}
+          ondragend={endDrag}
+          onkeydown={(event) => {
+            if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a'
+              && !file.conflicts && !operation && !locked) {
               event.preventDefault();
-              if (!event.repeat) void changeStaging(group, paths, paths.length === 1 ? file : undefined);
+              const shown = visibleGroups.find(item => item.group === group)?.shown;
+              if (shown?.size) selectShown(group, shown, true);
               return;
             }
-            if (event.key === 'F4') {
-              event.preventDefault();
-              openDiff(file, area);
-              return;
+            if (!file.conflicts && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+              if (event.key === ' ') {
+                event.preventDefault();
+                if (!event.repeat) void changeStaging(group, paths, paths.length === 1 ? file : undefined);
+                return;
+              }
+              if (event.key === 'F4') {
+                event.preventDefault();
+                openDiff(file, area);
+                return;
+              }
             }
-          }
-          navigateRows(event, event.currentTarget);
-        }}
-        onclick={() => selectFile(file, area)}
-        ondblclick={() => { if (!file.conflicts) openDiff(file, area); }}
-      >
-        <FileCode2 size={14} strokeWidth={1.7} class="file-icon" />
-        <span class="file-name" class:untracked={file.untracked} class:conflicted={file.conflicts}>{name}</span>
-        {#if !inTree && directory}<span class="file-directory">{directory}</span>{/if}
+            navigateRows(event, event.currentTarget);
+          }}
+          onclick={() => selectFile(file, area)}
+          ondblclick={() => { if (!file.conflicts) openDiff(file, area); }}
+        >
+          <span class="file-name" class:untracked={file.untracked} class:conflicted={file.conflicts}>{name}</span>
+        </button>
+        {#if !inTree && directory}
+          <span class="file-directory" class:distinct={prefix !== undefined} aria-hidden="true">{prefix ? '…/' + directory.slice(prefix.length) : directory}</span>
+        {/if}
         {#if partial}<span class="partial-mark" aria-hidden="true">Partial</span>{/if}
         <span class="status-mark" class:added={file.status === 'A' || file.untracked}
           class:conflicted={file.conflicts || file.status === 'D'}>{file.untracked ? '?' : (file.status ?? 'M')}</span>
-      </button>
-      {#if partial}<span id={partialLabel} class="sr-only">{file.staged ? 'Partially staged. Also has unstaged changes.' : 'Partially staged. Also has staged changes.'}</span>{/if}
+      </div>
       {#if !file.conflicts && !operation}
-        <button class="file-action" title={`${file.staged ? 'Unstage' : 'Stage'} file: ${file.path}`}
-          aria-label={`${file.staged ? 'Unstage' : 'Stage'} ${file.path}`} disabled={locked} onclick={() => changeStaging(group, [file.path], file)}>
-          {#if file.staged}<Minus size={14} />{:else}<Plus size={14} />{/if}
-        </button>
+        <button class="file-action" class:unstage={file.staged} title={`${file.staged ? 'Unstage' : 'Stage'} file: ${file.path}`}
+          aria-label={`${file.staged ? 'Unstage' : 'Stage'} ${file.path}`} disabled={locked} onclick={() => changeStaging(group, [file.path], file)}></button>
         {#if file.untracked}
           <button class="file-action delete-action" title={`Delete untracked file: ${file.path}`} aria-label={`Delete untracked file: ${file.path}`}
-            disabled={locked} onclick={() => ondelete([file.path])}><Trash2 size={13} /></button>
+            disabled={locked} onclick={() => ondelete([file.path])}></button>
         {/if}
       {/if}
     </div>
@@ -405,54 +543,76 @@
 
   {#snippet renderNode(node: FileTreeNode, group: Group, selectedPaths: string[])}
     {#if node.folder}
-      <details open>
-        <summary><ChevronRight size={13} class="folder-chevron" /><FolderOpen size={14} />{node.name}</summary>
+      {@const key = `${group}:${node.path}`}
+      {@const open = reveal || !folded.has(key)}
+      <button class="folder" aria-expanded={open} disabled={reveal} title={node.path}
+        onclick={() => open ? folded.add(key) : folded.delete(key)}>
+        <ChevronRight size={13} class="folder-chevron" /><FolderOpen size={14} />{node.name}
+      </button>
+      {#if open}
         <div class="tree-children">
           {#each node.children as child (child.path)}{@render renderNode(child, group, selectedPaths)}{/each}
         </div>
-      </details>
+      {/if}
     {/if}
     {#if node.file}{@render row(node.file, group, selectedPaths, true)}{/if}
   {/snippet}
 
-  {#each visibleGroups as { group, matches } (group)}
-    {@const paths = matches.filter(file => selected[group]?.includes(file.path)).map(file => file.path)}
-    {@const expanded = !collapsed[group] || !!filter || (!!reviewArea && !operation)}
+  {#each visibleGroups as { group, matches, expanded, shown, paths } (group)}
     <section class="change-group" class:drop-target={dragTarget === group} aria-label={groupTitle[group]}
       ondragover={(event) => dragOver(event, group)}
       ondragleave={(event) => { if (dragTarget === group && !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) dragTarget = undefined; }}
       ondrop={(event) => dropFile(event, group)}>
       <header>
-        <button class="group-toggle" aria-expanded={expanded} disabled={!!filter || (!!reviewArea && !operation)}
+        <button class="group-toggle" aria-expanded={expanded} disabled={reveal}
           onclick={() => collapsed[group] = !collapsed[group]}>
           {#if expanded}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if}
           <span>{groupTitle[group]}</span>
           <span class="group-count">{matches.length}</span>
         </button>
         {#if group !== 'conflicts' && !operation && !choosing && matches.length}
-          {@const action = `${group === 'staged' ? 'Unstage' : 'Stage'} ${filter ? 'shown' : 'all'} ${group} files`}
-          <button class="file-action" aria-label={action} title={matches.length > 200 ? 'Select up to 200 files to stage or unstage together' : action}
-            disabled={locked || matches.length > 200} onclick={() => changeStaging(group, matches.map(file => file.path))}>
+          {@const action = `${group === 'staged' ? 'Unstage' : 'Stage'} ${filter || shown.size !== matches.length ? 'shown' : 'all'} ${group} files`}
+          <button class="file-action" aria-label={action} title={action}
+            disabled={locked || !shown.size} onclick={() => changeStaging(group, [...shown])}>
             {#if group === 'staged'}<Minus size={14} />{:else}<Plus size={14} />{/if}
           </button>
         {/if}
       </header>
-      <div hidden={!expanded}>
+      {#if expanded}
+        <!-- Rows in a group share the same instructions for each partial and selection state. -->
+        {#each [false, true] as partial}
+          {#each paths.length > 1 ? [false, true] : [false] as multiple}
+            <span id={descriptionId(group, partial, multiple)} hidden>
+              {#if group !== 'conflicts'}
+                {group === 'untracked' ? 'Untracked file' : `${groupTitle[group]} changes`}.
+                {#if partial}{group === 'staged' ? 'Unstaged edits remain.' : 'Some edits are staged.'}{/if}
+                Enter previews.
+                {#if !locked && !operation}Space {group === 'staged' ? 'unstages' : 'stages'} {multiple ? `${paths.length} selected files` : 'this file'}.{/if}
+              {/if}
+              Shift+F10 for actions.
+            </span>
+          {/each}
+        {/each}
         {#if choosing && group !== 'conflicts' && !operation}
+          {@const exports = locked || paths.length > 200 ? [] : exportItems(paths, group)}
           <div class="batch-tools">
-            <label><input type="checkbox" checked={paths.length === matches.length} disabled={locked || matches.length > 200}
-              onchange={(event) => selected[group] = event.currentTarget.checked ? matches.map(file => file.path) : []} /> Select shown</label>
-            <button disabled={!paths.length || paths.length > 200 || locked} onclick={() => changeStaging(group, paths)}>
-              {group === 'staged' ? 'Unstage selected' : 'Stage selected'}
+            <label><input type="checkbox" checked={!!shown.size && paths.length === shown.size}
+              indeterminate={paths.length > 0 && paths.length < shown.size} disabled={locked || !shown.size}
+              onchange={(event) => selectShown(group, shown, event.currentTarget.checked)} /> Select shown</label>
+            <button disabled={!paths.length || locked} onclick={() => changeStaging(group, paths)}>
+              {group === 'staged' ? 'Unstage selected' : 'Stage selected'}{#if paths.length}{' '}({paths.length}){/if}
             </button>
             {#if group === 'untracked'}
-              <button disabled={!paths.length || locked} onclick={() => ondelete(paths)}>Delete selected…</button>
+              <button disabled={!paths.length || paths.length > 200 || locked} onclick={() => ondelete(paths)}>Delete selected…</button>
+            {:else if group === 'unstaged'}
+              <button disabled={!paths.length || paths.length > 200 || locked} onclick={() => ondiscard(paths)}>Discard selected…</button>
             {/if}
-            <ActionContextMenu label="Export selected" items={patchExportItems(checkoutStore.id, checkoutStore.changedFiles, paths)}>
+            <ActionContextMenu label="Export selected" items={exports}>
               {#snippet children(openAt)}
-                <button disabled={!paths.length || locked} aria-haspopup="menu" onclick={(event) => openAt(event.currentTarget)}>Export selected</button>
+                <button disabled={!exports.length} aria-haspopup="menu" onclick={(event) => openAt(event.currentTarget)}>Export selected</button>
               {/snippet}
             </ActionContextMenu>
+            {#if paths.length > 200}<span class="limit">Select up to 200 files for export{group === 'unstaged' ? ' or discard' : group === 'untracked' ? ' or deletion' : ''}.</span>{/if}
           </div>
         {/if}
         {#if tree}
@@ -462,12 +622,13 @@
         {:else}
           {#each matches as file (file.path)}{@render row(file, group, paths)}{/each}
         {/if}
-      </div>
+      {/if}
     </section>
   {:else}
     <p class="list-empty">{filter ? 'No matching files' : reviewArea && !operation ? 'No files to review' : checkoutStore.status ? 'No local changes' : 'Loading changes…'}</p>
   {/each}
 </div>
+{@render composer(stagedShown?.size ?? 0)}
 
 <style>
   .files-toolbar {
@@ -532,7 +693,7 @@
   .group-toggle:disabled { opacity: 1; cursor: default; }
   .group-toggle:hover:enabled { background: var(--color-raised); }
   .group-toggle :global(svg), .group-count { color: var(--color-muted); }
-  .group-count { font-size: 11px; font-weight: 400; }
+  .group-count { font-size: 12px; font-weight: 400; }
   .changed-file-row {
     display: flex;
     align-items: center;
@@ -542,16 +703,19 @@
     border-radius: 4px;
   }
   .changed-file-row:hover { background: var(--color-raised); }
-  .changed-file-row.current { background: var(--color-selection); }
-  .changed-file-row > input, .batch-tools input {
+  .changed-file-row.current, .changed-file-row.related { background: color-mix(in srgb, var(--color-text) 12%, transparent); }
+  .changed-file-row.current:focus-within { background: var(--color-selection); }
+  .file-check input, .batch-tools input {
     width: 13px;
     height: 13px;
     min-height: 0;
     padding: 0;
     accent-color: var(--color-accent);
   }
-  .changed-file-row > input { margin: 0 0 0 7px; }
-  .changed-file {
+  /* Give the whole selection gutter to the checkbox without moving the file icon. */
+  .file-check { flex: 0 0 25px; height: 100%; align-items: center; padding-left: 7px; }
+  .file-details {
+    position: relative;
     display: flex;
     flex: 1;
     align-items: center;
@@ -562,28 +726,55 @@
     text-align: left;
     white-space: nowrap;
   }
+  .changed-file { display: flex; align-items: center; gap: 6px; min-width: 0; height: 100%; }
+  /* Keep the full row clickable and draggable without appending metadata to the file name. */
+  .changed-file::after { content: ''; position: absolute; inset: 0; z-index: 1; }
   .changed-file:focus-visible { border-radius: 4px; }
-  .changed-file-row > input + .changed-file { padding-left: 5px; }
-  .changed-file :global(.file-icon) { flex: none; color: var(--color-accent); }
+  .file-check + .file-details { padding-left: 0; }
+  .changed-file::before, .changed-file-row .file-action::before {
+    content: '';
+    flex: none;
+    width: 14px;
+    height: 14px;
+    background: currentColor;
+    mask: var(--row-plus) center no-repeat;
+  }
+  .changed-file::before { background: var(--color-accent); mask-image: var(--row-file); }
+  .changed-file-row .unstage::before { mask-image: var(--row-minus); }
+  .changed-file-row .delete-action::before { width: 13px; height: 13px; mask-image: var(--row-delete); }
+  @media (forced-colors: active) {
+    /* The forced background color would otherwise erase the mask. */
+    .changed-file::before, .changed-file-row .file-action::before {
+      forced-color-adjust: none;
+      background: ButtonText;
+    }
+    .changed-file-row .file-action:disabled::before { background: GrayText; }
+  }
   .file-name, .file-directory { overflow: hidden; text-overflow: ellipsis; }
   .file-name { flex: 0 1 auto; }
   .file-directory { flex: 1 2 0; color: var(--color-muted); font-size: 12px; }
+  .file-directory.distinct { flex: 1 0 min(38%, 12ch); }
   .status-mark {
     flex: none;
     margin-left: auto;
     color: var(--color-accent);
-    font-size: 10px;
+    font-size: 12px;
     line-height: 14px;
   }
   .status-mark.added { color: var(--color-green); }
   .file-name.untracked { color: var(--color-muted); }
   .status-mark.conflicted, .file-name.conflicted, .delete-action:hover:enabled { color: var(--color-red); }
-  .partial-mark { flex: none; color: var(--color-muted); font-size: 10px; }
+  .partial-mark { flex: none; color: var(--color-muted); font-size: 12px; }
   .drop-target { outline: 1px solid var(--color-accent); outline-offset: -1px; border-radius: 4px; }
   .batch-tools { flex-wrap: wrap; padding: 2px 4px 2px 6px; }
   .batch-tools label { display: flex; align-items: center; gap: 3px; font-size: 12px; white-space: nowrap; }
-  details summary {
+  .selection-summary { flex-wrap: wrap; }
+  .limit { font-size: 12px; }
+  .folder {
     display: flex;
+    width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
     align-items: center;
     gap: 5px;
     height: 26px;
@@ -591,7 +782,9 @@
     color: var(--color-muted);
     cursor: pointer;
   }
-  details[open] > summary :global(.folder-chevron) { transform: rotate(90deg); }
+  .folder:hover { background: var(--color-raised); }
+  .folder:disabled { opacity: 1; cursor: default; }
+  .folder[aria-expanded=true] :global(.folder-chevron) { transform: rotate(90deg); }
   .tree-children { padding-left: 12px; }
   .list-empty { padding: 9px 8px; margin: 0; color: var(--color-muted); }
 </style>

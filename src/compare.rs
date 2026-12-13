@@ -1,9 +1,9 @@
 use super::*;
 
-struct ChangedFile<T> {
-    status: T,
-    path: T,
-    old_path: Option<T>,
+pub(super) struct ChangedFile<T> {
+    pub(super) status: T,
+    pub(super) path: T,
+    pub(super) old_path: Option<T>,
 }
 
 impl<T: AsRef<str>> ChangedFile<T> {
@@ -31,13 +31,35 @@ fn changed_files<T: AsRef<str>>(mut fields: impl Iterator<Item = Result<T>>) -> 
     })
 }
 
-fn files_in_text(output: &str) -> impl Iterator<Item = Result<ChangedFile<&str>>> {
+pub(super) fn files_in_text(output: &str) -> impl Iterator<Item = Result<ChangedFile<&str>>> {
     changed_files(output.split_terminator('\0').map(Ok))
 }
 
 pub(super) fn file_rows(output: &str, source: Option<&str>) -> Result<Vec<String>> {
     let source = source.map_or_else(String::new, |name| format!(",\"source\":{}", json(name)));
     files_in_text(output).map(|file| Ok(file?.json(&source))).collect()
+}
+
+/// A stat-only change can appear as M because read commands disable Git's
+/// automatic index refresh. Verify the actual content without rewriting the
+/// user's index. With renames disabled each numstat record has one literal path.
+pub(super) fn working_files(repo: &Path, revision: &str) -> Result<Vec<String>> {
+    let mut args = diff_args();
+    args.extend(["--name-status", "-z", revision, "--"]);
+    let listing = run(repo, &args)?;
+    let files = files_in_text(&listing).collect::<Result<Vec<_>>>()?;
+    if !files.iter().any(|file| file.status == "M") {
+        return Ok(files.iter().map(|file| file.json("")).collect());
+    }
+    let output = run(repo, &[
+        "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames",
+        "--numstat", "--diff-filter=M", "-z", revision, "--",
+    ])?;
+    let modified = output.split_terminator('\0')
+        .map(|row| row.splitn(3, '\t').nth(2).ok_or_else(|| "Missing changed-file path.".to_owned()))
+        .collect::<Result<HashSet<_>>>()?;
+    Ok(files.iter().filter(|file| file.status != "M" || modified.contains(file.path))
+        .map(|file| file.json("")).collect())
 }
 
 pub(super) fn file_paths(output: &str) -> Result<Vec<&str>> {
@@ -155,7 +177,7 @@ pub(super) fn file_patch(repo: &Path, request: &Request, from: &str, to: &str, p
     Ok(answer(TEXT, run(repo, &args)?))
 }
 
-fn relationship(repo: &Path, from: &str, to: &str) -> Result<Response> {
+fn relationship(repo: &Path, from: &str, to: &str, r: &Request) -> Result<Response> {
     let output = cmd(repo).args(["merge-base", "--all", from, to])
         .output().map_err(|error| error.to_string())?;
     let relation = if output.status.code() == Some(1) && output.stdout.is_empty() {
@@ -170,14 +192,15 @@ fn relationship(repo: &Path, from: &str, to: &str) -> Result<Response> {
             "diverged"
         }
     };
-    Ok(answer(JSON, format!("{{\"relationship\":{}}}", json(relation))))
+    let policy = r.query.get("mergeRef").map(|reference| merge::review(repo, reference, false)).unwrap_or_default();
+    Ok(answer(JSON, format!("{{\"relationship\":{}{policy}}}", json(relation))))
 }
 
 pub(super) fn handle(workspace: &workspace::Workspace, repo: &Path, r: &Request) -> Result<Response> {
     let from = revision(repo, r.get("from")?)?;
     let to = revision(repo, r.get("to")?)?;
     match r.query.get("mode").map(String::as_str) {
-        Some("relationship") => relationship(repo, &from, &to),
+        Some("relationship") => relationship(repo, &from, &to, r),
         Some("stats") => {
             // Keep the summary independent of path pagination and avoid collecting
             // every file name or materializing the patch on large comparisons.

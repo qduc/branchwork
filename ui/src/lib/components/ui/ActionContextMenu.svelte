@@ -11,29 +11,47 @@
   let menu = $state<HTMLDivElement>();
   let opener: HTMLElement | null = null;
 
+  // A popover paints above the page but remains a child in the accessibility
+  // tree. A menu belongs beside a grid or tab list, never among its rows or tabs.
+  function placeMenu(node: HTMLElement) {
+    const owner = node.closest('[role=grid], [role=tablist], [role=listbox]');
+    if (!owner) return;
+    owner.after(node);
+    return { destroy: () => node.remove() };
+  }
+
   async function show(x: number, y: number, trigger: HTMLElement | null) {
+    if (!items.length) return;
     opener = trigger;
     position = { x, y };
     await tick();
     if (!position || !menu) return;
     menu.showPopover?.();
-    position = {
-      x: Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth)),
-      y: Math.max(0, Math.min(y, window.innerHeight - menu.offsetHeight)),
-    };
+    fit();
     (menu.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? menu).focus({ preventScroll: true });
+  }
+
+  function fit() {
+    if (!position || !menu) return;
+    position = {
+      x: Math.max(0, Math.min(position.x, window.innerWidth - menu.offsetWidth)),
+      y: Math.max(0, Math.min(position.y, window.innerHeight - menu.offsetHeight)),
+    };
   }
 
   $effect(() => {
     if (!position) return;
+    if (!items.length) return close(true);
     function outside(event: Event) {
       if (event.target instanceof Node && !menu?.contains(event.target)) close();
     }
     window.addEventListener('pointerdown', outside, true);
     window.addEventListener('focusin', outside, true);
+    window.addEventListener('resize', fit);
     return () => {
       window.removeEventListener('pointerdown', outside, true);
       window.removeEventListener('focusin', outside, true);
+      window.removeEventListener('resize', fit);
     };
   });
 
@@ -77,11 +95,11 @@
 </script>
 <div class="context-trigger" role="presentation" onkeydown={handleTrigger} oncontextmenu={(event) => {
   event.preventDefault();
-  const trigger = event.target instanceof Element ? event.target.closest('button') : null;
+  const trigger = event.target instanceof Element ? event.target.closest<HTMLElement>('button, [role=row], [role=button]') : null;
   void show(event.clientX, event.clientY, trigger);
 }}>{@render children(openAt)}</div>
 {#if position}
-  <div bind:this={menu} class="menu context-menu" popover="manual" role="menu" tabindex="-1" aria-label={label} style:left={`${position.x}px`} style:top={`${position.y}px`} onkeydown={handleMenu}>
+  <div bind:this={menu} use:placeMenu class="menu context-menu" popover="manual" role="menu" tabindex="-1" aria-label={label} style:left={`${position.x}px`} style:top={`${position.y}px`} onkeydown={handleMenu}>
     {#if label !== 'Commit actions'}<div class="menu-title">{label}</div>{/if}
     {#each items as item, i}
       {#if item.divider || (item.danger && !items[i-1]?.danger)}<hr />{/if}

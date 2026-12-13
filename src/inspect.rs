@@ -44,14 +44,16 @@ pub(super) fn inspect(repo: &Path, r: &Request) -> Result<Response> {
             args.extend(["--binary","--full-index",&base,&oid,"--"]);
             let output=cmd(repo).args(args).output().map_err(|e|e.to_string())?;
             if !output.status.success(){return Err(String::from_utf8_lossy(&output.stderr).into_owned());}
+            if output.stdout.is_empty() {
+                return Err("This commit has no file changes to export.".into());
+            }
             Ok(Response{kind:"application/octet-stream",code:"200 OK",data:output.stdout})
         }
         "working" => {
             let mut args=diff_args();
             let mode = r.query.get("mode").map(String::as_str);
             if mode == Some("files") {
-                args.extend(["--name-status", "-z", &oid, "--"]);
-                let rows = compare::file_rows(&run(repo, &args)?, None)?;
+                let rows = compare::working_files(repo, &oid)?;
                 return Ok(answer(JSON, format!("{{\"revision\":{},\"files\":[{}]}}",
                     json(&oid), rows.join(","))));
             }

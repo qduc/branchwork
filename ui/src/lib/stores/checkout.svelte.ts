@@ -1,11 +1,24 @@
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { BranchworkClient, type CheckoutRevision } from '../api/client';
 import type { ActionSnapshot, ChangedFile, CommitRow, HistoryPageResponse, RepoStatus, TransferProgress } from '../types/git';
+import { workspaceStore } from './workspace.svelte';
 import { toasts } from './toast.svelte';
 import { preferences } from './preferences.svelte';
+import { pruneConflictDrafts } from './conflictDrafts';
 
 class CheckoutStore {
   id = $state('');
   status = $state<RepoStatus | null>(null);
+  repository = $derived(workspaceStore.repositoryIdentity(this.id, this.status));
+  get repositoryLabel() { return this.repository.label; }
+  get draftKey() { return preferences.draftKey(this.id, this.status?.currentRef); }
+  get stashUnavailable() {
+    if (this.error || !this.status) return 'Repository unavailable';
+    if (this.action?.operation || this.status.operation) return 'Finish the current operation first';
+    if (this.busy || this.progress?.state === 'active') return 'Another Git operation is running';
+    if (!this.status.head) return 'Create the first commit before stashing';
+    return this.status.changedCount ? '' : 'No local changes to stash';
+  }
   action = $state<ActionSnapshot | null>(null);
   history = $state<HistoryPageResponse | null>(null);
   historyLoading = $state(false);
@@ -24,7 +37,10 @@ class CheckoutStore {
   activePatch = $state('');
   patchLoading = $state(false);
   patchError = $state('');
-  private undoStage = $state<{ paths: string[]; revision: CheckoutRevision }>();
+  private stagingCheckouts = new SvelteSet<string>();
+  get staging() { return this.stagingCheckouts.has(this.id); }
+  private stagingResults = new SvelteMap<string, { paths: string[]; revision: CheckoutRevision }>();
+  private get undoStage() { return this.stagingResults.get(this.id); }
   get undoStagingPaths() { return this.canUndoStaging ? this.undoStage?.paths : undefined; }
   get canUndoStaging() {
     const revision = this.undoStage?.revision;
@@ -35,8 +51,14 @@ class CheckoutStore {
   activePatchToken = $state('');
   selectedFile = $state<string>('');
   selectedArea = $state<'unstaged' | 'staged'>('unstaged');
-  busy = $state(false);
-  lastCommit = $state<{ checkout: string; id: string; currentRef: string | null; previousTip?: string }>();
+  blockedSwitch = $state<{ source: string; branch: string; ref: string; oid: string }>();
+  private committing = new SvelteSet<string>();
+  busy = $derived(this.committing.has(this.id));
+  private commitResults = new SvelteMap<string, { id: string; currentRef: string | null; previousTip?: string; toastId?: number }>();
+  get lastCommit() {
+    const result = this.commitResults.get(this.id);
+    return result && result.id === this.status?.head && result.currentRef === this.status.currentRef ? result : undefined;
+  }
   loading = $state(false);
   error = $state('');
   progress = $state<TransferProgress | null>(null);
@@ -57,7 +79,7 @@ class CheckoutStore {
     this.historyError = '';
     this.id = id;
     const client = this.client = new BranchworkClient(id);
-    this.undoStage = undefined;
+    this.blockedSwitch = undefined;
     this.patchError = '';
     this.patchLoading = false;
     this.status = null;
@@ -85,14 +107,19 @@ class CheckoutStore {
   // Local checks never contact a remote. Leave the list and scroll position alone
   // while a file is being saved or a newer request has superseded this one.
   async checkLocalChanges() {
-    if (this.loading || this.busy || this.patchLoading || !this.id || this.progress) return;
+    if (this.loading || this.busy || this.staging || this.patchLoading || !this.id || this.progress) return;
+    if (this.error) return this.refresh();
     const { client, status, refreshRequest } = this;
     try {
       const next = await client.getStatus();
-      if (client !== this.client || refreshRequest !== this.refreshRequest || this.busy) return;
+      if (client !== this.client || refreshRequest !== this.refreshRequest || this.busy || this.staging) return;
       if (JSON.stringify(next) !== JSON.stringify(status)) {
         await this.refresh();
-        if (client === this.client && next.head !== status?.head && this.history) await this.loadHistory();
+        if (client === this.client && next.head !== status?.head && this.history && !this.historyLoading) {
+          await this.loadHistory(undefined, this.historyPage, undefined, {
+            commitId: this.activeCommit?.id, cursor: this.historyCursor,
+          });
+        }
       } else if (this.selectedFile) {
         await this.reloadPatch();
       }
@@ -102,20 +129,30 @@ class CheckoutStore {
     }
   }
 
-  async refresh() {
+  async refresh(includeHistory = false) {
     const client = this.client;
     const request = ++this.refreshRequest;
+    const recovering = !!this.error;
     this.loading = true;
-    this.error = '';
     try {
-      const [status, action, branches] = await Promise.all([
-        client.getStatus(), client.getActionState().catch(() => null), client.getBranches().catch(() => [])
-      ]);
+      const [status, action] = await Promise.all([client.getStatus(), client.getActionState()]);
       if (client !== this.client || request !== this.refreshRequest) return;
+      if ((action.head !== undefined && action.head !== status.head) ||
+          (action.currentRef !== undefined && action.currentRef !== status.currentRef)) {
+        throw new Error('The checkout changed while loading. Refresh to review its current state.');
+      }
       this.status = status;
-      if (!this.canUndoStaging) this.undoStage = undefined;
+      if (this.blockedSwitch && this.blockedSwitch.source !== status.currentRef) this.blockedSwitch = undefined;
+      const result = this.commitResults.get(this.id);
+      if (result && !this.lastCommit) {
+        if (result.toastId) toasts.dismiss(result.toastId);
+        this.commitResults.delete(this.id);
+      }
       this.action = action;
-      this.branches = branches;
+      if (!this.canUndoStaging) this.stagingResults.delete(this.id);
+      pruneConflictDrafts(this.id, action);
+      // Use the same ref snapshot for the sidebar and the Log filter.
+      this.branches = [...(action.localBranches ?? []), ...(action.remoteBranches ?? [])];
       const conflicts = new Set(action?.conflicts ?? []);
       const untracked = new Set(status.untracked ?? []);
       this.changedFiles = [
@@ -134,12 +171,18 @@ class CheckoutStore {
         this.patchLoading = false;
         this.patchError = '';
       }
-      preferences.rememberCheckout(this.id, { branch: status.branch });
+      preferences.rememberBranch(this.id, status.branch, status.currentRef);
       if (this.selectedFile) await this.reloadPatch();
+      if (client !== this.client || request !== this.refreshRequest) return;
+      this.error = '';
+      if ((includeHistory || recovering) && (this.history || this.historyError) && !this.historyLoading) {
+        await this.loadHistory(undefined, this.historyPage, undefined, {
+          commitId: this.activeCommit?.id, cursor: this.historyCursor,
+        });
+      }
     } catch (error) {
       if (client !== this.client || request !== this.refreshRequest) return;
       this.error = error instanceof Error ? error.message : String(error);
-      toasts.notifyError(error);
     } finally {
       if (client === this.client && request === this.refreshRequest) this.loading = false;
     }
@@ -150,18 +193,27 @@ class CheckoutStore {
     await this.refresh();
     if (history && this.client === client) await this.loadHistory();
   }
+  async refreshAfterRename(checkout: string, from: string, to: string) {
+    if (checkout !== this.id) return;
+    const client = this.client;
+    await this.refresh();
+    if (client !== this.client || !this.history) return;
+    const scope = { ...this.historyScope };
+    if (scope.branch === from) scope.branch = to;
+    await this.loadHistory(scope, this.historyPage, undefined, { commitId: this.activeCommit?.id, cursor: this.historyCursor });
+  }
+  private sameHistoryScope(scope: Record<string, string>) {
+    return Object.keys({ ...this.historyScope, ...scope }).every(key => (this.historyScope[key] ?? '') === (scope[key] ?? ''));
+  }
   async loadHistory(scope?: Record<string, string>, page = 1, locate?: string,
     restore?: { commitId?: string | null; cursor?: string }): Promise<boolean | undefined> {
     this.cancelHistory();
-    if (scope || (page === 1 && !locate)) {
-      this.historyScope = scope ?? this.historyScope;
-      this.historyCursors = new Map([[1, null]]);
-    }
-    const cursor = restore?.cursor ?? this.historyCursors.get(page);
-    if (restore || locate) this.activeCommit = null;
+    const requested = scope ?? this.historyScope;
+    const newScope = !this.sameHistoryScope(requested);
+    const cursor = restore?.cursor ?? (scope ? undefined : this.historyCursors.get(page));
     const job = this.readJob = this.client.readHistory({
-      ...this.historyScope,
-      q: locate ? undefined : this.historyScope.q,
+      ...requested,
+      q: locate ? undefined : requested.q,
       cursor: locate ? undefined : cursor,
       page: !locate && page > 1 && !cursor ? page : undefined,
       locate
@@ -173,10 +225,11 @@ class CheckoutStore {
       if (!response.ok) throw new Error((await response.text()) || response.statusText);
       const data = await response.json() as HistoryPageResponse | { found: false };
       if (job !== this.readJob) return;
-      if (data.found === false) {
-        this.historyError = locate ? 'Commit not found in this history.' : 'History page not found.';
-        return;
-      }
+      if (data.found === false) throw new Error(locate ? 'Commit not found in this history.' : 'History page not found.');
+      // Commit the scope, cursors and selection together. An interrupted search
+      // or failed jump must not relabel the existing results.
+      this.historyScope = requested;
+      if (scope || (page === 1 && !locate)) this.historyCursors = new Map([[1, null]]);
       this.history = data;
       this.historyPage = data.page === undefined ? page : data.page + 1;
       this.historyCursors.set(this.historyPage, data.cursor ?? cursor ?? null);
@@ -195,9 +248,17 @@ class CheckoutStore {
     } catch (error) {
       if (job !== this.readJob) return;
       const message = error instanceof Error ? error.message : String(error);
-      if (restore?.cursor && !this.historyScope.q?.trim() && message.includes('History changed.')) {
+      if (restore?.cursor && message.includes('History changed.')) {
         this.readJob = undefined;
-        return this.loadHistory(this.historyScope, page, locate, { commitId: restore.commitId });
+        // Text searches can only restart from the first page after a ref change.
+        return this.loadHistory(requested, requested.q?.trim() ? 1 : page, locate, { commitId: restore.commitId });
+      }
+      if (newScope) {
+        this.historyScope = requested;
+        this.historyCursors = new Map([[1, null]]);
+        this.historyPage = 1;
+        this.history = null;
+        this.activeCommit = null;
       }
       this.historyError = message;
     } finally {
@@ -214,7 +275,7 @@ class CheckoutStore {
   }
   restoreHistorySelection(scope: Record<string, string>, page: number, id?: string | null) {
     if (!this.history || this.historyLoading || this.historyError || this.historyPage !== page ||
-      Object.keys({ ...this.historyScope, ...scope }).some(key => (this.historyScope[key] ?? '') !== (scope[key] ?? ''))) return false;
+      !this.sameHistoryScope(scope)) return false;
     const selected = id && this.history.rows.find(row => row.id === id);
     if (id && !selected) return false;
     this.activeCommit = selected || (id === undefined ? this.history.rows[0] : null) || null;
@@ -289,8 +350,31 @@ class CheckoutStore {
     await this.stageBatch(entry.paths, true);
   }
 
+  operationLabel(origin: RepoStatus) {
+    const label = workspaceStore.repositoryLabel(origin.repo, origin.root);
+    // A newly opened namesake may still be loading into the switcher.
+    const ambiguous = label === this.status?.repo && origin.root && origin.root !== this.status.root;
+    return `${ambiguous ? origin.root : label} · ${origin.branch}`;
+  }
+
+  private async writeIndex(write: () => Promise<void>) {
+    const { id, status } = this;
+    if (this.staging || this.busy) throw new Error('Wait for the current action to finish.');
+    this.stagingCheckouts.add(id);
+    try {
+      await write();
+    } catch (cause) {
+      if (this.id === id) await this.refresh();
+      if (this.id !== id && status) {
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        throw new Error(`${this.operationLabel(status)} — ${reason}`);
+      }
+      throw cause;
+    } finally { this.stagingCheckouts.delete(id); }
+  }
+
   private async changeIndex(paths: string[], staged: boolean, single: boolean) {
-    const { client, status, selectedFile: file, selectedArea, activePatchToken } = this;
+    const { id, client, status, selectedFile: file, selectedArea, activePatchToken } = this;
     if (!status?.tree || status.currentRef === undefined || status.head === undefined) {
       throw new Error('The checkout is still loading.');
     }
@@ -301,7 +385,7 @@ class CheckoutStore {
     const reviewed = displayed ? { file, snapshot: activePatchToken } : undefined;
     // Only whole files without existing staged edits can be undone by unstaging.
     const reversible = !staged && paths.every(path => !status.staged?.includes(path));
-    try {
+    return this.writeIndex(async () => {
       let result: { tree?: string };
       if (single) {
         const path = paths[0];
@@ -312,55 +396,62 @@ class CheckoutStore {
       } else {
         result = await client.stageBatch({ tree, head, currentRef }, paths, staged, reviewed);
       }
-      if (this.client !== client) return;
-      this.undoStage = reversible && result.tree ? { paths: [...paths], revision: { tree: result.tree, head, currentRef } } : undefined;
-    } catch (error) {
-      if (client === this.client) await this.refresh();
-      throw error;
-    }
-    await this.refreshAfterFileMutation(client, single ? paths[0] : file);
-    if (!single && this.client === client) toasts.notify(`${staged ? 'Unstaged' : 'Staged'} ${paths.length} ${paths.length === 1 ? 'file' : 'files'}.`, 'success');
+      if (reversible && result.tree) {
+        this.stagingResults.set(id, { paths: [...paths], revision: { tree: result.tree, head, currentRef } });
+      } else {
+        this.stagingResults.delete(id);
+      }
+      if (this.id === id) await this.refreshAfterFileMutation(this.client, single ? paths[0] : file);
+      if (!single || this.id !== id) {
+        toasts.notify(`${staged ? 'Unstaged' : 'Staged'} ${paths.length} ${paths.length === 1 ? 'file' : 'files'}.`,
+          'success', this.id !== id ? this.operationLabel(status) : undefined);
+      }
+    });
   }
   async switchBranch(name: string) {
     const client = this.client;
     const branch = this.action?.branches?.find(target => target.kind === 'local' && target.branch === name);
     const status = this.status;
-    if (!branch || !status) throw new Error('Refresh the checkout before switching branches.');
-    if (status.head && status.currentRef !== undefined) {
-      try {
-        await client.runAction('switch', { ref: branch.ref, oid: branch.oid, head: status.head, currentRef: status.currentRef }, '');
-      } catch (cause) {
-        if (client === this.client) await this.refresh();
-        throw cause;
+    if (!branch || status?.head === undefined || status.currentRef === undefined) {
+      throw new Error('Refresh the checkout before switching branches.');
+    }
+    if (this.blockedSwitch?.ref !== branch.ref) this.blockedSwitch = undefined;
+    try {
+      await client.runAction('switch', { ref: branch.ref, oid: branch.oid, head: status.head, currentRef: status.currentRef }, '');
+    } catch (cause) {
+      if (client === this.client) {
+        await this.refresh();
+        if (client === this.client && this.status?.currentRef === status.currentRef && this.status.head === status.head &&
+          this.status.changedCount && status.currentRef !== branch.ref &&
+          this.action?.branches?.some(item => item.ref === branch.ref && item.oid === branch.oid)) {
+          this.blockedSwitch = { source: status.currentRef, branch: name, ref: branch.ref, oid: branch.oid };
+        }
       }
-    } else {
-      await client.switchBranch(name);
+      throw cause;
     }
     if (client !== this.client) return;
+    this.blockedSwitch = undefined;
     await this.refresh();
     if (client === this.client) await this.loadHistory();
   }
-  async stageHunk(hunk: number) {
-    const { client, selectedFile: path, selectedArea, activePatchToken: token } = this;
-    if (!path || !token || selectedArea !== 'unstaged') return;
-    await client.stageHunk(path, hunk, token);
-    await this.refreshChangedPatch(client, path, selectedArea, token);
-    toasts.notify('Hunk staged.', 'success');
-  }
-  async unstageHunk(hunk: number) {
-    const { client, selectedFile: path, selectedArea, activePatchToken: token, status } = this;
-    if (!path || !token || selectedArea !== 'staged' || !status?.tree) return;
-    await client.unstageHunk(path, hunk, status.tree, token);
-    await this.refreshChangedPatch(client, path, selectedArea, token);
-    toasts.notify('Hunk unstaged.', 'success');
-  }
-  async stageLines(hunk: number, lines: number[]) {
-    const { client, selectedFile: path, selectedArea, activePatchToken: token, status } = this;
-    if (!path || !token || !status?.tree) return;
-    const staged = selectedArea === 'staged';
-    await client.stageLines(path, hunk, lines, status.tree, token, staged);
-    await this.refreshChangedPatch(client, path, selectedArea, token);
-    toasts.notify(`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} ${staged ? 'unstaged' : 'staged'}.`, 'success');
+  stageHunk(hunk: number) { return this.changePatch(hunk, 'unstaged'); }
+  unstageHunk(hunk: number) { return this.changePatch(hunk, 'staged'); }
+  stageLines(hunk: number, lines: number[]) { return this.changePatch(hunk, this.selectedArea, lines); }
+
+  private async changePatch(hunk: number, area: 'staged' | 'unstaged', lines?: number[]) {
+    const { id, client, selectedFile: path, activePatchToken: token, status } = this;
+    if (!path || !token || area !== this.selectedArea || !status?.tree) return;
+    const tree = status.tree;
+    const staged = area === 'staged';
+    return this.writeIndex(async () => {
+      if (lines) await client.stageLines(path, hunk, lines, tree, token, staged);
+      else if (staged) await client.unstageHunk(path, hunk, tree, token);
+      else await client.stageHunk(path, hunk, token);
+      if (id === this.id) await this.refreshChangedPatch(this.client, path, area, token);
+      const subject = lines ? `${lines.length} ${lines.length === 1 ? 'line' : 'lines'}` : 'Hunk';
+      toasts.notify(`${subject} ${staged ? 'unstaged' : 'staged'}.`, 'success',
+        id !== this.id ? this.operationLabel(status) : undefined);
+    });
   }
   async refreshAfterDiscard(checkout: string, paths: string[]) {
     if (this.id !== checkout) return;
@@ -391,24 +482,39 @@ class CheckoutStore {
     const remaining = this.changedFiles.find(file => !file.conflicts && file.path === path);
     if (remaining) await this.selectFile(path, remaining.staged ? 'staged' : 'unstaged');
   }
-  async commit(message: string, review?: { checkout: string; revision: CheckoutRevision; mode: '1' | 'message' }) {
+  async commit(message: string, showingResult: () => boolean, review?: { checkout: string; revision: CheckoutRevision; mode: '1' | 'message' }) {
     const { id, client, status } = this;
     if (!status?.tree || status.currentRef === undefined || status.head === undefined) throw new Error('The checkout is still loading.');
-    if (this.busy || this.action?.operation) throw new Error('Finish the current operation before committing.');
+    if (this.busy || this.staging || this.action?.operation) throw new Error('Finish the current operation before committing.');
     if (review && review.checkout !== id) throw new Error('The checkout changed. Review the commit again.');
     const revision = review?.revision ?? { tree: status.tree, currentRef: status.currentRef, head: status.head };
-    this.busy = true;
+    const draftKey = this.draftKey;
+    this.committing.add(id);
     try {
       const result = await client.commit(message, revision, review?.mode);
-      if (!review && preferences.drafts[id] === message) preferences.setDraft(id, '');
-      if (client === this.client) {
-        this.lastCommit = { checkout: id, ...result, previousTip: review?.revision.head };
-        await this.refreshAfterFileMutation(client, this.selectedFile);
-        if (client === this.client) await this.loadHistory();
+      if (!review && preferences.drafts[draftKey] === message) preferences.setDraft(draftKey, '');
+      const receipt = { ...result, previousTip: review?.revision.head };
+      this.commitResults.set(id, receipt);
+      // A return to the same checkout creates a fresh client while the hook is running.
+      if (this.id === id) {
+        const current = this.client;
+        await this.refreshAfterFileMutation(current, this.selectedFile);
+        if (current === this.client) await this.loadHistory();
       }
-      toasts.notify(review ? 'Latest commit amended.' : 'Commit created.', 'success');
+      // The composer already announces the result when still visible. A refresh
+      // can also retire it if another write has moved the tip in the meantime.
+      if (this.lastCommit === receipt && showingResult()) {
+        toasts.dismissSuccess();
+      } else if (this.commitResults.get(id) === receipt) {
+        const toastId = toasts.notify(review ? 'Latest commit amended.' : 'Commit created.', 'success',
+          this.operationLabel(status));
+        this.commitResults.set(id, { ...receipt, toastId });
+      }
       return result;
-    } finally { this.busy = false; }
+    } catch (cause) {
+      if (this.id === id) await this.refresh();
+      throw cause;
+    } finally { this.committing.delete(id); }
   }
   dispose() {
     this.cancelHistory();

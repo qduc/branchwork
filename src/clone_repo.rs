@@ -5,21 +5,46 @@ pub(super) fn clone_repository(
     destination: &str,
     allowed_root: Option<&Path>,
 ) -> Result<PathBuf> {
-    let target = worktrees::destination_path(destination, allowed_root)?;
+    // The form uses these labels only for errors we can attribute before Git runs.
+    let target = worktrees::destination_path(destination, allowed_root)
+        .map_err(|error| format!("New checkout path: {error}"))?;
     let mut git = cmd(target.parent().ok_or("Choose a destination folder.")?);
     git.env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
 
-    let source = if let Some(source) = local_source(source)? {
-        let path = fs::canonicalize(source)
-            .map_err(|error| format!("Could not open local clone source: {error}"))?;
+    let source = configure_source(&mut git, source, allowed_root)
+        .map_err(|error| format!("Git URL or source path: {error}"))?;
+
+    let output = git
+        .args(["clone", "--no-local", "--"])
+        .arg(source)
+        .arg(&target)
+        .output()
+        .map_err(|error| error.to_string())?;
+    network::checked_transport(output)
+        .map_err(|message| format!("Could not clone repository:\n{message}"))?;
+    Ok(target)
+}
+
+fn configure_source(
+    git: &mut Command,
+    source: &str,
+    allowed_root: Option<&Path>,
+) -> Result<std::ffi::OsString> {
+    if let Some(source) = local_source(source)? {
+        let path = fs::canonicalize(source).map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound => {
+                "No repository found at this path. Check the source path and try again.".to_owned()
+            }
+            _ => format!("Could not open the local repository: {error}"),
+        })?;
         if allowed_root.is_some_and(|root| !path.starts_with(root)) {
             return Err("Choose a local clone source inside the configured workspace root.".into());
         }
         git.env("GIT_ALLOW_PROTOCOL", "file");
-        path.into_os_string()
+        Ok(path.into_os_string())
     } else {
         let protocol = remote_protocol(source)?;
-        network::noninteractive_transport(&mut git);
+        network::noninteractive_transport(git);
         git.env(
             "GIT_ALLOW_PROTOCOL",
             if protocol == "http" {
@@ -28,17 +53,8 @@ pub(super) fn clone_repository(
                 protocol
             },
         );
-        source.into()
-    };
-
-    let output = git
-        .args(["clone", "--no-local", "--"])
-        .arg(source)
-        .arg(&target)
-        .output()
-        .map_err(|error| error.to_string())?;
-    network::checked_transport(output).map_err(|message| format!("Could not clone repository:\n{message}"))?;
-    Ok(target)
+        Ok(source.into())
+    }
 }
 
 fn local_source(source: &str) -> Result<Option<PathBuf>> {
@@ -115,4 +131,26 @@ fn remote_protocol(source: &str) -> Result<&str> {
         return Err(invalid());
     }
     Ok("ssh")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clone_validation_identifies_the_field_to_correct() {
+        let parent = env::temp_dir();
+        let missing = parent.join(format!("branchwork-missing-{}", std::process::id()));
+        let missing = missing.to_str().unwrap();
+        assert!(clone_repository(missing, parent.to_str().unwrap(), None)
+            .unwrap_err()
+            .starts_with("New checkout path: "));
+        let error = clone_repository(missing, missing, None).unwrap_err();
+        assert!(error.starts_with("Git URL or source path: No repository found"));
+        for source in ["https://", "relative/path", "file://other/folder"] {
+            assert!(clone_repository(source, missing, None)
+                .unwrap_err()
+                .starts_with("Git URL or source path: "));
+        }
+    }
 }

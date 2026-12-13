@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Modal from '../components/ui/Modal.svelte';
   import { RefreshCw } from '@lucide/svelte';
   import Button from '../components/ui/Button.svelte';
@@ -8,14 +8,19 @@
   import RevisionReview from './RevisionReview.svelte';
   import { BranchworkClient } from '../api/client';
   import { checkoutStore } from '../stores/checkout.svelte';
+  import { preferences } from '../stores/preferences.svelte';
   import { router } from '../stores/router.svelte';
+  import { renameSidebarBranch } from '../views/checkout/branchSidebar.svelte';
   import { toasts } from '../stores/toast.svelte';
+  import type { MergePolicy } from '../types/git';
 
   let { open = $bindable(false), operation, target = '', title = operation }: { open?: boolean; operation: string; target?: string; title?: string } = $props();
   let reference = $state('');
   let message = $state('');
+  let nameInput = $state<HTMLInputElement>();
+  let keepStaged = $state(false);
   let mainline = $state('');
-  type Review = {
+  type Review = MergePolicy & {
     checkout: string; ref: string; oid: string; message: string;
     head: string; currentRef: string; tree?: string; stagedCount?: number;
     parents: string[]; subjects: Record<string, string>; relationship?: string;
@@ -29,6 +34,8 @@
   let busy = $state(false);
   let error = $state('');
   let reviewRequest = 0;
+  const recoveryId = $props.id();
+  const cancelId = recoveryId + '-cancel';
   const pickMergeBranch = $derived(operation === 'merge' && !target);
   const mergeBranches = $derived(checkoutStore.action?.branches?.filter(branch => branch.ref !== checkoutStore.status?.currentRef) ?? []);
   const branchGroups = [
@@ -36,39 +43,49 @@
     { kind: 'remote', label: 'Remote-tracking branches' },
   ] as const;
   const mergeBranchName = $derived(reference.replace(/^refs\/(heads|remotes)\//, ''));
-  const blockedByEdits = $derived(operation === 'merge' && checkoutStore.status?.trackedChanges);
-  const canMerge = $derived(!blockedByEdits && relationship !== 'already-merged' && relationship !== 'no-common-ancestor');
+  const integrate = $derived(operation === 'merge' || operation === 'rebase');
+  const singleCommit = $derived(operation === 'cherry-pick' || operation === 'revert');
+  const blockedByEdits = $derived((integrate || singleCommit) && checkoutStore.status?.trackedChanges);
+  const mergeBlock = $derived(operation === 'merge' && ready && (resolved?.mergeBlock ||
+    (relationship === 'diverged' && resolved?.mergeMode === '--ff-only' ? 'Git requires a fast-forward. These branches have diverged.' : '')));
+  const canApply = $derived(!mergeBlock && !blockedByEdits && relationship !== 'already-merged' && relationship !== 'no-common-ancestor');
   const stale = $derived(!!resolved && !ready);
   const receivingBranch = $derived(checkoutStore.status?.branch || 'current branch');
   const modalTitle = $derived(operation === 'merge' ? `Merge into ${receivingBranch}` : title);
   const subtitle = $derived(operation === 'merge'
-    ? [checkoutStore.status?.repo, (resolved?.head || checkoutStore.status?.head || '').slice(0, 7)].filter(Boolean).join(' · ')
-    : `${checkoutStore.status?.repo ?? ''} · ${checkoutStore.status?.branch ?? ''}`);
-  // The commit and diff browser only appears once the merge could actually run.
-  const showMergeReview = $derived(operation === 'merge' && ready && !!resolved?.head && !!resolved.oid && canMerge);
-  const mergeOutcome = $derived(relationship === 'fast-forward' ? `Fast-forwards ${receivingBranch}`
+    ? [checkoutStore.repositoryLabel, (resolved?.head || checkoutStore.status?.head || '').slice(0, 7)].filter(Boolean).join(' · ')
+    : `${checkoutStore.repositoryLabel ?? ''} · ${checkoutStore.status?.branch ?? ''}`);
+  const showReview = $derived((integrate || singleCommit) && ready && !!resolved?.head && !!resolved.oid && canApply);
+  const mergeOutcome = $derived(operation === 'merge' && relationship === 'fast-forward' && resolved?.mergeMode === '--no-ff'
+    ? 'Creates a merge commit as configured in Git'
+    : relationship === 'fast-forward' ? `Fast-forwards ${receivingBranch}`
     : relationship === 'diverged' ? 'Creates a merge commit'
     : relationship === 'no-common-ancestor' ? `No shared history with ${receivingBranch}` : '');
   const offerLocalChanges = $derived(relationship !== 'already-merged' && (blockedByEdits
-    || (operation === 'merge' && !!error && !!(checkoutStore.status?.changedCount || checkoutStore.action?.operation))));
-  const needsReference = $derived(!['reword', 'undo'].includes(operation));
+    || ((integrate || singleCommit) && !!error && !!(checkoutStore.status?.changedCount || checkoutStore.action?.operation))));
+  const retryReview = $derived((integrate || singleCommit) && reference && (error || blockedByEdits || mergeBlock));
+  const prioritizeReview = $derived(stale || (retryReview && !offerLocalChanges));
+  const needsReference = $derived(!['reword', 'undo', 'rename', 'delete'].includes(operation));
   const needsMessage = $derived(['reword', 'rename', 'tag'].includes(operation));
-  const canRun = $derived(!busy && !loading && ready && !!resolved?.head && canMerge && (!needsMessage || !!message.trim()));
-  const short = $derived(resolved?.oid.slice(0, 7) ?? '');
   const refName = $derived((resolved?.ref ?? '').replace(/^refs\/(heads|tags|remotes)\//, ''));
+  const canRun = $derived(!busy && !loading && ready && !!resolved?.head && canApply &&
+    (!needsMessage || !!message.trim()) && (operation !== 'rename' || message !== refName));
+  const short = $derived(resolved?.oid.slice(0, 7) ?? '');
+  const displacedDraft = $derived(operation === 'rename' && ready && message && message !== refName &&
+    preferences.drafts[preferences.draftKey(checkoutStore.id, 'refs/heads/' + message)]);
   // One line per operation, stated as the effect on this checkout (docs/dialog-design.md, copy budget).
   const outcome = $derived.by((): { tone: 'ok' | 'warn' | 'danger'; text: string; detail?: string } | null => {
     if (!resolved) return null;
     const branch = (resolved.currentRef || '').replace(/^refs\/heads\//, '') || 'Detached HEAD';
     const staged = resolved.stagedCount ? `Uses ${resolved.stagedCount} staged ${resolved.stagedCount === 1 ? 'file' : 'files'}.` : undefined;
     switch (operation) {
-      case 'rebase': return { tone: 'warn', text: `Replays ${branch} onto ${short}`, detail: 'Replayed commits get new IDs.' };
+      case 'rebase': return { tone: 'warn', text: `Replays ${branch} onto ${refName === resolved.oid ? short : refName}`, detail: 'Replayed commits get new IDs.' };
       case 'cherry-pick': return { tone: 'ok', text: `Applies ${short} to ${branch}` };
-      case 'revert': return { tone: 'ok', text: `Adds a commit that reverses ${short}` };
+      case 'revert': return { tone: 'warn', text: `Reverses ${short} on ${branch}`, detail: 'The original changes are shown below.' };
       case 'fixup': return { tone: 'ok', text: `Creates a fixup commit for ${short}`, detail: staged };
       case 'squash': return { tone: 'ok', text: `Creates a squash commit for ${short}`, detail: staged };
       case 'reword': return { tone: 'ok', text: `Replaces the message of ${short}` };
-      case 'undo': return { tone: 'warn', text: `Moves ${branch} back to its parent`, detail: 'The changes stay in your working copy.' };
+      case 'undo': return { tone: 'warn', text: `Moves ${branch} back to its parent`, detail: keepStaged ? 'Other edits stay unstaged.' : 'The changes return to your working copy unstaged.' };
       case 'rename': return { tone: 'ok', text: `Renames ${refName}` };
       case 'delete': return { tone: 'danger', text: `Deletes ${refName}`, detail: 'Only if it is merged into HEAD.' };
       case 'tag': return { tone: 'ok', text: `Tags ${short}` };
@@ -85,7 +102,9 @@
         : ['rename', 'delete'].includes(action) ? checkoutStore.status?.currentRef
         : action === 'merge' ? '' : checkoutStore.activeCommit?.id) || '';
       error = '';
-      message = '';
+      message = action === 'rename' ? reference.replace(/^refs\/heads\//, '') : '';
+      if (action === 'rename') void tick().then(() => nameInput?.select());
+      keepStaged = false;
       void resolve();
     });
     return () => { reviewRequest++; };
@@ -112,7 +131,7 @@
       ]);
       if (!isCurrentReview()) return;
       if (state.operation) throw new Error(`Finish the active ${state.operation} operation first.`);
-      if (operation === 'merge' && !state.currentRef) throw new Error('Check out a local branch before merging.');
+      if (integrate && !state.currentRef) throw new Error('Check out a local branch first.');
       if (['reword', 'undo'].includes(operation) && revision.oid !== state.head) {
         throw new Error('This action requires the current HEAD commit.');
       }
@@ -123,15 +142,16 @@
       const parents = ['cherry-pick', 'revert'].includes(operation)
         ? await client.getCommitParents(revision.oid, true)
         : { parents: [], subjects: {} };
-      const relationship = operation === 'merge' && state.head
-        ? String((await client.compare({ mode: 'relationship', from: state.head, to: revision.oid })).relationship ?? '')
-        : undefined;
+      const comparison: (MergePolicy & { relationship?: string }) | null = integrate && state.head
+        ? await client.compare({ mode: 'relationship', from: state.head, to: revision.oid, mergeRef: operation === 'merge' ? state.currentRef : undefined })
+        : null;
       if (!isCurrentReview()) return;
       if (operation === 'reword') message = revision.message;
       if (parents.parents.length > 1) mainline = '1';
       resolved = {
         checkout, ref, ...revision, head: state.head, currentRef: state.currentRef,
-        tree: status?.tree, stagedCount: status?.stagedCount, relationship, ...parents
+        tree: status?.tree, stagedCount: status?.stagedCount, ...parents,
+        relationship: comparison?.relationship, mergeMode: comparison?.mergeMode, mergeBlock: comparison?.mergeBlock
       };
     } catch (cause) {
       if (isCurrentReview()) error = cause instanceof Error ? cause.message : String(cause);
@@ -145,33 +165,68 @@
     const checkout = checkoutStore.id;
     loading = true;
     await checkoutStore.refresh();
-    if (request === reviewRequest && open && checkout === checkoutStore.id) await resolve();
+    if (request === reviewRequest && open && checkout === checkoutStore.id) {
+      await resolve();
+      await restoreFocus(checkout);
+    }
+  }
+
+  async function restoreFocus(checkout: string) {
+    await tick();
+    if (open && checkout === checkoutStore.id && document.activeElement === document.body) {
+      (document.getElementById(recoveryId) ?? document.getElementById(cancelId))?.focus();
+    }
   }
 
   async function run() {
     if (!canRun || !resolved) return;
     const { checkout, ref, oid, head, currentRef, tree } = resolved;
+    const prepare = operation === 'undo' && keepStaged;
+    const draftKey = preferences.draftKey(checkout, currentRef);
+    const restoreMessage = prepare && !preferences.drafts[draftKey] ? resolved.message : '';
     const refreshHistory = Boolean(checkoutStore.history);
     busy = true;
     error = '';
     try {
       await new BranchworkClient(checkout).runAction(operation, {
-        ref, oid, head, currentRef, tree, mainline
+        ref, oid, head, currentRef, tree, mainline, mergeMode: resolved.mergeMode, keepStaged: prepare ? '1' : undefined
       }, needsMessage ? message : '');
+      if (restoreMessage && !preferences.drafts[draftKey]) preferences.setDraft(draftKey, restoreMessage);
       if (checkoutStore.id === checkout) open = false;
-      await checkoutStore.refreshAfterOperation(checkout, refreshHistory);
+      if (operation === 'rename') {
+        const oldName = ref.replace(/^refs\/heads\//, '');
+        const nextRef = 'refs/heads/' + message;
+        preferences.renameBranchDraft(checkout, ref, nextRef);
+        renameSidebarBranch(checkout, ref, nextRef);
+        await checkoutStore.refreshAfterRename(checkout, oldName, message);
+        router.renameLogBranch(checkout, oldName, message);
+      } else await checkoutStore.refreshAfterOperation(checkout, refreshHistory);
       if (checkoutStore.id !== checkout) return;
-      toasts.notify(`${title} completed.`, 'success');
+      if (prepare) {
+        router.checkout(checkout, 'changes');
+        await tick();
+        if (checkoutStore.id !== checkout) return;
+        window.dispatchEvent(new CustomEvent('branchwork:review-staged'));
+      }
+      toasts.notify(operation === 'undo' ? 'Commit undone.' : `${title} completed.`, 'success');
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
+      // Git can leave an operation in progress, or the reviewed ref may have moved.
+      if (integrate || singleCommit) resolved = null;
       await checkoutStore.refreshAfterOperation(checkout);
+      if (open && checkoutStore.id === checkout) {
+        if (integrate || singleCommit) {
+          busy = false;
+          await restoreFocus(checkout);
+        } else nameInput?.focus();
+      }
     } finally { busy = false; }
   }
   const quickInput = $derived(operation === 'rename' || operation === 'tag');
 </script>
 
 <!-- Naming a branch or tag is a single input, so it opens beside the object instead of over the checkout. -->
-<Modal title={modalTitle} {subtitle} size={showMergeReview ? 'xl' : quickInput ? 'sm' : 'md'} popover={quickInput} bind:open {busy} {error}>
+<Modal title={modalTitle} {subtitle} size={showReview ? 'xl' : quickInput ? 'sm' : 'md'} popover={quickInput} bind:open {busy} {error}>
   {#if pickMergeBranch}
     <div class="field-group">
       <label>Incoming branch<select value={reference} disabled={busy || !mergeBranches.length}
@@ -194,22 +249,29 @@
   {/if}
   {#if loading}<Verdict tone="busy">Reviewing…</Verdict>
   {:else if stale}<Verdict tone="warn">The checkout changed. Review again.</Verdict>
-  {:else if relationship === 'already-merged'}<Verdict tone="info">Already merged</Verdict>
+  {:else if relationship === 'already-merged'}<Verdict tone="info">{operation === 'rebase' ? 'Already up to date' : 'Already merged'}</Verdict>
+  {:else if mergeBlock}<Verdict tone="warn">{mergeBlock}</Verdict>
   {:else if blockedByEdits && !error}
     <Verdict tone="warn">Commit or stash local changes first.
-      {#snippet detail()}{#if mergeOutcome}Then: {mergeOutcome.charAt(0).toLowerCase() + mergeOutcome.slice(1)}.{/if}{/snippet}
+      {#snippet detail()}{#if mergeOutcome && (operation === 'merge' || relationship === 'fast-forward')}Then: {mergeOutcome.charAt(0).toLowerCase() + mergeOutcome.slice(1)}.{/if}{/snippet}
     </Verdict>
-  {:else if mergeOutcome}<Verdict tone={relationship === 'no-common-ancestor' ? 'warn' : 'ok'}>{mergeOutcome}</Verdict>
+  {:else if mergeOutcome && (operation === 'merge' || relationship !== 'diverged')}<Verdict tone={relationship === 'no-common-ancestor' ? 'warn' : 'ok'}>{mergeOutcome}</Verdict>
   {:else if ready && outcome && operation !== 'merge'}
     <Verdict tone={outcome.tone} note={outcome.detail}>{outcome.text}</Verdict>
   {/if}
-  {#if needsReference && operation !== 'merge'}
-    <label>Revision or branch<input bind:value={reference} disabled={loading || busy} onchange={() => void resolve()} /></label>
-  {/if}
   {#if needsMessage}
     <label>{operation === 'reword' ? 'Commit message' : operation === 'rename' ? 'New branch name' : 'Tag name'}
-      {#if operation === 'reword'}<textarea rows="6" bind:value={message}></textarea>{:else}<input bind:value={message} />{/if}
+      {#if operation === 'reword'}<textarea rows="6" bind:value={message}></textarea>{:else}
+        <input bind:this={nameInput} bind:value={message} readonly={busy}
+          onkeydown={(event) => { if (event.key === 'Enter' && !event.isComposing) void run(); }} />
+      {/if}
     </label>
+    {#if displacedDraft}
+      <details><summary>An earlier draft for {message} will stay under the name {refName}.</summary><p>{displacedDraft}</p></details>
+    {/if}
+  {/if}
+  {#if needsReference && operation !== 'merge'}
+    <label>Revision or branch<input bind:value={reference} disabled={loading || busy} onchange={() => void resolve()} /></label>
   {/if}
   {#if resolved && resolved.parents.length > 1}
     <label>Mainline parent<select bind:value={mainline} disabled={busy}>
@@ -219,23 +281,34 @@
   {#if ready && resolved && operation !== 'merge' && !['rename', 'delete'].includes(operation)}
     <p class="hint"><code>{resolved.oid.slice(0, 12)}</code> · {resolved.message || '(no commit message)'}</p>
   {/if}
-  {#if showMergeReview && resolved}
-    {#key JSON.stringify([resolved.checkout, resolved.head, resolved.oid, resolved.currentRef, resolved.ref])}
+  {#if operation === 'undo' && ready && resolved}
+    <label class="checkbox">
+      <input type="checkbox" bind:checked={keepStaged} disabled={busy} aria-describedby="undoDraft" />
+      Keep changes staged and open Local Changes
+    </label>
+    <p id="undoDraft" class="hint">{preferences.drafts[preferences.draftKey(resolved.checkout, resolved.currentRef)]
+      ? 'Your current draft will be kept.'
+      : 'If selected, the commit message becomes your draft.'}</p>
+  {/if}
+  {#if showReview && resolved}
+    {#key JSON.stringify([resolved.checkout, resolved.head, resolved.oid, resolved.currentRef, resolved.ref, mainline])}
       <RevisionReview checkout={resolved.checkout} local={resolved.head} other={resolved.oid}
-        localLabel={resolved.currentRef.replace(/^refs\/heads\//, '')} otherLabel={mergeBranchName} preferredSide="right"
-        localCommitsLabel="Receiving branch commits" />
+        localLabel={resolved.currentRef.replace(/^refs\/heads\//, '')} otherLabel={mergeBranchName}
+        preferredSide={operation === 'rebase' && relationship === 'diverged' ? 'left' : 'right'}
+        filesOnly={singleCommit ? { kind: 'commit', parent: resolved.parents[Number(mainline || '1') - 1] } : undefined}
+        localCommitsLabel={operation === 'rebase' ? 'Local commits' : 'Receiving branch commits'} />
     {/key}
   {/if}
   {#snippet utility()}
-    {#if !stale && operation === 'merge' && (error || blockedByEdits) && reference}
+    {#if retryReview && !prioritizeReview}
       <IconButton label="Review again" onclick={reviewAgain} disabled={busy || loading}><RefreshCw size={14} /></IconButton>
     {/if}
   {/snippet}
   {#snippet footer()}
-    <Button onclick={() => open = false} disabled={busy}>Cancel</Button>
-    {#if stale}<Button variant="primary" onclick={reviewAgain} disabled={busy || loading}>Review again</Button>{/if}
+    <Button id={cancelId} onclick={() => open = false} disabled={busy}>Cancel</Button>
+    {#if prioritizeReview}<Button id={recoveryId} variant="primary" onclick={reviewAgain} disabled={busy || loading}>Review again</Button>{/if}
     {#if offerLocalChanges}
-      <Button variant={stale || canRun ? 'secondary' : 'primary'} onclick={() => { open = false; router.checkout(checkoutStore.id, 'changes'); }} disabled={busy}>Review Local Changes</Button>
+      <Button id={prioritizeReview ? undefined : recoveryId} variant={prioritizeReview || canRun ? 'secondary' : 'primary'} onclick={() => { open = false; router.checkout(checkoutStore.id, 'changes'); }} disabled={busy}>Review Local Changes</Button>
     {/if}
     <Button variant={['delete', 'undo', 'revert'].includes(operation) ? 'danger' : 'primary'} onclick={run} disabled={!canRun}>{busy ? 'Working…' : title}</Button>
   {/snippet}

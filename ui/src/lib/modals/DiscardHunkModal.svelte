@@ -6,12 +6,12 @@
   import { BranchworkClient, type DiscardHunkSnapshot } from '../api/client';
   import { toasts } from '../stores/toast.svelte';
 
-  let { client, snapshot, subtitle, onclose, ondiscard }: {
+  let { client, snapshot, subtitle, onclose, onrefresh }: {
     client: BranchworkClient;
     snapshot: DiscardHunkSnapshot;
     subtitle: string;
     onclose: () => void;
-    ondiscard: () => Promise<void>;
+    onrefresh: () => Promise<void>;
   } = $props();
 
   let open = $state(true);
@@ -35,12 +35,13 @@
     busy = true;
     try {
       await client.discardHunk(snapshot, review.token);
-      await ondiscard();
+      await onrefresh();
       onclose();
       toasts.notify('Hunk discarded.', 'success');
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
       review = undefined;
+      await onrefresh();
     } finally { busy = false; }
   }
 </script>
@@ -54,7 +55,7 @@
     </Verdict>
   {/if}
   {#snippet footer()}
-    <Button onclick={onclose} disabled={busy}>Cancel</Button>
+    <Button onclick={onclose} disabled={busy}>{error ? 'Back to changes' : 'Cancel'}</Button>
     <Button onclick={discard} variant="danger" disabled={busy || loading || !review}>Discard hunk</Button>
   {/snippet}
 </Modal>

@@ -6,6 +6,7 @@
   import { workspaceStore } from '../../stores/workspace.svelte';
   import { router } from '../../stores/router.svelte';
   import { branchActions } from '../../git/branchActions';
+  import { repositoryLocationActions } from '../../git/repositoryActions';
   import { BranchworkClient } from '../../api/client';
   import type { BranchTarget } from '../../types/git';
   import type { MenuItem } from '../../components/ui/ActionDropdown.svelte';
@@ -26,6 +27,13 @@
     branch?: string;
     onfilter?: (value: string) => void;
   } = $props();
+  const forkId = $props.id();
+  // The controls are hidden until hover or focus. Keep the active row's
+  // controls mounted when focus moves between its buttons.
+  class RowTools {
+    hovered = $state(false);
+    focused = $state(false);
+  }
   let search = $state('');
   let searchBox = $state<HTMLDivElement>();
   let configuring = $state(false);
@@ -107,6 +115,23 @@
     configuring = true;
     void tick().then(() => settingsPanel?.querySelector('select')?.focus());
   }
+  function searchKey(event: KeyboardEvent) {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' && search) {
+      event.preventDefault();
+      event.stopPropagation();
+      search = '';
+      searchOpen = {};
+    } else if (event.key === 'Enter' && query) {
+      const entry = matchRows.find(row => row.name === search.trim()) ?? (matchRows.length === 1 ? matchRows[0] : null);
+      if (entry) onfilter?.(entry.name);
+    }
+  }
+  function clearFilters() {
+    search = '';
+    update({ scope: 'all', merged: 'all' });
+    searchBox?.querySelector('input')?.focus();
+  }
   const sectionItems: MenuItem[] = $derived([
     { label: 'Configure branches…', action: openSettings },
     { label: settings.grouped ? 'Show full branch names' : 'Group branches by slash', action: () => update({ grouped: !settings.grouped }) },
@@ -125,6 +150,10 @@
   }
 </script>
 <aside class="explorer-sidebar">
+  <!-- Share the repeated icon while keeping every branch in the tab order. -->
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute">
+    <defs><g id={forkId}><GitFork size={14} /></g></defs>
+  </svg>
   <header class="pane-header">
     <h2>Branches</h2>
     <div class="pane-actions">
@@ -134,7 +163,7 @@
   </header>
   {#if onfilter}
     <div class="branch-search" bind:this={searchBox}>
-      <SearchInput bind:value={search} placeholder="Find branch" label="Find branch" oninput={() => searchOpen = {}} />
+      <SearchInput bind:value={search} placeholder="Find branch" label="Find branch" oninput={() => searchOpen = {}} onkeydown={searchKey} />
       <IconButton label="Configure branches" size="sm" active={configuring || settings.grouped || settings.scope !== 'all' || settings.merged !== 'all'} onclick={() => configuring = !configuring}><ListFilter size={15}/></IconButton>
     </div>
     {#if configuring}
@@ -161,21 +190,33 @@
       {@const occupied = !current ? metadata?.worktree ?? '' : ''}
       {@const ahead = metadata?.ahead ?? (current ? checkoutStore.status?.ahead : undefined)}
       {@const behind = metadata?.behind ?? (current ? checkoutStore.status?.behind : undefined)}
+      {@const counts = (ahead ? `↑${ahead}` : '') + (behind ? `↓${behind}` : '')}
+      {@const sync = counts ? `${ahead ?? 0} ahead, ${behind ?? 0} behind upstream` : undefined}
+      {@const label = [entry.name, current ? 'HEAD' : '', counts].filter(Boolean).join(' ')}
       {@const favorite = !!target && settings.favorites.includes(target.ref)}
-      <ActionContextMenu label={entry.name} items={rowItems(entry, occupied)}>
-        <div class="branch-row">
-          <button class="nav-row" class:selected={branch === entry.name} aria-pressed={branch === entry.name} aria-label={`${entry.name}${current ? ', checked-out branch (HEAD)' : occupied ? ', checked out in another worktree' : ''}`} title={'Filter log by ' + entry.name} onclick={() => onfilter?.(entry.name)}>
-            {#if current}<GitBranch class="current-branch" size={15} />{:else}<GitFork size={14} />{/if}
+      {@const tools = new RowTools()}
+      <div class="branch-row" role="presentation"
+        onpointerenter={() => tools.hovered = true} onpointerleave={() => tools.hovered = false}
+        onfocusin={() => tools.focused = true}
+        onfocusout={(event) => {
+          if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) tools.focused = false;
+        }}>
+        <ActionContextMenu label={entry.name} items={rowItems(entry, occupied)}>
+          <button class="nav-row" class:selected={branch === entry.name} aria-pressed={branch === entry.name}
+            aria-label={label + (current ? ', checked-out branch' : occupied ? ', checked out in another worktree' : '')}
+            title={'Filter log by ' + entry.name + (sync ? ' · ' + sync : '')} onclick={() => onfilter?.(entry.name)}>
+            {#if current}<GitBranch class="current-branch" size={15} />
+            {:else}<svg aria-hidden="true" width="14" height="14"><use href={`#${forkId}`} /></svg>{/if}
             <span>{grouped ? entry.name.split('/').at(-1) : entry.name}</span>
             {#if current}<small title="Checked-out branch">HEAD</small>{/if}
             {#if occupied}
               <small class="worktree-badge" title={`Checked out at ${occupied}`}><FolderTree size={13} /><span class="sr-only">Checked out in another worktree</span></small>
             {/if}
-            {#if ahead || behind}
-              <small class="sync-counts" title={`${ahead ?? 0} ahead, ${behind ?? 0} behind upstream`}>{ahead ? `↑${ahead}` : ''}{behind ? `↓${behind}` : ''}</small>
+            {#if counts}
+              <small class="sync-counts" title={sync}>{counts}</small>
             {/if}
           </button>
-          {#if target}
+          {#if target && (tools.hovered || tools.focused || favorite)}
             <div class="row-tools" class:favorite>
               {#if !current && !occupied && target.kind === 'local'}
                 <IconButton size="sm" label={`Checkout ${entry.name}`} disabled={switchBusy} onclick={() => switchSidebarBranch(target.branch)}><LogIn size={13} /></IconButton>
@@ -184,8 +225,8 @@
               <IconButton size="sm" label={favorite ? `Remove ${entry.name} from favorites` : `Add ${entry.name} to favorites`} active={favorite} onclick={() => toggleFavorite(target.ref)}><Star size={13} /></IconButton>
             </div>
           {/if}
-        </div>
-      </ActionContextMenu>
+        </ActionContextMenu>
+      </div>
     {/snippet}
     {#snippet tree(node: BranchNode<BranchRow>, section: string)}
       {#each node.entries as entry (entry.key)}{@render row(entry, settings.grouped)}{/each}
@@ -219,7 +260,8 @@
     {@render section('Local', local, true, true)}
     {@render section('Remote', remote, false, true)}
     {#if narrowing && !matchRows.length && !reviewing}
-      <p class="empty-inline">No matching branches</p>
+      <p class="empty-inline" role="status">No matching branches</p>
+      <Button size="sm" variant="ghost" onclick={clearFilters}>Clear branch filters</Button>
     {/if}
   {/if}
   <SidebarTags {onaction} />
@@ -231,7 +273,7 @@
         <ActionContextMenu label={repo.name} items={[
           { label: 'Open log', action: () => router.checkout(repo.id, 'history') },
           { label: 'Open local changes', action: () => router.checkout(repo.id, 'changes') },
-          { label: 'Copy repository path', action: () => copyText(repo.path, 'Repository path') }
+          ...repositoryLocationActions(repo.id, repo.path, !!repo.error),
         ]}>
         <button class="nav-row" title={repo.path} onclick={() => router.checkout(repo.id)}>
           {#if repo.id === checkoutStore.id}<FolderGit2 size={15} />{:else}<HardDrive size={14} />{/if}<span>{repo.name}</span>

@@ -66,13 +66,15 @@
         </select>
       </label>
     {/if}
+  {:else if status?.currentRef && status.head === ''}
+    <button title="Create the first commit before setting an upstream" onclick={() => onchanges(false)}>No commits yet</button>
   {:else if status?.currentRef}
     <button onclick={() => onaction('remote-settings')}>{tracking.state === 'loading' ? 'Checking tracking…' : tracking.state === 'untracked' ? 'Set upstream…' : 'Tracking unavailable'}</button>
   {/if}
 </footer>
 <style>
   footer, button, label { display:flex; align-items:center; gap:4px; white-space:nowrap }
-  footer { flex:none; height:26px; padding:0 8px; overflow-x:auto; scrollbar-width:none; font-size:11px; background:var(--color-side); border-top:1px solid var(--color-line); color:var(--color-muted) }
+  footer { flex:none; height:26px; padding:0 8px; overflow-x:auto; scrollbar-width:none; font-size:12px; background:var(--color-side); border-top:1px solid var(--color-line); color:var(--color-muted) }
   button, label { flex:none; height:22px; padding:0 5px; border-radius:3px }
   button:hover:enabled, label:hover { color:var(--color-text); background:var(--color-raised) }
   .branch { max-width:25vw; color:var(--color-text) }
@@ -81,4 +83,5 @@
   select { padding:0; font:inherit; color:inherit; min-height:0; height:20px; border:none; background:var(--color-side) }
   .spacer { flex:1 }
   .stale { text-decoration:underline dotted; text-underline-offset:3px }
+  @media (max-width:630px) { footer { gap:0 } }
 </style>

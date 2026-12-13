@@ -6,12 +6,17 @@ import { copyText } from '../clipboard';
  * inspector's "Commit actions" button so both offer the same commands (DESIGN.md §2, §10).
  * Grouped as inspection, new commits and refs, history rewrites, then the destructive reset.
  */
-export function commitActions(id: string, head: string | undefined, dispatch: (action: string) => void): MenuItem[] {
+export function commitActions(id: string, head: string | undefined, dispatch: (action: string) => void,
+  author?: string, onauthor?: (author: string) => void, selected?: string): MenuItem[] {
   const isHead = !!head && id === head;
   return [
     { label: 'Compare with HEAD', action: () => dispatch(`compare:${id}`) },
+    ...(selected && selected !== id && selected !== head ? [{ label: `Compare with selected ${selected.slice(0, 10)}`, action: () => dispatch(`compare-pair:${selected}:${id}`) }] : []),
+    { label: 'Compare with working tree', action: () => dispatch(`working:${id}`) },
     { label: 'Browse tree', action: () => dispatch(`tree:${id}`) },
+    ...(author && onauthor ? [{ label: `Filter by author · ${author}`, action: () => onauthor(author) }] : []),
     { label: 'Copy commit ID', action: () => copyText(id, 'Commit ID') },
+    { label: 'Export commit patch (first parent)…', action: () => dispatch(`export-commit:${id}`) },
     { label: '', divider: true },
     { label: 'Create branch…', action: () => dispatch(`create-branch:${id}`) },
     { label: 'Create tag…', action: () => dispatch(`tag:${id}`) },

@@ -10,6 +10,9 @@
   let dragging = $state(false);
   const firstMinimum = $derived(horizontal ? 220 : 180);
   const dimension = $derived(horizontal ? 'width' : 'height');
+  const arrows = $derived(horizontal ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']);
+  const help = $derived((horizontal ? 'Drag or use Left / Right to adjust width.' : 'Drag or use Up / Down to adjust height.')
+    + ' Home and End move to the limits. Double-click or press Enter or Space to reset.');
   const paneSize = $derived(`clamp(min(${firstMinimum}px, (100% - 3px) / 2), ${basis}, max(calc(100% - 183px), (100% - 3px) / 2))`);
 
   function limits() {
@@ -36,8 +39,8 @@
   }
 
   function resize(event: KeyboardEvent) {
-    const decrement = horizontal ? 'ArrowLeft' : 'ArrowUp';
-    const increment = horizontal ? 'ArrowRight' : 'ArrowDown';
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    const [decrement, increment] = arrows;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       preferences.resetPaneWidth(storageKey);
@@ -57,9 +60,14 @@
 </script>
 <div bind:this={root} class="split-panes" class:horizontal>
   <div class="split-first" style:width={horizontal ? paneSize : undefined} style:height={!horizontal ? paneSize : undefined}>{@render first()}</div>
-  <button bind:this={resizer} class="split-resizer" class:dragging aria-label="Resize panes" title="Drag to resize · Double-click or press Enter to reset" ondblclick={() => preferences.resetPaneWidth(storageKey)} onpointerdown={(event) => {
+  <button type="button" bind:this={resizer} class="split-resizer" class:dragging aria-label="Resize panes"
+    aria-keyshortcuts={arrows.join(' ') + ' Home End Enter Space'}
+    aria-describedby={'resize-' + storageKey}
+    title={help} ondblclick={() => preferences.resetPaneWidth(storageKey)} onpointerdown={(event) => {
+    if (event.button !== 0 || dragging) return;
     dragging = true;
     resizer.setPointerCapture(event.pointerId);
-  }} onpointermove={move} onlostpointercapture={stop} onkeydown={resize}></button>
+  }} onpointermove={move} onpointercancel={() => dragSize = undefined} onlostpointercapture={stop} onkeydown={resize}></button>
   <div class="split-second">{@render second()}</div>
+  <span hidden id={'resize-' + storageKey}>{help}</span>
 </div>

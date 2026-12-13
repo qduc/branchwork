@@ -10,7 +10,8 @@ export function branchActions(
   const reason = current ? 'Already checked out' : undefined;
   const local = branch.kind === 'local';
   const items: MenuItem[] = [
-    { label: 'Compare with HEAD', action: () => dispatch(`compare:${branch.name}`) },
+    { label: 'Compare with HEAD', disabled: current, reason, action: () => dispatch(`compare:${branch.ref}`) },
+    { label: 'Compare with working tree', action: () => dispatch(`working:${branch.ref}`) },
     { label: 'Copy branch name', action: () => copyText(branch.branch, 'Branch name') },
     { divider: true, label: '' }
   ];

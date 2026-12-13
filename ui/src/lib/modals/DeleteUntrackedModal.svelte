@@ -19,8 +19,11 @@
   let busy = $state(false);
   let loading = $state(true);
   let error = $state('');
+  let subtitle = $state('');
 
   onMount(() => {
+    const { status } = checkoutStore;
+    if (status) subtitle = checkoutStore.operationLabel(status);
     void client.reviewDeleteUntracked(revision, paths).then(value => {
       review = value;
     }).catch(cause => {
@@ -31,22 +34,24 @@
   });
 
   async function remove() {
-    if (!review || busy) return;
+    if (!review || busy || client.checkout !== checkoutStore.id) return;
+    const checkout = client.checkout ?? '';
+    const files = paths;
     busy = true;
     try {
-      await client.deleteUntracked(revision, paths, review.token);
+      await client.deleteUntracked(revision, files, review.token);
       onclose();
-      await checkoutStore.refreshAfterDiscard(client.checkout ?? '', paths);
-      toasts.notify(`Deleted ${paths.length} untracked ${paths.length === 1 ? 'file' : 'files'}.`, 'success');
+      await checkoutStore.refreshAfterDiscard(checkout, files);
+      toasts.notify(`Deleted ${files.length} untracked ${files.length === 1 ? 'file' : 'files'}.`, 'success');
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
       review = undefined;
-      await checkoutStore.refreshAfterDiscard(client.checkout ?? '', paths);
+      await checkoutStore.refreshAfterDiscard(checkout, files);
     } finally { busy = false; }
   }
 </script>
 
-<Modal title="Delete untracked files" bind:open {onclose} {busy} {error}>
+<Modal title="Delete untracked files" {subtitle} bind:open {onclose} {busy} {error}>
   <ul class="workflow-list confirm-list">
     {#each paths as path (path)}
       {@const file = review?.files.find(file => file.path === path)}
@@ -56,7 +61,11 @@
   {#if loading}<Verdict tone="busy">Reviewing…</Verdict>
   {:else}<Verdict tone="danger">Git can't recover these files</Verdict>{/if}
   {#snippet footer()}
-    <Button onclick={onclose} disabled={busy}>Cancel</Button>
+    <Button onclick={onclose} disabled={busy}>{error ? 'Back to changes' : 'Cancel'}</Button>
     <Button variant="danger" onclick={remove} disabled={busy || loading || !review}>Delete {plural(paths.length, 'file')}</Button>
   {/snippet}
 </Modal>
+
+<style>
+  code { overflow-wrap: anywhere; white-space: pre-wrap; }
+</style>

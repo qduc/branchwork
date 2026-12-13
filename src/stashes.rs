@@ -37,10 +37,35 @@ fn review(repo: &Path, op: &str, id: &str, slot: &str, include_untracked: bool) 
     let mut state = vec![head, branch.clone(), op.into(), id.into(), slot.into()];
     let files = match op {
         "save" => {
-            let mut args = vec!["status","--porcelain=v1","--no-renames","--ignore-submodules=all","-z"];
+            // Stash push resets even tracked files that status hides from the review.
+            rewrite::protect_hidden_edits(repo, "Saving the stash")?;
+            let mut args = vec!["-c","core.fsmonitor=false","status","--porcelain=v1","--no-renames","--ignore-submodules=all","-z"];
             args.push(if include_untracked { "--untracked-files=all" } else { "--untracked-files=no" });
             let paths = run(repo, &args)?;
-            let files = nul_list(&paths);
+            let mut files = nul_list(&paths);
+            // Git ignores submodule-only changes when deciding whether to stash,
+            // but moves staged links into the stash alongside ordinary edits.
+            // Full index IDs capture those links without reading nested edits.
+            let index = run(repo, &["diff", "--cached", "--raw", "--no-abbrev",
+                "--no-renames", "--ignore-submodules=none", "-z", "--"])?;
+            let mut entries = index.split_terminator('\0');
+            while let Some(header) = entries.next() {
+                let file = entries.next().ok_or("Git returned an incomplete index entry.")?;
+                if header.split_ascii_whitespace().take(2).any(|mode| matches!(mode, ":160000" | "160000")) {
+                    if files.is_empty() {
+                        return Err(format!("Git cannot stash a submodule pointer alone. Commit or unstage {file} first."));
+                    }
+                    let code = header.split_ascii_whitespace().last().ok_or("Invalid index entry.")?;
+                    files.push(format!("{code}  {file}"));
+                }
+            }
+            state.push(index);
+            // Stash push resets tracked paths to HEAD. A local file can
+            // obstruct a tracked directory even if Git lists it as ignored.
+            let tracked = files.iter().filter(|entry| !entry.starts_with("?? "))
+                .filter_map(|entry| entry.get(3..)).collect::<Vec<_>>().join("\0");
+            if !include_untracked { rewrite::guard_untracked_paths(repo, "Saving the stash", &tracked)?; }
+            rewrite::guard_ignored_paths(repo, "Saving the stash", || Ok(tracked))?;
             state.push(paths);
             state.push(include_untracked.to_string());
             for entry in &files {
@@ -57,14 +82,12 @@ fn review(repo: &Path, op: &str, id: &str, slot: &str, include_untracked: bool) 
                 };
                 state.push(fingerprint);
             }
-            for cached in [true,false] {
-                let mut args = diff_args();
-                args.extend(["--binary","--full-index","--ignore-submodules=all"]);
-                if cached { args.push("--cached"); }
-                let output = cmd(repo).args(args).output().map_err(|e|e.to_string())?;
-                if !output.status.success() { return Err(String::from_utf8_lossy(&output.stderr).into_owned()); }
-                state.push(digest(repo,&output.stdout)?);
-            }
+            let mut args = diff_args();
+            args.extend(["--binary", "--full-index", "--ignore-submodules=all", "--"]);
+            let output = cmd(repo).args(["-c", "core.fsmonitor=false"]).args(args)
+                .output().map_err(|e| e.to_string())?;
+            if !output.status.success() { return Err(String::from_utf8_lossy(&output.stderr).into_owned()); }
+            state.push(digest(repo, &output.stdout)?);
             files
         },
         "apply" | "pop" | "drop" => {
@@ -78,13 +101,20 @@ fn review(repo: &Path, op: &str, id: &str, slot: &str, include_untracked: bool) 
             ])?.is_empty() {
                 return Err("Applying a stash requires a clean index and working tree, including untracked files.".into());
             }
-            let listings = stash_listings(repo, id)?;
+            let listings = stash_listings(repo, id, true)?;
             let mut seen = std::collections::HashSet::new();
             let mut paths = Vec::new();
             for (listing, _) in &listings {
                 for path in compare::file_paths(listing)? {
                     if seen.insert(path) { paths.push(path.to_owned()); }
                 }
+            }
+            if op != "drop" {
+                rewrite::guard_ignored_paths(repo, "Applying the stash", || {
+                    let mut files = integration_paths::patch(repo, &format!("{id}^1"), id)?;
+                    files.push_str(&paths.join("\0"));
+                    Ok(files)
+                })?;
             }
             paths
         },
@@ -104,11 +134,12 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
     if r.method == "GET" && op == "show" {
         selected(repo,id)?;
         match r.query.get("mode").map(String::as_str) {
-            Some("files") => return stash_files(repo, id),
+            Some("files") => return stash_files(repo, id, false),
+            Some("split") => return stash_files(repo, id, true),
             Some("file") => return stash_file(repo, r, id),
             _ => {}
         }
-        let args = ["stash","show","--include-untracked","-p","--no-ext-diff","--no-textconv","--no-color",id];
+        let args = ["stash","show","--include-untracked","-p","--no-ext-diff","--no-textconv","--no-color","--ignore-submodules=none",id];
         if patch_preview::requested(r) {
             return patch_preview::read(repo, &args, false, false);
         }
@@ -128,7 +159,7 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
         let name = std::str::from_utf8(&r.body).map_err(|_| "Invalid stash message.")?.trim();
         if name.contains(['\0','\r','\n']) { return Err("Use a single-line stash message.".into()); }
         // Stash builds its own pathspecs when it cleans the saved working tree.
-        let mut args = vec!["--no-literal-pathspecs", "stash", "push"];
+        let mut args = vec!["--no-literal-pathspecs", "-c", "core.fsmonitor=false", "stash", "push"];
         if include_untracked { args.push("--include-untracked"); }
         if !name.is_empty() { args.extend(["-m",name]); }
         run(repo,&args)?;
@@ -150,31 +181,35 @@ pub(super) fn handle(repo: &Path, r: &Request) -> Result<Response> {
     Ok(answer(JSON,"{\"ok\":true}".into()))
 }
 
-// The stash's first parent is its original HEAD. Its optional third
-// parent records saved untracked files separately from tracked changes.
-fn stash_diff_roots(repo: &Path, id: &str) -> Result<(String, Option<String>)> {
+// Apply uses --index. A staged edit can be reversed in the working tree and
+// disappear entirely from a combined preview, even though Git restores both.
+fn stash_diff_roots(repo: &Path, id: &str) -> Result<(String, String, Option<String>)> {
     let parents = commit_parents(repo, id)?;
-    let base = parents.first().filter(|_| parents.len() >= 2).ok_or("Invalid stash commit.")?;
-    Ok((base.clone(), parents.get(2).cloned()))
+    let [base, index, ..] = parents.as_slice() else { return Err("Invalid stash commit.".into()); };
+    Ok((base.clone(), index.clone(), parents.get(2).cloned()))
 }
 
-fn stash_listings(repo: &Path, id: &str) -> Result<Vec<(String, &'static str)>> {
-    let (base, untracked) = stash_diff_roots(repo, id)?;
-    let mut args = diff_args();
-    args.extend(["--name-status", "-z", &base, id, "--"]);
-    let mut listings = vec![(run(repo, &args)?, "tracked")];
-    if let Some(untracked) = untracked {
-        let empty = empty_tree(repo)?;
+fn stash_listings(repo: &Path, id: &str, split: bool) -> Result<Vec<(String, &'static str)>> {
+    let (base, index, untracked) = stash_diff_roots(repo, id)?;
+    let listing = |from: &str, to: &str| {
         let mut args = diff_args();
-        args.extend(["--name-status", "-z", &empty, &untracked, "--"]);
-        listings.push((run(repo, &args)?, "untracked"));
+        args.extend(["--name-status", "--ignore-submodules=none", "-z", from, to, "--"]);
+        run(repo, &args)
+    };
+    let mut listings = if split {
+        vec![(listing(&base, &index)?, "staged"), (listing(&index, id)?, "unstaged")]
+    } else {
+        vec![(listing(&base, id)?, "tracked")]
+    };
+    if let Some(untracked) = untracked {
+        listings.push((listing(&empty_tree(repo)?, &untracked)?, "untracked"));
     }
     Ok(listings)
 }
 
-fn stash_files(repo: &Path, id: &str) -> Result<Response> {
+fn stash_files(repo: &Path, id: &str, split: bool) -> Result<Response> {
     let mut rows = Vec::new();
-    for (listing, source) in stash_listings(repo, id)? {
+    for (listing, source) in stash_listings(repo, id, split)? {
         rows.extend(compare::file_rows(&listing, Some(source))?);
     }
     Ok(answer(JSON, format!("{{\"files\":[{}]}}", rows.join(","))))
@@ -182,15 +217,17 @@ fn stash_files(repo: &Path, id: &str) -> Result<Response> {
 
 fn stash_file(repo: &Path, r: &Request, id: &str) -> Result<Response> {
     let path = safe_file(r.get("file")?)?;
-    let (base, untracked) = stash_diff_roots(repo, id)?;
+    let (base, index, untracked) = stash_diff_roots(repo, id)?;
     let (from, to) = match r.get("source")? {
         "tracked" => (base, id),
+        "staged" => (base, index.as_str()),
+        "unstaged" => (index, id),
         "untracked" => (empty_tree(repo)?, untracked.as_deref().ok_or("This stash has no untracked files.")?),
         _ => return Err("Choose a file from this stash.".into()),
     };
     let mut args = diff_args();
     let pathspecs = exact_file_pathspecs(path);
-    args.extend([&from, to, "--"]);
+    args.extend(["--ignore-submodules=none", &from, to, "--"]);
     use_file_pathspecs(&mut args, &pathspecs);
     patch_pages::read(repo, &args, r, false)
 }

@@ -12,7 +12,7 @@ const qs = (values: Record<string, unknown> = {}) => new URLSearchParams(
     .map(([key, value]) => [key, String(value)])
 ).toString();
 
-export class ApiError extends Error {}
+export { ApiError } from './transport';
 
 export type CheckoutRevision = { tree: string; head: string; currentRef: string };
 export type DiscardHunkSnapshot = CheckoutRevision & { file: string; hunk: number; snapshot: string };
@@ -46,11 +46,10 @@ export class BranchworkClient {
     });
   }
   getStatus(summary = false) { return this.get<RepoStatus>('status', { summary: summary ? '1' : undefined }); }
-  getActionState() { return this.get<ActionSnapshot>('action', { op: 'state' }); }
+  getActionState() { return this.get<ActionSnapshot>('action', { op: 'state', recovery: 'availability' }); }
   branchSummary() {
     return this.get<{ head: string; branches: Array<{ ref: string; oid: string; merged: boolean; worktree: string; ahead?: number; behind?: number }> }>('branches', { summary: 1 });
   }
-  getBranches() { return this.get<string[]>('branches'); }
   readHistory(params: Record<string, unknown>) {
     return createCancellableReadJob(this.base('history/cancel'), (signal, requestId) =>
       transportFetch(this.base('history', { ...params, paged: '1', requestId }), { signal, cache: 'no-store' }));
@@ -121,8 +120,11 @@ export class BranchworkClient {
     return this.post<{ token: string; bytes: number }>('file-patch', { area, mode: 'review' }, paths.join('\0'));
   }
   compare(params: Record<string, unknown>) { return this.get<Record<string, unknown>>('compare', params); }
-  compareFile(params: Record<string, unknown>) {
-    return this.readPatchPages('compare', { ...params, mode: 'file' });
+  compareFile(params: Record<string, unknown>, signal?: AbortSignal) {
+    return this.readPatchPages('compare', { ...params, mode: 'file' }, signal);
+  }
+  workingFile(ref: string, file: string, signal?: AbortSignal) {
+    return this.readPatchPages('inspect', { op: 'working', mode: 'file', ref, file }, signal);
   }
   inspect<T = Record<string, unknown>>(params: Record<string, unknown>, signal?: AbortSignal) { return this.get<T>('inspect', params, signal); }
   async inspectPatch(params: Record<string, unknown>) {
@@ -135,7 +137,7 @@ export class BranchworkClient {
   stashes(params: Record<string, unknown>, body: unknown): Promise<{ok: true}>;
   stashes(params: Record<string, unknown> = {}, body?: unknown) { return body === undefined ? this.get<StashEntry[]>('stashes', params) : this.post<{ok: true}>('stashes', params, body); }
   reviewStash(op: string, id = '', slot = '', includeUntracked = false) { return this.get<StashReview>('stashes', { op, id, slot, includeUntracked: includeUntracked ? '1' : undefined }); }
-  stashFiles(id: string) { return this.get<{ files: Array<{path: string; status: string; source?: string}> }>('stashes', { op: 'show', id, mode: 'files' }); }
+  stashFiles(id: string) { return this.get<{ files: Array<{path: string; status: string; source?: string}> }>('stashes', { op: 'show', id, mode: 'split' }); }
   stashFilePatch(id: string, file: string, source: string) {
     return this.readPatchPages('stashes', { op: 'show', id, mode: 'file', file, source });
   }
@@ -155,11 +157,12 @@ export class BranchworkClient {
   reset(params: Record<string, unknown> = {}, body?: string) {
     return body === undefined ? this.get<ResetPlan>('reset', params) : this.post<ResetResult>('reset', params, body);
   }
-  createBranch(name: string, at: string, switchBranch = false, expected?: string) { return this.post('branch', { at, switch: switchBranch ? '1' : undefined, expected }, name); }
+  createBranch(name: string, at: string, switchFrom?: Pick<CheckoutRevision, 'head' | 'currentRef'>) {
+    return this.post('branch', { at, switch: switchFrom ? '1' : undefined, ...switchFrom }, name);
+  }
   runAction<T = Record<string, unknown>>(op: string, params: Record<string, unknown> = {}, body?: unknown) {
     return (body === undefined ? this.get<T>('action', { op, ...params }) : this.post<T>('action', { op, ...params }, body));
   }
-  switchBranch(name: string, token?: string) { return this.post('switch', { token }, name); }
   getBackups(page = 0, q = '') { return this.get<BackupListResponse>('rewrite', { op: 'backups', page, q }); }
   getConflict(file: string) { return this.get<ConflictDetails>('action', { op: 'conflict', file }); }
   getConflictDiff(review: ConflictDetails, from: 1 | 2 | 3, to: 1 | 2 | 3, signal?: AbortSignal) {
@@ -173,11 +176,11 @@ export class BranchworkClient {
   downloadBinary(path: string, query: Record<string, unknown>, body?: unknown) {
     return transportFetch(this.base(path, query), { method: body === undefined ? 'GET' : 'POST', headers: clientHeaders, body: postBody(body) });
   }
-  private async readPatchPages(path: string, query: Record<string, unknown>): Promise<string> {
+  private async readPatchPages(path: string, query: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
     let expectedPatch: string | undefined;
     const chunks: string[] = [];
     for (let patchPage = 0; ; patchPage++) {
-      const result = await this.get<PatchPageResponse>(path, { ...query, patchPage, expectedPatch });
+      const result = await this.get<PatchPageResponse>(path, { ...query, patchPage, expectedPatch }, signal);
       chunks.push(result.text);
       if (!result.next) return chunks.join('');
       expectedPatch = result.token;

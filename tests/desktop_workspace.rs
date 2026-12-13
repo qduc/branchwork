@@ -144,6 +144,51 @@ fn commit_request(checkout: &str, status: &str) -> String {
 }
 
 #[test]
+fn desktop_squash_reviews_the_whole_range_oldest_first() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "squash", &["base.txt"]);
+    git(&repo, &["commit", "-am", "First"]);
+    let first = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["commit", "--allow-empty", "-m", "Second"]);
+    let tip = git(&repo, &["rev-parse", "HEAD"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let route = format!("/r/{id}/api/rewrite?op=squash&ref={}", first.trim());
+    let preview = json(workspace.request("GET", &route, vec![]));
+    let rows = preview.split_once("\"rows\":[").unwrap().1;
+    assert!(!rows.contains("Initial fixture"));
+    let first_row = format!("\"id\":\"{}\",\"subject\":\"First\"", first.trim());
+    let second_row = format!("\"id\":\"{}\",\"subject\":\"Second\"", tip.trim());
+    assert!(rows.find(&first_row).unwrap() < rows.find(&second_row).unwrap());
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), tip);
+    assert!(git(&repo, &["for-each-ref", "refs/branchwork/backups"]).is_empty());
+}
+
+#[test]
+fn desktop_reword_requires_an_actual_message_change_before_rewriting_descendants() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "reword", &["base.txt"]);
+    let original = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["commit", "-am", "Descendant"]);
+    let tip = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["branch", "keep-original"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let route = format!("/r/{id}/api/rewrite?op=reword&ref={}&head={}&branch=refs/heads/main", original.trim(), tip.trim());
+    for message in ["Initial fixture", "Initial fixture\r\n"] {
+        assert_ne!(workspace.request("POST", &route, message.as_bytes().to_vec()).status, 200);
+    }
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), tip);
+    assert!(git(&repo, &["for-each-ref", "refs/branchwork/backups"]).is_empty());
+    let result = json(workspace.request("POST", &route, b"Updated subject".to_vec()));
+    assert_eq!(object_id(&result, "replacement"), git(&repo, &["rev-parse", "HEAD^"]).trim());
+    assert_eq!(git(&repo, &["rev-parse", "keep-original^"]), original);
+    assert_eq!(git(&repo, &["show", "-s", "--format=%s", "HEAD^"]).trim(), "Updated subject");
+    assert_eq!(git(&repo, &["rev-parse", &format!("refs/branchwork/backups/{}", tip.trim())]), tip);
+    assert!(git(&repo, &["status", "--porcelain"]).is_empty());
+}
+
+#[test]
 fn desktop_searches_history_backups_beyond_the_first_hundred() {
     let scratch = Scratch::new();
     let repo = create_checkout(&scratch.0, "history backups", &["base.txt"]);
@@ -307,7 +352,7 @@ fn desktop_commit_rejects_a_changed_branch_head_and_tree() {
     git(&repo, &["add", "guide.txt"]);
     let wrong_tree = commit(&reviewed);
     assert_ne!(wrong_tree.status, 200);
-    assert!(String::from_utf8_lossy(&wrong_tree.body).contains("staged changes have changed"));
+    assert!(String::from_utf8_lossy(&wrong_tree.body).contains("Staged files changed. Review them before committing."));
     assert_eq!(git(&repo, &["rev-parse", "HEAD"]), new_head);
 
     let success = json(commit(&reviewed_commit(&workspace, &checkout)));
@@ -338,6 +383,62 @@ fn desktop_commit_supports_unborn_and_detached_head() {
     assert!(detached.contains("\"currentRef\":\"\""), "{detached}");
     assert_eq!(object_id(&detached, "id"), git(&repo, &["rev-parse", "HEAD"]).trim());
     assert_eq!(object_id(&root, "id"), git(&repo, &["rev-parse", "refs/heads/main"]).trim());
+
+    let saved = object_id(&detached, "id");
+    let main = object_id(&root, "id");
+    let switch = |op: &str, from: &str| workspace.request("POST", &format!(
+        "/r/{checkout}/api/action?op={op}&head={saved}&currentRef={from}&ref=refs/heads/main&oid={main}"
+    ), vec![]);
+    for op in ["switch", "checkout"] {
+        let refusal = switch(op, "");
+        assert!(String::from_utf8_lossy(&refusal.body).contains("Create a branch at HEAD"));
+    }
+    let create = |at: &str| workspace.request("POST", &format!(
+        "/r/{checkout}/api/branch?switch=1&at={at}&expected={at}"
+    ), b"rescued".to_vec());
+    assert!(String::from_utf8_lossy(&create(main).body).contains("Create a branch at HEAD"));
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]).trim(), saved);
+    json(create(saved));
+    json(switch("switch", "refs/heads/rescued"));
+    assert_eq!(git(&repo, &["rev-parse", "refs/heads/rescued"]).trim(), saved);
+    git(&repo, &["switch", "--detach", saved]);
+    json(switch("switch", ""));
+    assert_eq!(git(&repo, &["symbolic-ref", "HEAD"]).trim(), "refs/heads/main");
+}
+
+#[test]
+fn desktop_switches_only_from_the_reviewed_checkout_even_before_a_first_commit() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "branch-switch", &["notes"]);
+    git(&repo, &["restore", "."]);
+    let main = git(&repo, &["rev-parse", "HEAD"]);
+    let main = main.trim();
+    git(&repo, &["switch", "-c", "same-tip"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let create = |head, branch| workspace.request("POST", &format!(
+        "/r/{checkout}/api/branch?at={main}&switch=1&head={head}&currentRef=refs/heads/{branch}"
+    ), b"from-review".to_vec());
+    // An external switch at the same commit and an external commit on the
+    // same branch must both invalidate a switch requested from a stale form.
+    assert_eq!(create(main, "main").status, 412);
+    git(&repo, &["commit", "--allow-empty", "-m", "Advance"]);
+    let next = git(&repo, &["rev-parse", "HEAD"]);
+    assert_eq!(create(main, "same-tip").status, 412);
+    assert_eq!(git(&repo, &["branch", "--show-current"]).trim(), "same-tip");
+    assert!(git(&repo, &["branch", "--list", "from-review"]).is_empty());
+    json(create(next.trim(), "same-tip"));
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]).trim(), main);
+
+    git(&repo, &["switch", "--orphan", "draft"]);
+    let switch = |oid: &str| workspace.request("POST", &format!(
+        "/r/{checkout}/api/action?op=switch&head=&currentRef=refs/heads/draft&ref=refs/heads/same-tip&oid={oid}"
+    ), vec![]);
+    let stale = switch(main);
+    assert!(stale.status != 200 && String::from_utf8_lossy(&stale.body).contains("revision moved"));
+    assert_eq!(git(&repo, &["symbolic-ref", "HEAD"]).trim(), "refs/heads/draft");
+    json(switch(next.trim()));
+    assert_eq!(git(&repo, &["branch", "--show-current"]).trim(), "same-tip");
 }
 
 #[cfg(unix)]
@@ -358,9 +459,13 @@ fn desktop_commit_preserves_hooks_and_reports_the_written_commit() {
     };
     hook("pre-commit", "#!/bin/sh\necho 'staged by hook' > hook.txt\ngit add hook.txt\n");
     hook("post-commit", "#!/bin/sh\ngit switch same-tip\n");
+    hook("post-index-change", "#!/bin/sh\necho changed > .git/index-hook-ran\n");
     let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
     let checkout = workspace.register(&repo).unwrap();
-    let success = json(workspace.request("POST", &reviewed_commit(&workspace, &checkout), b"Run the hooks".to_vec()));
+    let review = reviewed_commit(&workspace, &checkout);
+    assert!(!repo.join(".git/index-hook-ran").exists());
+    let success = json(workspace.request("POST", &review, b"Run the hooks".to_vec()));
+    assert!(repo.join(".git/index-hook-ran").exists());
     assert_eq!(git(&repo, &["symbolic-ref", "HEAD"]).trim(), "refs/heads/same-tip");
     assert_eq!(git(&repo, &["show", "refs/heads/main:hook.txt"]), "staged by hook\n");
     assert!(success.contains("\"currentRef\":\"refs/heads/main\""), "{success}");
@@ -374,6 +479,25 @@ fn desktop_commit_preserves_hooks_and_reports_the_written_commit() {
     let uncertain = json(workspace.request("POST", &reviewed_commit(&workspace, &checkout), b"Switch during hook".to_vec()));
     assert_eq!(git(&repo, &["symbolic-ref", "HEAD"]).trim(), "refs/heads/another-same-tip");
     assert!(uncertain.contains("\"id\":\"\"") && uncertain.contains("\"currentRef\":null"), "{uncertain}");
+}
+
+#[test]
+fn desktop_sample_supports_staging_one_edit_and_leaving_the_other_unstaged() {
+    let scratch = Scratch::new();
+    let repo = scratch.0.join("sample");
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let created = json(workspace.request("POST", "/api/workspace?op=sample", repo.to_str().unwrap().as_bytes().to_vec()));
+    let id = created.split_once("\"id\":\"").unwrap().1.split('"').next().unwrap();
+    let api = format!("/r/{id}/api");
+    assert_eq!(git(&repo, &["rev-list", "--count", "practice"]).trim(), "2");
+    assert_eq!(git(&repo, &["status", "--short"]), " M README.md\n");
+
+    let patch = json(workspace.request("GET", &format!("{api}/patch?file=README.md&area=unstaged&patchPage=0"), vec![]));
+    let token = patch.split_once("\"token\":\"").unwrap().1.split('"').next().unwrap();
+    json(workspace.request("POST", &format!("{api}/stage?file=README.md&hunk=0&snapshot={token}"), vec![]));
+    assert_eq!(git(&repo, &["diff", "--cached"]).matches("\n@@ ").count(), 1);
+    assert_eq!(git(&repo, &["diff"]).matches("\n@@ ").count(), 1);
+    assert_eq!(git(&repo, &["status", "--short"]), "MM README.md\n");
 }
 
 #[test]
@@ -520,6 +644,340 @@ fn desktop_cherry_picks_to_an_inactive_branch_without_touching_the_checkout() {
 }
 
 #[test]
+fn local_merge_binds_the_reviewed_fast_forward_policy_and_rejects_squash() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "merge policy", &["notes"]);
+    git(&repo, &["restore", "."]);
+    let base = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["switch", "-c", "topic"]);
+    fs::write(repo.join("notes"), "incoming").unwrap();
+    git(&repo, &["commit", "-am", "Incoming change"]);
+    let target = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["switch", "main"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let review = || json(workspace.request("GET", &format!(
+        "/r/{checkout}/api/compare?mode=relationship&from={}&to={}&mergeRef=refs/heads/main",
+        base.trim(), target.trim()), vec![]));
+    let apply = |mode: &str| workspace.request("POST", &format!(
+        "/r/{checkout}/api/action?op=merge&mergeMode={mode}&head={}&currentRef=refs/heads/main&ref=refs/heads/topic&oid={}",
+        base.trim(), target.trim()), vec![]);
+    git(&repo, &["config", "merge.ff", "false"]);
+    assert!(review().contains(r#""mergeMode":"--no-ff""#));
+    git(&repo, &["config", "branch.main.mergeOptions", "--ff-only --log --no-stat"]);
+    assert!(review().contains(r#""mergeMode":"--ff-only""#));
+    let stale = apply("--no-ff");
+    assert_ne!(stale.status, 200);
+    assert!(String::from_utf8_lossy(&stale.body).contains("settings changed"));
+    git(&repo, &["config", "branch.main.mergeOptions", "--squash"]);
+    assert!(review().contains("--squash"));
+    let blocked = apply("--no-ff");
+    assert_ne!(blocked.status, 200);
+    assert!(String::from_utf8_lossy(&blocked.body).contains("--squash"));
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), base);
+    assert!(git(&repo, &["status", "--porcelain"]).is_empty());
+    git(&repo, &["config", "branch.main.mergeOptions", "--log --stat"]);
+    json(apply("--no-ff"));
+    assert_eq!(git(&repo, &["rev-parse", "HEAD^1", "HEAD^2"]), format!("{base}{target}"));
+    assert_eq!(git(&repo, &["config", "merge.ff"]), "false\n");
+}
+
+#[test]
+fn failed_merge_cannot_reset_hidden_edits_even_outside_the_incoming_paths() {
+    for diverged in [true, false] {
+        let scratch = Scratch::new();
+        let repo = create_checkout(&scratch.0, "merge", &["sensitive", "notes"]);
+        git(&repo, &["restore", "."]);
+        git(&repo, &["switch", "-c", "topic"]);
+        let incoming = if diverged { "sensitive" } else { "blocker" };
+        fs::write(repo.join(incoming), "incoming").unwrap();
+        git(&repo, &["add", incoming]);
+        git(&repo, &["commit", "-m", "Incoming changes"]);
+        let target = git(&repo, &["rev-parse", "HEAD"]);
+        git(&repo, &["switch", "main"]);
+        if diverged {
+            fs::write(repo.join("notes"), "local").unwrap();
+            git(&repo, &["commit", "-am", "Diverge"]);
+        } else {
+            git(&repo, &["config", "merge.ff", "false"]);
+            fs::write(repo.join("blocker"), "untracked").unwrap();
+        }
+        git(&repo, &["update-index", "--assume-unchanged", "sensitive"]);
+        fs::write(repo.join("sensitive"), "private").unwrap();
+        let head = git(&repo, &["rev-parse", "HEAD"]);
+        let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+        let checkout = workspace.register(&repo).unwrap();
+        let mode = if diverged { "--ff" } else { "--no-ff" };
+        let route = format!("/r/{checkout}/api/action?op=merge&mergeMode={mode}&head={}&currentRef=refs/heads/main&ref=refs/heads/topic&oid={}",
+            head.trim(), target.trim());
+        let result = workspace.request("POST", &route, vec![]);
+        assert_eq!(fs::read(repo.join("sensitive")).unwrap(), b"private");
+        assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+        assert!(result.status != 200 && String::from_utf8_lossy(&result.body).contains("assume-unchanged"));
+    }
+}
+
+#[test]
+fn failed_merge_does_not_reset_edits_in_a_submodule() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "merge", &["notes"]);
+    let nested = create_checkout(&repo, "nested", &["private"]);
+    git(&repo, &["restore", "."]);
+    git(&repo, &["config", "-f", ".gitmodules", "submodule.nested.path", "nested"]);
+    git(&repo, &["config", "-f", ".gitmodules", "submodule.nested.url", "nested"]);
+    git(&repo, &["add", ".gitmodules", "nested"]);
+    git(&repo, &["commit", "-m", "Record nested checkout"]);
+    git(&repo, &["submodule", "init"]);
+    git(&repo, &["switch", "-c", "topic"]);
+    fs::write(repo.join("blocked"), "incoming").unwrap();
+    git(&repo, &["add", "blocked"]);
+    git(&repo, &["commit", "-m", "Incoming changes"]);
+    let target = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["switch", "main"]);
+    fs::write(repo.join("notes"), "local").unwrap();
+    git(&repo, &["commit", "-am", "Diverge"]);
+    git(&repo, &["config", "submodule.recurse", "true"]);
+    git(&repo, &["config", "submodule.nested.ignore", "all"]);
+    fs::write(repo.join("blocked"), "untracked").unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let route = format!("/r/{checkout}/api/action?op=merge&mergeMode=--ff&head={}&currentRef=refs/heads/main&ref=refs/heads/topic&oid={}",
+        head.trim(), target.trim());
+    assert_ne!(workspace.request("POST", &route, vec![]).status, 200);
+    assert_eq!(fs::read(nested.join("private")).unwrap(), b"edited contents\n");
+    assert_eq!(fs::read(repo.join("blocked")).unwrap(), b"untracked");
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+}
+
+#[test]
+fn desktop_integrations_protect_ignored_files_before_the_first_write() {
+    let Some(root) = isolated_fixture("desktop_integrations_protect_ignored_files_before_the_first_write") else { return; };
+    let repo = create_checkout(&root, "integration", &["notes"]);
+    git(&repo, &["restore", "."]);
+    git(&repo, &["switch", "-c", "topic"]);
+    fs::write(repo.join("safe"), "First change\n").unwrap();
+    git(&repo, &["add", "safe"]);
+    git(&repo, &["commit", "-m", "First change"]);
+    let first = git(&repo, &["rev-parse", "HEAD"]);
+    fs::create_dir(repo.join("cache")).unwrap();
+    let private = repo.join("cache/local.config");
+    fs::write(&private, "Repository settings\n").unwrap();
+    git(&repo, &["add", "cache/local.config"]);
+    git(&repo, &["commit", "-m", "Track settings"]);
+    let tip = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["rm", "cache/local.config"]);
+    git(&repo, &["commit", "-m", "Remove settings"]);
+    let removed = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["switch", "main"]);
+    fs::write(repo.join("notes"), "Diverged\n").unwrap();
+    git(&repo, &["commit", "-am", "Diverge"]);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    fs::create_dir_all(repo.join(".git/info")).unwrap();
+    fs::write(repo.join(".git/info/exclude"), "cache/\n").unwrap();
+    fs::create_dir(repo.join("cache")).unwrap();
+    fs::write(&private, "Private settings\n").unwrap();
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let apply = |op: &str, oid: &str| workspace.request("POST", &format!(
+        "/r/{checkout}/api/action?op={op}&head={}&currentRef=refs/heads/main&ref={oid}&oid={oid}", head.trim()
+    ), vec![]);
+    let series = format!("cherry-pick-series&commits={},{}", first.trim(), tip.trim());
+    for (op, oid) in [("merge&mergeMode=--ff", &tip), ("rebase", &tip), ("cherry-pick", &tip), ("revert", &removed), (series.as_str(), &tip)] {
+        let result = apply(op, oid.trim());
+        let message = String::from_utf8_lossy(&result.body);
+        assert!(result.status != 200 && message.contains("ignored path cache/local.config"), "{op}: {message}");
+        assert_eq!(fs::read(&private).unwrap(), b"Private settings\n");
+        assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+        assert!(!repo.join("safe").exists());
+    }
+    // An ignored sibling in the same ignored directory is safe to leave in place.
+    fs::rename(&private, repo.join("cache/other.config")).unwrap();
+    json(apply("merge&mergeMode=--ff", tip.trim()));
+    assert_eq!(fs::read(&private).unwrap(), b"Repository settings\n");
+    assert_eq!(fs::read(repo.join("cache/other.config")).unwrap(), b"Private settings\n");
+}
+
+#[test]
+fn replay_protects_untracked_files_that_become_ignored_between_commits() {
+    let Some(root) = isolated_fixture("replay_protects_untracked_files_that_become_ignored_between_commits") else { return; };
+    let repo = create_checkout(&root, "replay", &["notes"]);
+    git(&repo, &["restore", "."]);
+    git(&repo, &["switch", "-c", "topic"]);
+    fs::write(repo.join(".gitignore"), "cache/\n").unwrap();
+    git(&repo, &["add", ".gitignore"]);
+    git(&repo, &["commit", "-m", "Ignore cache"]);
+    let topic = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["switch", "main"]);
+    fs::create_dir(repo.join("cache")).unwrap();
+    let local = repo.join("cache/local");
+    fs::write(&local, "temporary").unwrap();
+    git(&repo, &["add", "cache/local"]);
+    git(&repo, &["commit", "-m", "Add temporary file"]);
+    let added = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["rm", "cache/local"]);
+    git(&repo, &["commit", "-m", "Remove temporary file"]);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    fs::create_dir(repo.join("cache")).unwrap();
+    fs::write(&local, "private").unwrap();
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let apply = |op: &str| workspace.request("POST", &format!(
+        "/r/{checkout}/api/action?op={op}&head={}&currentRef=refs/heads/main&ref={target}&oid={target}", head.trim(), target = topic.trim()
+    ), vec![]);
+    let series = format!("cherry-pick-series&commits={},{}", topic.trim(), added.trim());
+    for op in ["rebase", &series] {
+        let result = apply(op);
+        let message = String::from_utf8_lossy(&result.body);
+        assert!(result.status != 200 && message.contains("untracked path cache/local"), "{op}: {message}");
+        assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+        assert_eq!(fs::read(&local).unwrap(), b"private");
+        assert!(!repo.join(".gitignore").exists());
+    }
+    fs::rename(&local, repo.join("cache/other")).unwrap();
+    json(apply("rebase"));
+    assert_eq!(fs::read(repo.join("cache/other")).unwrap(), b"private");
+    assert!(!local.exists());
+}
+
+#[test]
+fn saving_a_stash_preserves_edits_hidden_since_review() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "stash", &["visible", "local"]);
+    git(&repo, &["restore", "local"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let route = format!("/r/{checkout}/api/stashes?op=save");
+    let review = json(workspace.request("GET", &route, vec![]));
+    let save = format!("{route}&token={}", object_id(&review, "token"));
+    git(&repo, &["update-index", "--assume-unchanged", "local"]);
+    fs::write(repo.join("local"), "unsaved settings").unwrap();
+    let blocked = workspace.request("POST", &save, vec![]);
+    assert!(blocked.status != 200 && String::from_utf8_lossy(&blocked.body).contains("local"));
+    assert_eq!(fs::read(repo.join("local")).unwrap(), b"unsaved settings");
+    assert!(git(&repo, &["stash", "list"]).is_empty());
+    git(&repo, &["update-index", "--no-assume-unchanged", "local"]);
+    assert_ne!(workspace.request("POST", &save, vec![]).status, 200);
+    let review = json(workspace.request("GET", &route, vec![]));
+    json(workspace.request("POST", &format!("{route}&token={}", object_id(&review, "token")), vec![]));
+    assert_eq!(git(&repo, &["show", "stash@{0}:local"]), "unsaved settings");
+}
+
+#[test]
+fn stash_allows_absent_sparse_paths_and_protects_materialized_hidden_files() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "sparse", &["visible"]);
+    fs::create_dir(repo.join("outside")).unwrap();
+    let local = repo.join("outside/local");
+    fs::write(&local, "tracked").unwrap();
+    git(&repo, &["add", "outside/local"]);
+    git(&repo, &["commit", "-m", "Track outside file"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let route = format!("/r/{checkout}/api/stashes?op=save");
+    git(&repo, &["update-index", "--skip-worktree", "outside/local"]);
+    fs::write(&local, "private").unwrap();
+    let blocked = workspace.request("GET", &route, vec![]);
+    assert!(blocked.status != 200 && String::from_utf8_lossy(&blocked.body).contains("skip-worktree"));
+    assert_eq!(fs::read(&local).unwrap(), b"private");
+    git(&repo, &["update-index", "--no-skip-worktree", "outside/local"]);
+    git(&repo, &["restore", "outside/local"]);
+    git(&repo, &["sparse-checkout", "set", "--cone", "--sparse-index", "included"]);
+    assert!(!local.exists());
+    let review = json(workspace.request("GET", &route, vec![]));
+    json(workspace.request("POST", &format!("{route}&token={}", object_id(&review, "token")), vec![]));
+    assert_eq!(git(&repo, &["show", "stash@{0}:visible"]), "edited contents\n");
+    assert!(git(&repo, &["status", "--porcelain"]).is_empty());
+    assert!(!local.exists());
+    let reset = workspace.request("GET", &format!("/r/{checkout}/api/reset?mode=hard&ref=HEAD"), vec![]);
+    assert!(reset.status != 200 && String::from_utf8_lossy(&reset.body).contains("full checkout"));
+}
+
+#[test]
+fn stash_review_includes_staged_submodule_pointers_but_leaves_nested_edits_alone() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "parent", &["notes"]);
+    let child = create_checkout(&repo, "nested", &["settings"]);
+    git(&repo, &["restore", "notes"]);
+    let pointer = |rev: &str| {
+        let oid = git(&child, &["rev-parse", rev]);
+        git(&repo, &["update-index", "--add", "--cacheinfo", "160000", oid.trim(), "nested"]);
+        oid
+    };
+    let base = pointer("HEAD");
+    git(&repo, &["commit", "-m", "Record nested project"]);
+    git(&repo, &["config", "diff.ignoreSubmodules", "all"]);
+    git(&child, &["commit", "-am", "Update settings"]);
+    pointer("HEAD");
+    fs::write(child.join("settings"), "private").unwrap();
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let route = format!("/r/{checkout}/api/stashes?op=save");
+    let review = || workspace.request("GET", &route, vec![]);
+    let save = |review: &str| workspace.request("POST",
+        &format!("{route}&token={}", object_id(review, "token")), vec![]);
+    let alone = review();
+    assert!(alone.status != 200 && String::from_utf8_lossy(&alone.body).contains("submodule"));
+    fs::write(repo.join("notes"), "draft").unwrap();
+    let reviewed = json(review());
+    assert!(reviewed.contains("M  nested") && reviewed.contains(" M notes"), "{reviewed}");
+    git(&child, &["commit", "--allow-empty", "-m", "New nested tip"]);
+    let updated = pointer("HEAD");
+    assert_ne!(save(&reviewed).status, 200);
+    assert!(git(&repo, &["stash", "list"]).is_empty());
+    assert_eq!(git(&repo, &["rev-parse", ":nested"]), updated);
+    json(save(&json(review())));
+    assert_eq!(git(&repo, &["rev-parse", ":nested"]), base);
+    assert_eq!(git(&repo, &["rev-parse", "stash@{0}^2:nested"]), updated);
+    let stash = git(&repo, &["rev-parse", "stash@{0}"]);
+    let show = format!("/r/{checkout}/api/stashes?op=show&id={}", stash.trim());
+    let files = json(workspace.request("GET", &format!("{show}&mode=split"), vec![]));
+    assert!(files.contains("nested"), "{files}");
+    let patch = json(workspace.request("GET", &format!("{show}&mode=file&source=staged&file=nested&patchPage=0"), vec![]));
+    assert!(patch.contains(updated.trim()), "{patch}");
+    assert_eq!(git(&repo, &["show", "stash@{0}:notes"]), "draft");
+    assert_eq!(fs::read(child.join("settings")).unwrap(), b"private");
+}
+
+#[test]
+fn desktop_stash_reviews_protect_ignored_files_on_save_and_restore() {
+    let Some(root) = isolated_fixture("desktop_stash_reviews_protect_ignored_files_on_save_and_restore") else { return; };
+    let repo = create_checkout(&root, "stash", &["notes"]);
+    git(&repo, &["restore", "."]);
+    let private = repo.join("settings");
+    fs::create_dir(&private).unwrap();
+    fs::write(private.join("local"), "tracked").unwrap();
+    git(&repo, &["add", "settings/local"]);
+    git(&repo, &["commit", "-m", "Track local file"]);
+    fs::remove_file(private.join("local")).unwrap();
+    fs::remove_dir(&private).unwrap();
+    fs::write(&private, "private").unwrap();
+    fs::create_dir_all(repo.join(".git/info")).unwrap();
+    fs::write(repo.join(".git/info/exclude"), "settings\nlocal.config\n").unwrap();
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let stash = |method, op: &str| workspace.request(method, &format!("/r/{checkout}/api/stashes?op={op}"), vec![]);
+    let blocked = stash("GET", "save");
+    assert!(blocked.status != 200 && String::from_utf8_lossy(&blocked.body).contains("ignored path settings"));
+    assert_eq!(fs::read(&private).unwrap(), b"private");
+
+    fs::remove_file(private).unwrap();
+    git(&repo, &["restore", "."]);
+    fs::write(repo.join("local.config"), "stashed").unwrap();
+    git(&repo, &["add", "-f", "local.config"]);
+    git(&repo, &["stash", "push"]);
+    let id = git(&repo, &["rev-parse", "refs/stash"]);
+    let query = format!("id={}&slot=stash%40%7B0%7D", id.trim());
+    let review = json(stash("GET", &format!("pop&{query}")));
+    fs::write(repo.join("local.config"), "private").unwrap();
+    let blocked = stash("POST", &format!("pop&{query}&token={}", object_id(&review, "token")));
+    assert!(blocked.status != 200 && String::from_utf8_lossy(&blocked.body).contains("ignored path local.config"));
+    assert_eq!(fs::read(repo.join("local.config")).unwrap(), b"private");
+    assert_eq!(git(&repo, &["rev-parse", "refs/stash"]), id);
+    json(stash("GET", &format!("drop&{query}")));
+}
+
+#[test]
 fn desktop_reset_review_preserves_work_and_saves_recovery_points() {
     let Some(root) = isolated_fixture("desktop_reset_review_preserves_work_and_saves_recovery_points") else {
         return;
@@ -550,9 +1008,28 @@ fn desktop_reset_review_preserves_work_and_saves_recovery_points() {
     assert_eq!(git(&repo, &["rev-parse", &format!("refs/branchwork/backups/{tip}")]).trim(), tip);
     git(&repo, &["reset", "--keep", tip]);
 
+    // The reset changes guide.txt and collision.txt only. Git --keep still
+    // discards a staged version of local.txt that differs from its worktree.
+    let before_staging = review("keep");
+    git(&repo, &["add", "--", "local.txt"]);
+    fs::write(repo.join("local.txt"), "newer working draft\n").unwrap();
+    assert_ne!(apply("keep", &before_staging).status, 200);
+    let blocked = workspace.request("GET", &reset("keep"), vec![]);
+    assert_ne!(blocked.status, 200);
+    assert!(String::from_utf8_lossy(&blocked.body).contains("staging area"));
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]).trim(), tip);
+    assert_eq!(git(&repo, &["show", ":local.txt"]), "draft outside the reset\n");
+    assert_eq!(fs::read(repo.join("local.txt")).unwrap(), b"newer working draft\n");
+    git(&repo, &["restore", "--", "local.txt"]);
+    git(&repo, &["restore", "--staged", "--", "local.txt"]);
+
     fs::create_dir_all(repo.join(".git/info")).unwrap();
     fs::write(repo.join(".git/info/exclude"), "collision.txt\n").unwrap();
+    let before_collision = review("hard");
     fs::write(repo.join("collision.txt"), "private ignored file\n").unwrap();
+    assert_ne!(apply("hard", &before_collision).status, 200);
+    assert!(git(&repo, &["stash", "list"]).is_empty());
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]).trim(), tip);
     let blocked = workspace.request("GET", &reset("hard"), vec![]);
     assert_ne!(blocked.status, 200);
     assert!(String::from_utf8_lossy(&blocked.body).contains("ignored"));
@@ -577,6 +1054,20 @@ fn desktop_reset_review_preserves_work_and_saves_recovery_points() {
     assert_eq!(git(&repo, &["show", "stash@{0}:guide.txt"]), "working draft edited after review\n");
     assert_eq!(git(&repo, &["show", "stash@{0}^2:guide.txt"]), "staged draft\n");
     assert_eq!(git(&repo, &["show", "stash@{0}:local.txt"]), "draft outside the reset\n");
+}
+
+#[test]
+fn desktop_rejects_empty_commit_patches_before_saving() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "empty patch", &["guide.txt"]);
+    git(&repo, &["commit", "--allow-empty", "-m", "Empty"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let route = format!("/r/{id}/api/inspect?op=patch&ref={}", head.trim());
+    let response = workspace.request("GET", &route, vec![]);
+    assert_eq!(response.status, 400);
+    assert!(String::from_utf8_lossy(&response.body).contains("no file changes to export"));
 }
 
 #[test]
@@ -656,6 +1147,108 @@ fn desktop_exports_reviewed_file_patches_without_mutating_the_checkout() {
     assert_ne!(stale.status, 200);
     assert!(String::from_utf8_lossy(&stale.body).contains("changed"));
     assert_eq!(download("staged", staged_token, staged).status, 200);
+}
+
+#[test]
+fn desktop_status_distinguishes_an_absent_index_from_an_invalid_one() {
+    let scratch = Scratch::new();
+    let repo = scratch.0.join("first commit");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "--quiet", "--template=", "--initial-branch=main"]);
+    fs::write(repo.join("guide.txt"), "first draft\n").unwrap();
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let status = || workspace.request("GET", &format!("/r/{checkout}/api/status"), vec![]);
+    let state = json(status());
+    assert!(state.contains(r#""untracked":["guide.txt"]"#), "{state}");
+    let index = repo.join(".git/index");
+    assert!(!index.exists());
+    assert_eq!(object_id(&state, "tree"), git(&repo, &["write-tree"]).trim());
+    fs::write(&index, "invalid index").unwrap();
+    assert_ne!(status().status, 200);
+    assert_eq!(fs::read_to_string(index).unwrap(), "invalid index");
+}
+
+#[test]
+#[cfg(unix)]
+fn desktop_status_reads_a_linked_index_without_replacing_the_link_or_its_target() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "index link", &["guide.txt"]);
+    git(&repo, &["add", "guide.txt"]);
+    let index = repo.join(".git/index");
+    let target = repo.join(".git/index.custom");
+    fs::rename(&index, &target).unwrap();
+    std::os::unix::fs::symlink("index.custom", &index).unwrap();
+    let original = fs::read(&target).unwrap();
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let status = || workspace.request("GET", &format!("/r/{checkout}/api/status"), vec![]);
+    let state = json(status());
+    assert!(state.contains(r#""staged":["guide.txt"]"#), "{state}");
+    assert_eq!(fs::read_link(&index).unwrap(), Path::new("index.custom"));
+    assert_eq!(fs::read(&target).unwrap(), original);
+    assert_eq!(object_id(&state, "tree"), git(&repo, &["write-tree"]).trim());
+
+    fs::remove_file(&target).unwrap();
+    assert_ne!(status().status, 200, "A dangling index link is not an empty index");
+    fs::create_dir(&target).unwrap();
+    let invalid = status();
+    assert_ne!(invalid.status, 200);
+    assert!(String::from_utf8_lossy(&invalid.body).contains("Expected a regular Git index file"));
+    assert_eq!(fs::read_link(&index).unwrap(), Path::new("index.custom"));
+}
+
+#[test]
+fn desktop_status_reviews_staging_without_taking_the_writers_index_lock() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "status review", &["guide.txt"]);
+    git(&repo, &["add", "guide.txt"]);
+    fs::write(repo.join("intent.txt"), "not staged\n").unwrap();
+    git(&repo, &["add", "-N", "intent.txt"]);
+    git(&repo, &["update-index", "--split-index"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let status = || json(workspace.request("GET", &format!("/r/{checkout}/api/status"), vec![]));
+    let index = repo.join(".git/index");
+    let original = fs::read(&index).unwrap();
+    let lock = repo.join(".git/index.lock");
+    fs::write(&lock, "external writer").unwrap();
+    let reviewed = status();
+    assert!(reviewed.contains(r#""staged":["guide.txt"],"unstaged":["intent.txt"]"#), "{reviewed}");
+    assert_eq!(fs::read(&index).unwrap(), original);
+    assert_eq!(fs::read_to_string(&lock).unwrap(), "external writer");
+    fs::remove_file(&lock).unwrap();
+    assert_eq!(object_id(&reviewed, "tree"), git(&repo, &["write-tree"]).trim());
+
+    fs::write(repo.join("guide.txt"), "new staging\n").unwrap();
+    git(&repo, &["add", "guide.txt"]);
+    let current = status();
+    assert_ne!(object_id(&current, "tree"), object_id(&reviewed, "tree"));
+    let stale = workspace.request("POST", &commit_request(&checkout, &reviewed), b"Old review".to_vec());
+    assert_ne!(stale.status, 200);
+    assert!(String::from_utf8_lossy(&stale.body).contains("Staged files changed. Review them before committing."));
+    assert_eq!(git(&repo, &["write-tree"]).trim(), object_id(&current, "tree"));
+}
+
+#[test]
+fn desktop_status_preserves_same_size_edits_in_the_index_timestamp_window() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "racy status", &["guide.txt"]);
+    git(&repo, &["config", "core.trustctime", "false"]);
+    git(&repo, &["config", "core.checkStat", "minimal"]);
+    let file = repo.join("guide.txt");
+    let same_time = |path: &Path| fs::File::options().write(true).open(path).unwrap()
+        .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000)).unwrap();
+    fs::write(&file, "one\n").unwrap();
+    same_time(&file);
+    git(&repo, &["add", "guide.txt"]);
+    fs::write(&file, "two\n").unwrap();
+    same_time(&file);
+    same_time(&repo.join(".git/index"));
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let state = json(workspace.request("GET", &format!("/r/{checkout}/api/status"), vec![]));
+    assert!(state.contains(r#""staged":["guide.txt"],"unstaged":["guide.txt"]"#), "{state}");
 }
 
 #[test]
@@ -750,6 +1343,36 @@ fn desktop_counts_each_changed_path_once_across_staging_areas() {
     assert!(full.contains(&format!(r#""unstaged":["mixed.txt","{expected_json}","another.txt"]"#)), "{full}");
     assert!(full.contains(r#""stagedCodes":"DM""#), "{full}");
     assert!(full.contains(r#""unstagedCodes":"M??""#), "{full}");
+}
+
+#[test]
+fn desktop_staged_count_excludes_all_unmerged_index_combinations() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "conflicted", &["ready.txt"]);
+    let oid = git(&repo, &["rev-parse", "HEAD:ready.txt"]);
+    let mut entries = String::new();
+    // Every nonempty subset of base, ours, theirs gives one of Git's
+    // seven unmerged XY codes, including both-added and both-deleted.
+    for mask in 1..=7 {
+        for stage in 1..=3 {
+            if mask & (1 << (stage - 1)) != 0 {
+                writeln!(entries, "100644 {} {stage}\tconflict-{mask}", oid.trim()).unwrap();
+            }
+        }
+    }
+    git_batch(&repo, &["update-index", "--index-info"], &entries);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let check = |count| {
+        for suffix in ["", "?summary=1"] {
+            let body = json(workspace.request("GET", &format!("/r/{id}/api/status{suffix}"), vec![]));
+            if suffix.is_empty() { assert!(body.contains(r#""tree":"""#), "{body}"); }
+            assert!(body.contains(&format!(r#""changedCount":8,"stagedCount":{count},"#)), "{body}");
+        }
+    };
+    check(0);
+    git(&repo, &["add", "--", "ready.txt"]);
+    check(1);
 }
 
 #[test]
@@ -949,6 +1572,48 @@ fn discarding_multiple_unstaged_files_reports_restore_targets_and_preserves_inde
     assert_eq!(git(&repo, &["write-tree"]).trim(), object_id(&state, "tree"));
     assert_eq!(fs::read_to_string(repo.join("keep.txt")).unwrap(), "edited contents\n");
     assert_eq!(fs::read_to_string(repo.join("untracked.txt")).unwrap(), "brand new\n");
+}
+
+#[test]
+fn batch_staging_a_replacement_cannot_remove_an_unselected_index_entry() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "replacement", &["other"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let api = format!("/r/{checkout}/api/index?op=stage-batch");
+    let stage = |paths: &str| {
+        let tree = git(&repo, &["write-tree"]);
+        workspace.request("POST", &format!("{api}&tree={}", tree.trim()), paths.as_bytes().to_vec())
+    };
+    let parent = repo.join("thing");
+    let child = parent.join("inside");
+    let deep = parent.join("tree/leaf");
+    fs::create_dir_all(parent.join("tree")).unwrap();
+    fs::write(&deep, "deep staged only").unwrap();
+    fs::write(&child, "staged only").unwrap();
+    git(&repo, &["add", "thing"]);
+    fs::remove_file(&child).unwrap();
+    fs::remove_file(&deep).unwrap();
+    fs::remove_dir(parent.join("tree")).unwrap();
+    fs::remove_dir(&parent).unwrap();
+    fs::write(&parent, "replacement").unwrap();
+    assert_ne!(stage("thing").status, 200);
+    assert_eq!(git(&repo, &["show", ":thing/inside"]), "staged only");
+    assert_ne!(stage("thing\0thing/inside").status, 200);
+    assert_eq!(git(&repo, &["show", ":thing/tree/leaf"]), "deep staged only");
+    json(stage("thing\0thing/inside\0thing/tree/leaf"));
+    assert_eq!(git(&repo, &["show", ":thing"]), "replacement");
+    fs::remove_file(&parent).unwrap();
+    fs::create_dir_all(parent.join("tree")).unwrap();
+    fs::write(&deep, "nested child").unwrap();
+    assert_ne!(stage("thing/tree/leaf").status, 200);
+    fs::write(repo.join("another"), "another file").unwrap();
+    assert_ne!(stage("another\0thing/tree/leaf").status, 200);
+    assert!(git(&repo, &["ls-files", "another"]).is_empty());
+    assert_eq!(git(&repo, &["show", ":thing"]), "replacement");
+    fs::write(&child, "new child").unwrap();
+    assert_ne!(stage("thing/inside").status, 200);
+    assert_eq!(git(&repo, &["show", ":thing"]), "replacement");
 }
 
 #[test]
@@ -1396,17 +2061,112 @@ fn removing_a_linked_worktree_also_updates_the_saved_workspace() {
         .find(|path| Path::new(path).canonicalize().is_ok_and(|path| path == canonical)).unwrap();
     let raw_path = path.as_bytes();
     let encoded_path = raw_path.iter().map(|byte| format!("%{byte:02X}")).collect::<String>();
-    let remove = format!("{worktrees}?op=remove&confirm={encoded_path}");
+    let tip = git(&linked, &["rev-parse", "HEAD"]);
+    let remove = format!("{worktrees}?op=remove&confirm={encoded_path}&head={}&currentRef=", tip.trim());
+    git(&linked, &["switch", "-c", "replacement"]);
+    assert_ne!(workspace.request("POST", &remove, raw_path.to_vec()).status, 200);
+    assert!(linked.exists(), "Changing branches at the same tip invalidates removal");
+    git(&linked, &["switch", "--detach"]);
+    git(&linked, &["update-index", "--assume-unchanged", "guide.txt"]);
     fs::write(linked.join("guide.txt"), "uncommitted edit\n").unwrap();
+    assert_ne!(workspace.request("POST", &remove, raw_path.to_vec()).status, 200);
+    assert_eq!(fs::read(linked.join("guide.txt")).unwrap(), b"uncommitted edit\n");
+    git(&linked, &["update-index", "--no-assume-unchanged", "guide.txt"]);
     assert_ne!(workspace.request("POST", &remove, raw_path.to_vec()).status, 200);
     assert!(json(workspace.request("GET", "/api/workspace?summary=0", vec![])).contains(&child));
     git(&linked, &["restore", "--", "guide.txt"]);
+    fs::write(linked.join("notes.txt"), "untracked\n").unwrap();
+    assert_ne!(workspace.request("POST", &remove, raw_path.to_vec()).status, 200);
+    fs::create_dir_all(repo.join(".git/info")).unwrap();
+    fs::write(repo.join(".git/info/exclude"), "notes.txt\n").unwrap();
+    assert_ne!(workspace.request("POST", &remove, raw_path.to_vec()).status, 200);
+    assert_eq!(fs::read_to_string(linked.join("notes.txt")).unwrap(), "untracked\n");
+    fs::remove_file(linked.join("notes.txt")).unwrap();
+    git(&linked, &["commit", "--allow-empty", "-m", "Only in detached worktree"]);
+    assert_ne!(workspace.request("POST", &remove, raw_path.to_vec()).status, 200);
+    let orphan = git(&linked, &["rev-parse", "HEAD"]);
+    let remove = remove.replace(tip.trim(), orphan.trim());
+    assert_ne!(workspace.request("POST", &remove, raw_path.to_vec()).status, 200);
+    git(&linked, &["branch", "preserved"]);
     let removed = json(workspace.request("POST", &remove, raw_path.to_vec()));
     assert!(removed.contains("\"workspaceWarning\":null"));
     assert!(!linked.exists());
+    assert_eq!(git(&repo, &["rev-parse", "preserved"]), orphan);
     let restored = DesktopWorkspace::open(state, None).unwrap();
     let saved = json(restored.request("GET", "/api/workspace?summary=0", vec![]));
     assert!(saved.contains(&owner) && !saved.contains(&child), "{saved}");
+}
+
+#[test]
+fn desktop_merge_review_peels_tags_and_keeps_all_incoming_parents_in_order() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "multiple-parents", &["guide.txt"]);
+    git(&repo, &["restore", "--", "."]);
+    for branch in ["first", "second"] {
+        git(&repo, &["switch", "-c", branch]);
+        git(&repo, &["commit", "--allow-empty", "-m", branch]);
+        git(&repo, &["switch", "main"]);
+    }
+    git(&repo, &["tag", "-a", "release", "-m", "Annotated release", "first"]);
+    git(&repo, &["merge", "--no-ff", "--no-commit", "release", "second"]);
+    let first = git(&repo, &["rev-parse", "first"]);
+    let second = git(&repo, &["rev-parse", "second"]);
+    let expected = format!(r#""mergeHeads":[{{"oid":"{}","branch":"first"}},{{"oid":"{}","branch":"second"}}]"#,
+        first.trim(), second.trim());
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    for scope in ["", "&scope=operation"] {
+        let state = json(workspace.request("GET", &format!("/r/{id}/api/action?op=state{scope}"), vec![]));
+        assert!(state.contains(&expected), "{state}");
+        assert!(state.contains(r#""staged":[]"#), "{state}");
+    }
+}
+
+#[test]
+fn desktop_merge_review_binds_incoming_commits_and_separates_staged_from_abort_paths() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "review", &["mixed.txt", "local.txt"]);
+    git(&repo, &["restore", "--", "."]);
+    git(&repo, &["switch", "-c", "topic"]);
+    fs::write(repo.join("mixed.txt"), "incoming\n").unwrap();
+    git(&repo, &["commit", "-am", "Incoming change"]);
+    let incoming = git(&repo, &["rev-parse", "HEAD"]);
+    let oid = incoming.trim();
+    git(&repo, &["switch", "main"]);
+    git(&repo, &["merge", "--no-ff", "--no-commit", "topic"]);
+    fs::write(repo.join("mixed.txt"), "extra edit\n").unwrap();
+    fs::write(repo.join("local.txt"), "unstaged only\n").unwrap();
+
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let action = format!("/r/{id}/api/action");
+    let review = || json(workspace.request("GET", &format!("{action}?op=state&scope=operation"), vec![]));
+    let cheap = json(workspace.request("GET", &format!("{action}?op=state&recovery=availability"), vec![]));
+    assert!(!cheap.contains("mergeHeads") && !cheap.contains("\"staged\""));
+    let state = review();
+    assert!(state.contains(r#""currentRef":"refs/heads/main""#), "{state}");
+    assert!(state.contains(r#""paths":["local.txt","mixed.txt"]"#), "{state}");
+    assert!(state.contains(r#""staged":["mixed.txt"]"#), "{state}");
+    assert!(state.contains(&format!(r#""mergeHeads":[{{"oid":"{oid}","branch":"topic"}}]"#)), "{state}");
+    let token = object_id(&state, "token");
+    let commit = || workspace.request("POST", &format!("{action}?op=recover&decision=continue&token={token}"), vec![]);
+    let marker = repo.join(".git/MERGE_HEAD");
+    fs::write(&marker, git(&repo, &["rev-parse", "HEAD"])).unwrap();
+    assert_ne!(commit().status, 200);
+    fs::write(&marker, &incoming).unwrap();
+
+    // Branch labels only describe the reviewed commit's local tips. Neither
+    // creating an alias nor moving both refs changes the merge target.
+    git(&repo, &["branch", "alias", "topic"]);
+    let unnamed = format!(r#""mergeHeads":[{{"oid":"{oid}","branch":null}}]"#);
+    assert!(review().contains(&unnamed));
+    git(&repo, &["branch", "-D", "topic", "alias"]);
+    assert!(review().contains(&unnamed));
+    json(commit());
+    assert_eq!(git(&repo, &["rev-parse", "HEAD^2"]), incoming);
+    assert_eq!(git(&repo, &["show", "HEAD:mixed.txt"]), "incoming\n");
+    assert_eq!(fs::read(repo.join("mixed.txt")).unwrap(), b"extra edit\n");
+    assert_eq!(fs::read(repo.join("local.txt")).unwrap(), b"unstaged only\n");
 }
 
 #[test]
@@ -1430,10 +2190,30 @@ fn desktop_conflict_review_and_operation_review_use_their_own_index_scope() {
     let availability = get("op=state&recovery=availability");
     assert!(availability.contains("\"token\":null") && availability.contains("\"conflicts\":[\"guide.txt\"]"));
     let whole = get("op=state");
+    assert!(whole.contains(r#""staged":[]"#), "{whole}");
     assert_eq!(object_id(&availability, "stamp"), object_id(&whole, "stamp"));
     let token = object_id(&whole, "token");
     let file = get("op=conflict&file=guide.txt");
     let file_token = object_id(&file, "token");
+
+    // Staging the working copy of a missing file stages deletion. Either
+    // direction of a presence change must invalidate the file review.
+    let guide = repo.join("guide.txt");
+    let original = fs::read(&guide).unwrap();
+    let stage_worktree = |token: &str| workspace.request("POST",
+        &format!("{action}?op=resolve-conflict&file=guide.txt&choice=worktree&token={token}"), vec![]);
+    assert!(file.contains(r#""missing":false"#));
+    fs::remove_file(&guide).unwrap();
+    let missing = get("op=conflict&file=guide.txt");
+    assert!(missing.contains(r#""worktree":{"text":null,"missing":true}"#));
+    assert_ne!(stage_worktree(file_token).status, 200);
+    fs::write(&guide, b"binary\0content").unwrap();
+    let binary = get("op=conflict&file=guide.txt");
+    assert!(binary.contains(r#""worktree":{"text":null,"missing":false}"#));
+    assert_ne!(stage_worktree(object_id(&missing, "token")).status, 200);
+    assert_eq!(fs::read(&guide).unwrap(), b"binary\0content");
+    assert!(!git(&repo, &["ls-files", "--unmerged"]).is_empty());
+    fs::write(&guide, original).unwrap();
 
     fs::write(repo.join("other.txt"), "unrelated staged edit\n").unwrap();
     git(&repo, &["add", "--", "other.txt"]);
@@ -1448,9 +2228,159 @@ fn desktop_conflict_review_and_operation_review_use_their_own_index_scope() {
 }
 
 #[test]
+#[cfg(unix)]
+fn desktop_recovery_distinguishes_links_and_missing_files_without_reading_submodule_edits() {
+    use std::os::unix::fs::symlink;
+
+    let Some(root) = isolated_fixture("desktop_recovery_distinguishes_links_and_missing_files_without_reading_submodule_edits") else {
+        return;
+    };
+    let repo = create_checkout(&root, "merge", &["guide.txt"]);
+    git(&repo, &["restore", "guide.txt"]);
+    let nested = create_checkout(&repo, "nested", &["child.txt"]);
+    let gitlink = git(&nested, &["rev-parse", "HEAD"]);
+    git(&repo, &["update-index", "--add", "--cacheinfo", "160000", gitlink.trim(), "nested"]);
+    git(&repo, &["commit", "-m", "Record gitlink"]);
+    git(&repo, &["switch", "-c", "topic"]);
+    git(&repo, &["commit", "--allow-empty", "-m", "Topic"]);
+    git(&repo, &["switch", "main"]);
+    git(&repo, &["merge", "--no-ff", "--no-commit", "topic"]);
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let token = || {
+        let state = json(workspace.request("GET", &format!("/r/{checkout}/api/action?op=state"), vec![]));
+        object_id(&state, "token").to_owned()
+    };
+    let original = token();
+    fs::write(nested.join("child.txt"), "submodule work\n").unwrap();
+    assert_eq!(token(), original);
+    let file = repo.join("guide.txt");
+    fs::remove_file(&file).unwrap();
+    let missing = token();
+    assert_ne!(missing, original);
+    symlink("../outside.txt", &file).unwrap();
+    let link = token();
+    assert_ne!(link, missing);
+    fs::write(root.join("outside.txt"), "outside the checkout\n").unwrap();
+    assert_eq!(token(), link);
+    fs::remove_file(&file).unwrap();
+    symlink("../different.txt", &file).unwrap();
+    assert_ne!(token(), link);
+}
+
+#[test]
+fn desktop_recovery_rechecks_files_created_while_a_series_was_paused() {
+    let Some(root) = isolated_fixture("desktop_recovery_rechecks_files_created_while_a_series_was_paused") else { return; };
+    let repo = create_checkout(&root, "paused", &["notes"]);
+    git(&repo, &["switch", "-c", "topic"]);
+    git(&repo, &["commit", "-am", "Conflicting change"]);
+    fs::write(repo.join(".gitignore"), "local.config\n").unwrap();
+    git(&repo, &["add", ".gitignore"]);
+    git(&repo, &["commit", "-m", "Ignore new settings before replaying them"]);
+    let local = repo.join("local.config");
+    fs::write(&local, "repository").unwrap();
+    git(&repo, &["add", "-f", "local.config"]);
+    git(&repo, &["commit", "-m", "Track local settings"]);
+    git(&repo, &["switch", "main"]);
+    fs::write(repo.join("notes"), "Diverge").unwrap();
+    git(&repo, &["commit", "-am", "Main change"]);
+    fs::create_dir_all(repo.join(".git/info")).unwrap();
+    fs::write(repo.join(".git/info/exclude"), "local.config\n").unwrap();
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let action = format!("/r/{checkout}/api/action");
+    let token = || {
+        let state = json(workspace.request("GET", &format!("{action}?op=state"), vec![]));
+        object_id(&state, "token").to_owned()
+    };
+    let recover = |decision: &str, token: &str| workspace.request("POST", &format!(
+        "{action}?op=recover&decision={decision}&token={token}"
+    ), vec![]);
+    for rebase in [false, true] {
+        let mut command = Command::new("git");
+        if rebase {
+            git(&repo, &["switch", "topic"]);
+            command.args(["rebase", "main"]);
+        } else {
+            command.args(["cherry-pick", "topic~2", "topic~", "topic"]);
+        }
+        assert!(!command.current_dir(&repo).output().unwrap().status.success());
+        let reviewed = token();
+        fs::write(&local, "private").unwrap();
+        let check = |decision: &str, reviewed: &str| {
+            for (kind, exclude) in [("untracked", ""), ("ignored", "local.config\n")] {
+                fs::write(repo.join(".git/info/exclude"), exclude).unwrap();
+                let blocked = recover(decision, reviewed);
+                let message = String::from_utf8_lossy(&blocked.body);
+                assert!(blocked.status != 200 && message.contains(&format!("{kind} path local.config")), "{decision}: {message}");
+                assert_eq!(fs::read(&local).unwrap(), b"private");
+            }
+        };
+        check("skip", &reviewed);
+        fs::write(repo.join("notes"), "Resolved").unwrap();
+        git(&repo, &["add", "notes"]);
+        let reviewed = token();
+        check("continue", &reviewed);
+        if rebase {
+            check("abort", &reviewed);
+            fs::rename(&local, repo.join("private-copy")).unwrap();
+            json(recover("abort", &reviewed));
+            assert_eq!(fs::read(&local).unwrap(), b"repository");
+        } else {
+            // Aborting the cherry-pick restores main, which has no settings file.
+            json(recover("abort", &reviewed));
+            assert_eq!(fs::read(&local).unwrap(), b"private");
+            fs::remove_file(&local).unwrap();
+        }
+    }
+}
+
+#[test]
+fn rebase_abort_preserves_a_branch_moved_during_conflict_resolution() {
+    let Some(root) = isolated_fixture("rebase_abort_preserves_a_branch_moved_during_conflict_resolution") else { return; };
+    let repo = create_checkout(&root, "abort", &["notes"]);
+    git(&repo, &["switch", "-c", "topic"]);
+    git(&repo, &["commit", "-am", "Topic change"]);
+    let topic = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["switch", "main"]);
+    fs::write(repo.join("notes"), "Main change").unwrap();
+    git(&repo, &["commit", "-am", "Main change"]);
+    let main = git(&repo, &["rev-parse", "HEAD"]);
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let action = format!("/r/{checkout}/api/action");
+    for backend in ["--merge", "--apply"] {
+        for detached in [false, true] {
+            if detached { git(&repo, &["switch", "--detach"]); }
+            let result = Command::new("git").current_dir(&repo).args(["rebase", backend, "topic"]).output().unwrap();
+            assert!(!result.status.success());
+            let state = json(workspace.request("GET", &format!("{action}?op=state"), vec![]));
+            let token = object_id(&state, "token");
+            let abort = || workspace.request("POST", &format!("{action}?op=recover&decision=abort&token={token}"), vec![]);
+            git(&repo, &["update-ref", "refs/heads/main", topic.trim()]);
+            if !detached {
+                let blocked = abort();
+                let message = String::from_utf8_lossy(&blocked.body);
+                assert!(blocked.status != 200 && message.contains("Branch main changed"), "{message}");
+                assert_eq!(git(&repo, &["rev-parse", "main"]), topic);
+                assert!(!git(&repo, &["ls-files", "-u"]).is_empty());
+                git(&repo, &["update-ref", "refs/heads/main", main.trim()]);
+            }
+            json(abort());
+            assert_eq!(git(&repo, &["rev-parse", "HEAD"]), main);
+            if detached {
+                assert_eq!(git(&repo, &["rev-parse", "main"]), topic);
+                git(&repo, &["update-ref", "refs/heads/main", main.trim()]);
+                git(&repo, &["switch", "main"]);
+            }
+        }
+    }
+}
+
+#[test]
 fn desktop_continue_rebase_reports_the_next_conflict() {
     let scratch = Scratch::new();
-    let repo = create_checkout(&scratch.0, "rebase", &["first.txt", "second.txt"]);
+    let repo = create_checkout(&scratch.0, "rebase", &["first.txt", "second.txt", "local"]);
     git(&repo, &["restore", "--", "."]);
     git(&repo, &["switch", "-c", "topic"]);
     for file in ["first.txt", "second.txt"] {
@@ -1475,6 +2405,26 @@ fn desktop_continue_rebase_reports_the_next_conflict() {
         let token = object_id(&state, "token");
         workspace.request("POST", &format!("{action}?op=recover&decision=continue&token={token}"), vec![])
     };
+    // Abort and Skip can discard worktree edits even when the index has not changed.
+    let state = json(workspace.request("GET", &format!("{action}?op=state"), vec![]));
+    let reviewed = object_id(&state, "token");
+    git(&repo, &["update-index", "--assume-unchanged", "local"]);
+    fs::write(repo.join("local"), "private settings").unwrap();
+    for decision in ["abort", "skip"] {
+        let blocked = workspace.request("POST",
+            &format!("{action}?op=recover&decision={decision}&token={reviewed}"), vec![]);
+        assert!(blocked.status != 200 && String::from_utf8_lossy(&blocked.body).contains("local"));
+        assert_eq!(fs::read(repo.join("local")).unwrap(), b"private settings");
+    }
+    git(&repo, &["update-index", "--no-assume-unchanged", "local"]);
+    git(&repo, &["restore", "local"]);
+    fs::write(repo.join("first.txt"), "manual resolution after review\n").unwrap();
+    for decision in ["abort", "skip"] {
+        let stale = workspace.request("POST",
+            &format!("{action}?op=recover&decision={decision}&token={reviewed}"), vec![]);
+        assert_ne!(stale.status, 200);
+        assert_eq!(fs::read_to_string(repo.join("first.txt")).unwrap(), "manual resolution after review\n");
+    }
     assert_ne!(resume().status, 200);
     git(&repo, &["checkout", "--theirs", "--", "first.txt"]);
     git(&repo, &["add", "--", "first.txt"]);
@@ -1900,6 +2850,62 @@ fn desktop_patch_pages_keep_hunk_indices_and_reject_stale_edits() {
 }
 
 #[test]
+fn stash_review_keeps_staged_changes_reversed_in_the_working_tree() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "stash-layers", &["guide.txt"]);
+    let original = fs::read(repo.join("guide.txt")).unwrap();
+    fs::write(repo.join("guide.txt"), "important draft\n").unwrap();
+    git(&repo, &["add", "guide.txt"]);
+    fs::write(repo.join("guide.txt"), &original).unwrap();
+    git(&repo, &["stash", "push", "-m", "In the index only"]);
+    let id = git(&repo, &["rev-parse", "refs/stash"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let request = |method, query: &str| json(workspace.request(method, &format!(
+        "/r/{checkout}/api/stashes?id={}&slot=stash%40%7B0%7D&{query}", id.trim()
+    ), vec![]));
+    let files = request("GET", "op=show&mode=split");
+    assert_eq!(files.matches("guide.txt").count(), 2);
+    for (source, line) in [("staged", "+important draft"), ("unstaged", "-important draft")] {
+        assert!(files.contains(&format!("\"source\":\"{source}\"")));
+        let patch = request("GET", &format!("op=show&mode=file&file=guide.txt&source={source}&patchPage=0"));
+        assert!(patch.contains(line));
+    }
+    for op in ["drop", "apply", "pop"] {
+        let review = request("GET", &format!("op={op}"));
+        assert_eq!(review.matches("guide.txt").count(), 1);
+        if op == "pop" {
+            request("POST", &format!("op=pop&token={}", object_id(&review, "token")));
+        }
+    }
+    assert_eq!(git(&repo, &["show", ":guide.txt"]), "important draft\n");
+    assert_eq!(fs::read(repo.join("guide.txt")).unwrap(), original);
+    assert!(git(&repo, &["stash", "list"]).is_empty());
+}
+
+#[test]
+fn working_tree_comparison_skips_restored_content_without_refreshing_the_index() {
+    let Some(root) = isolated_fixture("working_tree_comparison_skips_restored_content_without_refreshing_the_index") else {
+        return;
+    };
+    let repo = create_checkout(&root, "working", &["original.txt", "changed.txt", "binary.bin"]);
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let route = format!("/r/{checkout}/api/inspect?op=working&mode=files&ref=main");
+    let index = fs::read(repo.join(".git/index")).unwrap();
+    fs::write(repo.join("original.txt"), "initial\n").unwrap();
+    fs::write(repo.join("binary.bin"), b"\0binary").unwrap();
+    let listing = json(workspace.request("GET", &route, vec![]));
+    assert!(!listing.contains("original.txt"), "{listing}");
+    assert!(listing.contains("changed.txt") && listing.contains("binary.bin"), "{listing}");
+    fs::write(repo.join("changed.txt"), "initial\n").unwrap();
+    fs::write(repo.join("binary.bin"), "initial\n").unwrap();
+    let listing = json(workspace.request("GET", &route, vec![]));
+    assert!(listing.contains("\"files\":[]"), "{listing}");
+    assert_eq!(fs::read(repo.join(".git/index")).unwrap(), index);
+}
+
+#[test]
 fn desktop_stash_and_worktree_reviews_load_patches_by_file() {
     let Some(root) = isolated_fixture("desktop_stash_and_worktree_reviews_load_patches_by_file") else {
         return;
@@ -2043,6 +3049,112 @@ fn desktop_switch_and_integrate_reports_the_actual_checkout_and_protects_local_f
 }
 
 #[test]
+fn desktop_network_writes_wait_for_an_active_merge_to_finish() {
+    let Some(root) = isolated_fixture("desktop_network_writes_wait_for_an_active_merge_to_finish") else {
+        return;
+    };
+    let repo = create_checkout(&root, "checkout", &["guide.txt"]);
+    let base = git(&repo, &["rev-parse", "HEAD"]);
+    git(&root, &["clone", "--bare", "checkout", "origin.git"]);
+    git(&repo, &["remote", "add", "origin", "../origin.git"]);
+    git(&repo, &["fetch", "origin"]);
+    git(&repo, &["branch", "--set-upstream-to=origin/main"]);
+    git(&repo, &["commit", "-am", "Outgoing work"]);
+    let tip = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["switch", "-c", "topic"]);
+    git(&repo, &["commit", "--allow-empty", "-m", "Topic"]);
+    git(&repo, &["switch", "main"]);
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let path = format!("/r/{checkout}/api/network?ref=refs/heads/main");
+    let review = json(workspace.request("GET", &path, vec![]));
+    let push = network_review(&format!("{path}&op=push&expectedUpstream={}", base.trim()), &review);
+
+    // The reviewed branch, tip and destination still match during this clean, uncommitted merge.
+    git(&repo, &["merge", "--no-ff", "--no-commit", "topic"]);
+    for request in [&push, &network_review(&format!("{path}&op=fetch"), &review)] {
+        let blocked = workspace.request("POST", request, vec![]);
+        assert_ne!(blocked.status, 200);
+        assert_eq!(String::from_utf8_lossy(&blocked.body), "Finish or abort the current merge first.");
+    }
+    assert_eq!(git(&root.join("origin.git"), &["rev-parse", "main"]), base);
+    assert_eq!(git(&repo, &["rev-parse", "origin/main"]), base);
+    git(&repo, &["merge", "--abort"]);
+    json(workspace.request("POST", &push, vec![]));
+    assert_eq!(git(&root.join("origin.git"), &["rev-parse", "main"]), tip);
+}
+
+#[test]
+fn desktop_push_keeps_split_destinations_and_custom_tracking() {
+    let Some(root) = isolated_fixture("desktop_push_keeps_split_destinations_and_custom_tracking") else {
+        return;
+    };
+    let repo = create_checkout(&root, "checkout", &["guide.txt"]);
+    let base = git(&repo, &["rev-parse", "HEAD"]);
+    for remote in ["fetch.git", "push.git"] {
+        git(&root, &["clone", "--bare", "checkout", remote]);
+    }
+    git(&repo, &["remote", "add", "origin", "../fetch.git"]);
+    git(&repo, &["remote", "set-url", "--push", "origin", "../push.git"]);
+    git(&repo, &["config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/custom/base"]);
+    git(&repo, &["fetch", "origin"]);
+    git(&repo, &["branch", "--set-upstream-to=custom/base"]);
+    git(&repo, &["commit", "-am", "Publish this"]);
+    let tip = git(&repo, &["rev-parse", "HEAD"]);
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let path = format!("/r/{checkout}/api/network?ref=refs/heads/main");
+    let review = json(workspace.request("GET", &path, vec![]));
+    let request = network_review(&format!("{path}&op=push&expectedUpstream={}", base.trim()), &review);
+    json(workspace.request("POST", &request, vec![]));
+    assert_eq!(git(&root.join("fetch.git"), &["rev-parse", "main"]), base);
+    assert_eq!(git(&root.join("push.git"), &["rev-parse", "main"]), tip);
+    assert_eq!(git(&repo, &["rev-parse", "refs/remotes/custom/base"]), tip);
+    assert_eq!(git(&repo, &["remote"]).trim(), "origin");
+}
+
+#[cfg(unix)]
+#[test]
+fn desktop_push_rejects_a_destination_change_during_the_live_check() {
+    let Some(root) = isolated_fixture("desktop_push_rejects_a_destination_change_during_the_live_check") else {
+        return;
+    };
+    let repo = create_checkout(&root, "checkout", &["guide.txt"]);
+    git(&repo, &["branch", "topic"]);
+    for remote in ["reviewed.git", "other.git"] {
+        git(&root, &["clone", "--bare", "checkout", remote]);
+    }
+    git(&repo, &["remote", "add", "origin", "../reviewed.git"]);
+    git(&repo, &["fetch", "origin"]);
+    git(&repo, &["switch", "topic"]);
+    git(&repo, &["branch", "--set-upstream-to=origin/topic"]);
+    let base = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["commit", "-am", "Private changes"]);
+    // A local upload-pack changes the named remote while advertising the reviewed tip.
+    git(&repo, &["config", "protocol.ext.allow", "always"]);
+    fs::write(root.join("check.sh"), r#"set -e
+git remote set-url --push origin ../other.git
+exec "$1" ../reviewed.git
+"#).unwrap();
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let path = format!("/r/{checkout}/api/network?ref=refs/heads/topic");
+    for op in ["push", "push-lease"] {
+        git(&repo, &["remote", "set-url", "--push", "origin", "ext::sh ../check.sh %S"]);
+        let review = json(workspace.request("GET", &path, vec![]));
+        let request = network_review(&format!("{path}&op={op}&expectedUpstream={}", base.trim()), &review);
+        let response = workspace.request("POST", &request, vec![]);
+        assert_eq!(git(&repo, &["remote", "get-url", "--push", "origin"]).trim(), "../other.git");
+        for remote in ["reviewed.git", "other.git"] {
+            assert_eq!(git(&root.join(remote), &["rev-parse", "topic"]), base, "{op} wrote to {remote}");
+        }
+        assert_eq!(git(&repo, &["rev-parse", "origin/topic"]), base);
+        assert_eq!(response.status, 412);
+        assert!(String::from_utf8_lossy(&response.body).contains("review the destination"));
+    }
+}
+
+#[test]
 fn desktop_force_push_with_lease_protects_default_branch_and_stale_tips() {
     let scratch = Scratch::new();
     let remote = scratch.0.join("origin.git");
@@ -2089,7 +3201,7 @@ fn desktop_force_push_with_lease_protects_default_branch_and_stale_tips() {
     ]);
     git(&remote, &["update-ref", "refs/heads/topic", collaborator.trim()]);
     let stale_push = workspace.request("POST", &format!("{normal_push}&expectedUpstream={pushed_topic}"), vec![]);
-    assert_ne!(stale_push.status, 200);
+    assert_eq!(stale_push.status, 409);
     assert!(String::from_utf8_lossy(&stale_push.body).contains("differs from the reviewed tip"));
     assert_eq!(git(&remote, &["rev-parse", "topic"]), collaborator);
     let stale_lease = format!(
@@ -2097,7 +3209,7 @@ fn desktop_force_push_with_lease_protects_default_branch_and_stale_tips() {
         network_review(&format!("{api}?ref=refs%2Fheads%2Ftopic&op=push-lease"), &topic_review)
     );
     let stale_res = workspace.request("POST", &stale_lease, vec![]);
-    assert_ne!(stale_res.status, 200);
+    assert_eq!(stale_res.status, 409);
     assert!(String::from_utf8_lossy(&stale_res.body).contains("remote branch moved"));
     assert_eq!(git(&remote, &["rev-parse", "refs/heads/topic"]).trim(), collaborator.trim());
 
@@ -2105,6 +3217,7 @@ fn desktop_force_push_with_lease_protects_default_branch_and_stale_tips() {
     git(&remote, &["update-ref", "refs/heads/topic", &pushed_topic]);
     assert_eq!(json(workspace.request("POST", &stale_lease, vec![])), "{\"ok\":true}");
     assert_eq!(git(&remote, &["rev-parse", "refs/heads/topic"]).trim(), amended_topic);
+    assert_eq!(git(&repo, &["rev-parse", "origin/topic"]).trim(), amended_topic);
 
     // The remote's default branch (main) must never be force-pushed here.
     git(&repo, &["switch", "main"]);
@@ -2196,6 +3309,82 @@ fn desktop_deletes_reviewed_untracked_files_and_rejects_tracked_or_stale() {
 }
 
 #[test]
+fn pull_honors_the_reviewed_merge_policy_and_explicit_fast_forward_only() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "pull policy", &["notes"]);
+    let base = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["commit", "-am", "Upstream change"]);
+    let tip = git(&repo, &["rev-parse", "HEAD"]);
+    let remote = scratch.0.join("origin.git");
+    git(&repo, &["clone", "--bare", ".", remote.to_str().unwrap()]);
+    git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    git(&repo, &["fetch", "origin"]);
+    git(&repo, &["branch", "--set-upstream-to", "origin/main"]);
+    git(&repo, &["config", "pull.ff", "false"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let route = format!("/r/{checkout}/api/network?ref=refs/heads/main");
+    for operation in ["pull-merge&mergeMode=--no-ff", "update"] {
+        git(&repo, &["reset", "--hard", base.trim()]);
+        let review = json(workspace.request("GET", &route, vec![]));
+        assert!(review.contains(r#""mergeMode":"--no-ff""#), "{review}");
+        let apply = network_review(&format!("{route}&op={operation}&reviewedUpstream={}", tip.trim()), &review);
+        json(workspace.request("POST", &apply, vec![]));
+        if operation == "update" {
+            assert_eq!(git(&repo, &["rev-parse", "HEAD"]), tip);
+        } else {
+            assert_eq!(git(&repo, &["rev-parse", "HEAD^1", "HEAD^2"]), format!("{base}{tip}"));
+        }
+        assert!(git(&repo, &["status", "--porcelain"]).is_empty());
+    }
+}
+
+#[test]
+fn pull_never_commits_a_staged_submodule_hidden_by_diff_settings() {
+    let Some(root) = isolated_fixture("pull_never_commits_a_staged_submodule_hidden_by_diff_settings") else { return; };
+    let repo = create_checkout(&root, "pull", &["notes"]);
+    let base = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["commit", "-am", "Upstream change"]);
+    let tip = git(&repo, &["rev-parse", "HEAD"]);
+    let remote = root.join("origin.git");
+    git(&repo, &["clone", "--bare", ".", remote.to_str().unwrap()]);
+    git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    git(&repo, &["fetch", "origin"]);
+    git(&repo, &["branch", "--set-upstream-to", "origin/main"]);
+    git(&repo, &["config", "diff.ignoreSubmodules", "all"]);
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let route = format!("/r/{checkout}/api/network?ref=refs/heads/main");
+    for (action, diverged, fast_forward) in [
+        ("pull-merge&mergeMode=--ff", true, false),
+        ("pull-merge&mergeMode=--no-ff", false, false),
+        ("pull-rebase", false, false),
+        ("pull-merge&mergeMode=--ff", false, true),
+        ("update", false, true),
+    ] {
+        git(&repo, &["reset", "--hard", base.trim()]);
+        if diverged { git(&repo, &["commit", "--allow-empty", "-m", "Local commit"]); }
+        let head = git(&repo, &["rev-parse", "HEAD"]);
+        git(&repo, &["config", "pull.ff", if action.ends_with("--no-ff") { "false" } else { "true" }]);
+        let review = json(workspace.request("GET", &route, vec![]));
+        let apply = network_review(&format!("{route}&op={action}&reviewedUpstream={}", tip.trim()), &review);
+        git(&repo, &["update-index", "--add", "--cacheinfo", "160000", base.trim(), "link"]);
+        let response = workspace.request("POST", &apply, vec![]);
+        if fast_forward {
+            json(response);
+            assert_eq!(git(&repo, &["rev-parse", "HEAD"]), tip);
+        } else {
+            let expected = if action == "pull-rebase" { "tracked changes" } else { "staged changes" };
+            let message = String::from_utf8_lossy(&response.body);
+            assert!(response.status != 200 && message.contains(expected), "{action}: {message}");
+            assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+        }
+        assert!(git(&repo, &["ls-tree", "HEAD", "link"]).is_empty());
+        assert_eq!(git(&repo, &["rev-parse", ":link"]), base);
+    }
+}
+
+#[test]
 fn desktop_pull_merge_integrates_diverged_upstream_and_pauses_on_conflict() {
     let scratch = Scratch::new();
     let remote = scratch.0.join("origin.git");
@@ -2223,13 +3412,37 @@ fn desktop_pull_merge_integrates_diverged_upstream_and_pauses_on_conflict() {
     let api = format!("/r/{id}/api/network");
     let review = json(workspace.request("GET", &format!("{api}?ref=refs%2Fheads%2Fmain&counts=1"), vec![]));
     assert!(review.contains("\"pull-merge\":true"), "{review}");
-    let merge_url = network_review(&format!("{api}?ref=refs%2Fheads%2Fmain&op=pull-merge"), &review);
+    let merge_url = network_review(&format!("{api}?ref=refs%2Fheads%2Fmain&op=pull-merge&mergeMode=--ff"), &review);
     let original = git(&repo, &["rev-parse", "HEAD"]);
+    let before = git(&repo, &["rev-parse", "origin/main"]);
+    git(&repo, &["config", "branch.main.mergeOptions", "--no-commit"]);
+    let blocked = workspace.request("POST", &merge_url, vec![]);
+    assert_ne!(blocked.status, 200);
+    assert!(String::from_utf8_lossy(&blocked.body).contains("--no-commit"));
+    git(&repo, &["config", "--unset", "branch.main.mergeOptions"]);
+    git(&repo, &["config", "pull.ff", "only"]);
+    let strict = json(workspace.request("GET", &format!("{api}?ref=refs%2Fheads%2Fmain&counts=1"), vec![]));
+    assert!(strict.contains(r#""mergeMode":"--ff-only""#), "{strict}");
+    let stale = workspace.request("POST", &merge_url, vec![]);
+    assert_ne!(stale.status, 200);
+    assert!(String::from_utf8_lossy(&stale.body).contains("settings changed"));
+    assert_eq!(git(&repo, &["rev-parse", "origin/main"]), before);
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), original);
+    git(&repo, &["config", "--unset", "pull.ff"]);
     let changed = json(workspace.request("POST", &format!("{merge_url}&reviewedUpstream={}", object_id(&review, "upstreamOid")), vec![]));
     assert!(changed.contains(r#""reviewedUpstreamChanged":true"#), "{changed}");
     assert_eq!(git(&repo, &["rev-parse", "HEAD"]), original);
     assert!(!repo.join("remote-only.txt").exists());
     let tip = git(&repo, &["rev-parse", "origin/main"]);
+    fs::create_dir_all(repo.join(".git/info")).unwrap();
+    fs::write(repo.join(".git/info/exclude"), "remote-only.txt\n").unwrap();
+    fs::write(repo.join("remote-only.txt"), "private settings\n").unwrap();
+    let blocked = workspace.request("POST", &format!("{merge_url}&reviewedUpstream={}", tip.trim()), vec![]);
+    assert_ne!(blocked.status, 200);
+    assert!(String::from_utf8_lossy(&blocked.body).contains("remote-only.txt"));
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), original);
+    assert_eq!(fs::read(repo.join("remote-only.txt")).unwrap(), b"private settings\n");
+    fs::rename(repo.join("remote-only.txt"), scratch.0.join("saved.txt")).unwrap();
     let merged = json(workspace.request("POST", &format!("{merge_url}&reviewedUpstream={}", tip.trim()), vec![]));
     assert!(merged.contains("\"ok\":true") && merged.contains("\"paused\":false"), "{merged}");
     assert!(repo.join("remote-only.txt").exists() && repo.join("local-only.txt").exists());
@@ -2244,7 +3457,7 @@ fn desktop_pull_merge_integrates_diverged_upstream_and_pauses_on_conflict() {
     fs::write(repo.join("shared.txt"), "local conflict side\n").unwrap();
     git(&repo, &["commit", "-am", "Local conflict"]);
     let review2 = json(workspace.request("GET", &format!("{api}?ref=refs%2Fheads%2Fmain&counts=1"), vec![]));
-    let merge_conflict = network_review(&format!("{api}?ref=refs%2Fheads%2Fmain&op=pull-merge"), &review2);
+    let merge_conflict = network_review(&format!("{api}?ref=refs%2Fheads%2Fmain&op=pull-merge&mergeMode=--ff"), &review2);
     let paused = json(workspace.request("POST", &merge_conflict, vec![]));
     assert!(paused.contains("\"ok\":true") && paused.contains("\"paused\":true"), "{paused}");
     let op_state = json(workspace.request("GET", &format!("/r/{id}/api/action?op=state&scope=operation"), vec![]));
@@ -2322,4 +3535,213 @@ fn desktop_compares_two_arbitrary_commits_in_a_diff_tab() {
     };
     assert!(rejected(&format!("parent={first}")).contains("actual parent"), "A merge-parent selection still rejects non-parents");
     assert!(rejected("base=HEAD").contains("full commit IDs"));
+}
+
+#[test]
+fn undo_keeps_only_the_committed_edit_staged_on_request() {
+    let Some(root) = isolated_fixture("undo_keeps_only_the_committed_edit_staged_on_request") else { return };
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    for (name, option) in [("default", ""), ("recommit", "&keepStaged=1")] {
+        let repo = create_checkout(&root, name, &["guide.txt"]);
+        let id = workspace.register(&repo).unwrap();
+        let parent = git(&repo, &["rev-parse", "HEAD"]);
+        git(&repo, &["commit", "-am", "North"]);
+        let head = git(&repo, &["rev-parse", "HEAD"]);
+        let route = format!("/r/{id}/api/action?op=undo&head={0}&oid={0}&ref={0}&currentRef=refs/heads/main{option}", head.trim());
+        fs::write(repo.join("guide.txt"), "edited contents\nSouth\n").unwrap();
+        git(&repo, &["add", "guide.txt"]);
+        let staged = git(&repo, &["write-tree"]);
+        assert_ne!(workspace.request("POST", &route, vec![]).status, 200);
+        assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+        assert_eq!(git(&repo, &["write-tree"]), staged);
+        git(&repo, &["restore", "--staged", "guide.txt"]);
+        json(workspace.request("POST", &route, vec![]));
+        assert_eq!(git(&repo, &["rev-parse", "HEAD"]), parent);
+        let expected = if option.is_empty() { "initial" } else { "edited contents" };
+        assert_eq!(git(&repo, &["show", ":guide.txt"]).trim(), expected);
+        assert_eq!(fs::read_to_string(repo.join("guide.txt")).unwrap(), "edited contents\nSouth\n");
+        assert_ne!(workspace.request("POST", &route, vec![]).status, 200);
+    }
+}
+
+#[test]
+fn moving_head_rejects_a_staged_submodule_update_even_if_diff_hides_it() {
+    let Some(root) = isolated_fixture("moving_head_rejects_a_staged_submodule_update_even_if_diff_hides_it") else { return };
+    let repo = create_checkout(&root, "parent", &["notes"]);
+    let child = create_checkout(&repo, "nested", &["settings"]);
+    git(&repo, &["add", "nested"]);
+    git(&repo, &["commit", "-m", "Record nested project"]);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    git(&child, &["commit", "-am", "Update settings"]);
+    git(&repo, &["add", "nested"]);
+    let staged = git(&repo, &["write-tree"]);
+    git(&repo, &["config", "diff.ignoreSubmodules", "all"]);
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let patch = json(workspace.request("GET", &format!("/r/{id}/api/patch?area=staged&file=nested&patchPage=0"), vec![]));
+    let pointer = git(&repo, &["rev-parse", ":nested"]);
+    assert!(patch.contains(pointer.trim()), "{patch}");
+    for area in ["staged", "working"] {
+        let route = format!("/r/{id}/api/file-patch?area={area}");
+        let review = json(workspace.request("POST", &format!("{route}&mode=review"), b"nested".to_vec()));
+        let export = workspace.request("POST", &format!("{route}&mode=download&token={}", object_id(&review, "token")), b"nested".to_vec());
+        assert_eq!(export.status, 200);
+        assert!(String::from_utf8_lossy(&export.body).contains(pointer.trim()));
+    }
+    for option in ["", "&keepStaged=1"] {
+        let route = format!("/r/{id}/api/action?op=undo&head={0}&oid={0}&ref={0}&currentRef=refs/heads/main{option}", head.trim());
+        let response = workspace.request("POST", &route, vec![]);
+        assert_ne!(response.status, 200);
+        assert!(String::from_utf8_lossy(&response.body).contains("staged changes"));
+        assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+        assert_eq!(git(&repo, &["write-tree"]), staged);
+    }
+}
+
+#[test]
+fn rebase_protects_ignored_files_across_successive_directory_moves() {
+    let Some(root) = isolated_fixture("rebase_protects_ignored_files_across_successive_directory_moves") else { return; };
+    let repo = create_checkout(&root, "moves", &["notes"]);
+    git(&repo, &["config", "merge.directoryRenames", "true"]);
+    fs::create_dir(repo.join("old")).unwrap();
+    fs::write(repo.join("old/tracked"), "tracked").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-m", "Original directory"]);
+    git(&repo, &["switch", "-c", "topic"]);
+    fs::write(repo.join("old/local"), "upstream").unwrap();
+    git(&repo, &["add", "old/local"]);
+    git(&repo, &["commit", "-m", "Add settings"]);
+    let topic = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["switch", "main"]);
+    for (from, to) in [("old", "middle"), ("middle", "new")] {
+        git(&repo, &["mv", from, to]);
+        git(&repo, &["commit", "-m", to]);
+    }
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let index = git(&repo, &["write-tree"]);
+    fs::create_dir_all(repo.join(".git/info")).unwrap();
+    fs::write(repo.join(".git/info/exclude"), "new/local*\n").unwrap();
+    let private = repo.join("new/local");
+    fs::write(&private, "private").unwrap();
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let route = format!("/r/{checkout}/api/action?op=rebase&head={}&currentRef=refs/heads/main&ref=refs/heads/topic&oid={}",
+        head.trim(), topic.trim());
+    let blocked = workspace.request("POST", &route, vec![]);
+    let message = String::from_utf8_lossy(&blocked.body);
+    assert!(blocked.status != 200 && message.contains("ignored path new/local"), "{message}");
+    assert_eq!(fs::read(&private).unwrap(), b"private");
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&repo, &["write-tree"]), index);
+    fs::rename(&private, repo.join("new/local-copy")).unwrap();
+    json(workspace.request("POST", &route, vec![]));
+    assert_eq!(fs::read(&private).unwrap(), b"upstream");
+    assert_eq!(fs::read(repo.join("new/local-copy")).unwrap(), b"private");
+}
+
+#[test]
+fn integrations_protect_ignored_files_at_inferred_directory_rename_destinations() {
+    let Some(root) = isolated_fixture("integrations_protect_ignored_files_at_inferred_directory_rename_destinations") else { return; };
+    let repo = create_checkout(&root, "moves", &["notes"]);
+    // Exercise the gap between diff and merge rename limits without thousands
+    // of files. Changing both names and contents requires inexact matching.
+    git(&repo, &["config", "diff.renameLimit", "1"]);
+    git(&repo, &["config", "merge.renameLimit", "100"]);
+    fs::create_dir(repo.join("old")).unwrap();
+    let files = [("first", "one"), ("second", "two")];
+    for (from, _) in files {
+        fs::write(repo.join("old").join(from), format!("{from}\n").repeat(50)).unwrap();
+    }
+    git(&repo, &["add", "old"]);
+    git(&repo, &["commit", "-m", "Original directory"]);
+    git(&repo, &["switch", "-c", "topic"]);
+    git(&repo, &["commit", "-am", "Topic edit"]);
+    let first = git(&repo, &["rev-parse", "HEAD"]);
+    fs::write(repo.join("old/local"), "incoming").unwrap();
+    git(&repo, &["add", "old/local"]);
+    let stash = git(&repo, &["stash", "create"]);
+    git(&repo, &["stash", "store", stash.trim()]);
+    git(&repo, &["commit", "-m", "Add local file"]);
+    let added = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["rm", "old/local"]);
+    git(&repo, &["commit", "-m", "Remove local file"]);
+    let removed = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["switch", "main"]);
+    git(&repo, &["mv", "old", "new"]);
+    for (from, to) in files {
+        git(&repo, &["mv", &format!("new/{from}"), &format!("new/{to}")]);
+        fs::write(repo.join("new").join(to), format!("{from}\n").repeat(50) + "updated\n").unwrap();
+    }
+    fs::write(repo.join("notes"), "Main edit").unwrap();
+    git(&repo, &["commit", "-am", "Move directory"]);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    fs::create_dir_all(repo.join(".git/info")).unwrap();
+    fs::write(repo.join(".git/info/exclude"), "new/local*\n").unwrap();
+    let private = repo.join("new/local");
+    fs::write(&private, "private").unwrap();
+
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let api = format!("/r/{checkout}/api");
+    let check = |response: DesktopResponse| {
+        let message = String::from_utf8_lossy(&response.body);
+        assert!(response.status != 200 && message.contains("ignored path new/local"), "{message}");
+        assert_eq!(fs::read(&private).unwrap(), b"private");
+        assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    };
+    let series = format!("cherry-pick-series&commits={},{}", first.trim(), added.trim());
+    for (op, oid) in [("merge&mergeMode=--ff", &added), ("rebase", &added), ("cherry-pick", &added), ("revert", &removed), (series.as_str(), &added)] {
+        let route = format!("{api}/action?op={op}&head={1}&currentRef=refs/heads/main&ref={0}&oid={0}", oid.trim(), head.trim());
+        check(workspace.request("POST", &route, vec![]));
+    }
+    let apply = format!("{api}/stashes?op=apply&id={}", stash.trim());
+    check(workspace.request("GET", &apply, vec![]));
+    git(&repo, &["config", "merge.directoryRenames", "false"]);
+    json(workspace.request("GET", &apply, vec![]));
+    git(&repo, &["config", "--unset", "merge.directoryRenames"]);
+
+    // A paused sequencer may predate the local file or have been started elsewhere.
+    let paused = Command::new("git").current_dir(&repo).args(["cherry-pick", first.trim(), added.trim()]).output().unwrap();
+    assert!(!paused.status.success());
+    let recover = |decision| {
+        let state = json(workspace.request("GET", &format!("{api}/action?op=state"), vec![]));
+        let token = object_id(&state, "token");
+        workspace.request("POST", &format!("{api}/action?op=recover&decision={decision}&token={token}"), vec![])
+    };
+    check(recover("skip"));
+    fs::write(repo.join("notes"), "resolved").unwrap();
+    git(&repo, &["add", "notes"]);
+    check(recover("continue"));
+    fs::rename(&private, repo.join("new/local-copy")).unwrap();
+    git(&repo, &["config", "merge.directoryRenames", "true"]);
+    json(recover("continue"));
+    assert_eq!(fs::read(&private).unwrap(), b"incoming");
+    assert_eq!(fs::read(repo.join("new/local-copy")).unwrap(), b"private");
+}
+
+#[test]
+fn dropping_a_directory_move_cannot_replay_over_an_ignored_file_at_the_original_location() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "drop move", &["tracked"]);
+    git(&repo, &["restore", "."]);
+    fs::create_dir(repo.join("new")).unwrap();
+    git(&repo, &["mv", "tracked", "new/tracked"]);
+    git(&repo, &["commit", "-m", "Move into directory"]);
+    let moved = git(&repo, &["rev-parse", "HEAD"]);
+    fs::write(repo.join("new/local"), "tracked later").unwrap();
+    git(&repo, &["add", "new/local"]);
+    git(&repo, &["commit", "-m", "Add local"]);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    fs::create_dir_all(repo.join(".git/info")).unwrap();
+    fs::write(repo.join(".git/info/exclude"), "/local\n").unwrap();
+    fs::write(repo.join("local"), "private").unwrap();
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let route = format!("/r/{checkout}/api/rewrite?op=drop&ref={}&head={}&branch=refs/heads/main", moved.trim(), head.trim());
+    let response = workspace.request("POST", &route, vec![]);
+    let message = String::from_utf8_lossy(&response.body);
+    assert!(response.status != 200 && message.contains("ignored path local"), "{message}");
+    assert_eq!(fs::read(repo.join("local")).unwrap(), b"private");
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert!(git(&repo, &["for-each-ref", "refs/branchwork/backups"]).is_empty());
 }

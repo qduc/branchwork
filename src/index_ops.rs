@@ -423,16 +423,36 @@ fn batch(repo: &Path, request: &Request, stage: bool) -> Result<Response> {
         reviewed_patch(repo, request, path, if stage { "unstaged" } else { "staged" }, None)?;
     }
     let checkout = reviewed_checkout(repo, request)?;
+    let selected: HashSet<_> = files.iter().copied().collect();
     if stage {
         if files.iter().any(|file| fs::symlink_metadata(repo.join(file)).is_ok_and(|metadata| metadata.is_dir())) {
             return Err("Stage directories or submodules individually.".into());
+        }
+        // Adding a file can silently evict its indexed ancestors or descendants.
+        // Compare against the actual index, including staged-only versions.
+        // "ls-files --killed" can miss an ancestor several directories above.
+        let mut roots = changed.new.iter().filter(|path| selected.contains(path.as_str()))
+            .filter_map(|path| path.split('/').next());
+        if let Some(root) = roots.next() {
+            let parents: HashSet<_> = files.iter()
+                .flat_map(|path| path.match_indices('/').map(|(i, _)| &path[..i])).collect();
+            // A literal top-level path includes every possible conflict below
+            // it. Limit the index scan for a file or group under one root.
+            let mut args = vec!["ls-files", "--cached", "-z"];
+            if roots.all(|other| other == root) { args.extend(["--", root]); }
+            let index = run(repo, &args)?;
+            for path in index.split_terminator('\0') {
+                if selected.contains(path) { continue; }
+                if parents.contains(path) || path.match_indices('/').any(|(i, _)| selected.contains(&path[..i])) {
+                    return Err(format!("Staging this selection would remove {path}. Review and stage its deletion first."));
+                }
+            }
         }
         with_input(repo, &["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], &request.body)?;
     } else {
         // A directory-to-file replacement has to be unstaged as a unit. A
         // literal restore pathspec for its parent can also match its children.
         let staged: std::collections::HashSet<_> = available.iter().map(String::as_str).collect();
-        let selected: std::collections::HashSet<_> = files.into_iter().collect();
         for path in &available {
             for (separator, _) in path.match_indices('/') {
                 let ancestor = &path[..separator];

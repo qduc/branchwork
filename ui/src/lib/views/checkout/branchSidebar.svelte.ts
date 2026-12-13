@@ -42,6 +42,13 @@ export function observeBranch(id: string, ref: string | undefined) {
   if (recent[0] !== ref) updateBranchSidebar(id, { recent: [ref, ...recent.filter(entry => entry !== ref)].slice(0, 8) });
 }
 
+export function renameSidebarBranch(id: string, from: string, to: string) {
+  const { favorites, recent } = branchSidebarSettings(id);
+  if (!favorites.includes(from) && !recent.includes(from)) return;
+  const renamed = (refs: string[]) => [...new Set(refs.map(ref => ref === from ? to : ref))];
+  updateBranchSidebar(id, { favorites: renamed(favorites), recent: renamed(recent) });
+}
+
 export function previousBranch() {
   const { id, status, action } = checkoutStore;
   if (!id || !status) return undefined;

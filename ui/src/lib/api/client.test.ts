@@ -3,6 +3,13 @@ import { BranchworkClient } from './client';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('only asks for recovery availability on ordinary checkout refreshes', async () => {
+  const fetcher = vi.fn().mockResolvedValue(new Response('{}'));
+  vi.stubGlobal('fetch', fetcher);
+  await new BranchworkClient('checkout').getActionState();
+  expect(fetcher).toHaveBeenCalledWith('/r/checkout/api/action?op=state&recovery=availability', expect.anything());
+});
+
 it('reviews and applies the same hunk snapshot in a detached checkout', async () => {
   const fetcher = vi.fn()
     .mockResolvedValueOnce(new Response(JSON.stringify({ token: 'review-token', header: '@@ -5 +5 @@' })))

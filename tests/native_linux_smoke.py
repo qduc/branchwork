@@ -322,7 +322,7 @@ def verify_native(app, checkouts, binary, data_home):
     print("A relaunch restored the window size, saved repositories and recents.", flush=True)
 
 
-def run(binary):
+def run(binary, verify=verify_native):
     with tempfile.TemporaryDirectory(prefix="branchwork-native-") as directory, ExitStack() as stack:
         work = Path(directory)
         env = isolated_environment(work)
@@ -355,7 +355,7 @@ def run(binary):
         app = Desktop(port, env)
         try:
             wait(lambda: app.request("GET", "/status").get("ready"), "WebDriver unavailable")
-            verify_native(app, checkouts, binary, Path(env["XDG_DATA_HOME"]))
+            verify(app, checkouts, binary, Path(env["XDG_DATA_HOME"]))
         except Exception:
             if app.session:
                 try:
@@ -372,8 +372,8 @@ def run(binary):
                 pass
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(verify=verify_native, description=__doc__):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--binary", type=Path, default=DEFAULT_BINARY,
                         help=f"Packaged desktop executable (default: {DEFAULT_BINARY.relative_to(ROOT)})")
     binary = parser.parse_args().binary.resolve()
@@ -385,7 +385,7 @@ def main():
         parser.error("Install required commands: " + ", ".join(missing))
     if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         parser.error("Run under dbus-run-session, or supply a D-Bus session bus")
-    run(binary)
+    run(binary, verify)
 
 
 if __name__ == "__main__":

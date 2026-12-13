@@ -64,3 +64,15 @@ it('ignores a tracking response that arrived after switching checkouts', async (
   await old;
   expect(tracking.counts).toBeUndefined();
 });
+
+it('points an unborn branch to the first commit and never requests a remote review', async () => {
+  const read = vi.spyOn(api, 'networkReview');
+  const onchanges = vi.fn();
+  store.id = 'fresh';
+  store.status = { currentRef: 'refs/heads/main', branch: 'main', head: '', root: '/', repo: 'demo',
+    changedCount: 0, stagedCount: 0, trackedChanges: false };
+  render(StatusBar, { onaction: vi.fn(), onchanges });
+  await fireEvent.click(screen.getByText('No commits yet'));
+  expect(onchanges).toHaveBeenCalledWith(false);
+  expect(read).not.toHaveBeenCalled();
+});

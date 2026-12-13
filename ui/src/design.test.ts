@@ -27,12 +27,14 @@ describe('Branchwork design guard — see DESIGN.md before changing these workfl
     await fireEvent.click(screen.getByRole('button', { name: 'Local changes' }));
     expect(onview).toHaveBeenCalledWith('changes');
     await rerender({ view: 'changes', onview });
-    await fireEvent.click(screen.getByRole('button', { name: 'Commit history' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Log · Commit history' }));
     expect(onview).toHaveBeenLastCalledWith('history');
     // Management opens as a view in place, not a dialog over the checkout.
     for (const [name, view] of [['Remotes', 'remotes'], ['Worktrees', 'worktrees'], ['History backups', 'backups'], ['Incoming commits', 'incoming']]) {
       await fireEvent.click(screen.getByRole('button', { name }));
       expect(onview).toHaveBeenLastCalledWith(view);
+      await rerender({ view, onview });
+      expect(screen.getByRole('button', { name, pressed: true })).toBeTruthy();
     }
     expect(document.querySelector('[role=dialog]')).toBeNull();
   });

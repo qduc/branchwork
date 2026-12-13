@@ -33,7 +33,7 @@ fn guard_worktree(repo: &Path, target: &str) -> Result<()> {
         let mut args = diff_args();
         args.insert(0, "core.fsmonitor=false");
         args.insert(0, "-c");
-        args.extend(["--raw", "-z", "--ignore-submodules=dirty"]);
+        args.extend(["--no-patch", "--raw", "-z", "--ignore-submodules=dirty"]);
         if cached { args.push("--cached"); }
         args.extend([target, "--"]);
         let raw = run(repo, &args)?;
@@ -47,10 +47,8 @@ fn guard_worktree(repo: &Path, target: &str) -> Result<()> {
             paths.push('\0');
         }
     }
-    let ignored = nul_list(&run(repo, &["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])?);
-    rewrite::guard_local_paths(repo, "Reset", "ignored", &ignored, || Ok(paths.clone()))?;
-    let untracked = nul_list(&run(repo, &["ls-files", "-z", "--others", "--exclude-standard"])?);
-    rewrite::guard_local_paths(repo, "Reset", "untracked", &untracked, || Ok(paths))
+    rewrite::guard_untracked_paths(repo, "Reset", &paths)?;
+    rewrite::guard_ignored_paths(repo, "Reset", || Ok(paths))
 }
 
 fn review(repo: &Path, reference: &str, mode: &Mode) -> Result<Review> {
@@ -67,8 +65,11 @@ fn review(repo: &Path, reference: &str, mode: &Mode) -> Result<Review> {
     let untracked: std::collections::HashSet<_> = status.new.into_iter().collect();
     let local: std::collections::BTreeSet<_> = status.staged.into_iter()
         .chain(status.unstaged.into_iter().filter(|path| !untracked.contains(path))).collect();
-    if matches!(mode, Mode::Mixed) && staged > 0 {
-        return Err("Commit or unstage your staged changes before using mixed reset.".into());
+    // --keep protects worktree edits, but can still replace a staged-only
+    // version of a file even when it is outside the reset's changed paths.
+    if matches!(mode, Mode::Mixed | Mode::Keep) && staged > 0 {
+        let name = if matches!(mode, Mode::Keep) { "Keep" } else { "Mixed" };
+        return Err(format!("{name} reset replaces the staging area. Commit or stash your staged changes first, or use Soft to keep them staged."));
     }
     if matches!(mode, Mode::Keep | Mode::Hard) { guard_worktree(repo, &target)?; }
     let changed = nul_list(&run(repo, &["diff", "--no-renames", "--name-only", "-z", &head, &target, "--"])?);
