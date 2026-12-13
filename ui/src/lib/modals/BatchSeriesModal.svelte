@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import Modal from '../components/ui/Modal.svelte'; import Button from '../components/ui/Button.svelte';
+  import Modal from '../components/ui/Modal.svelte'; import Button from '../components/ui/Button.svelte'; import Verdict from '../components/ui/Verdict.svelte'; import { plural } from '../text';
   import { BranchworkClient } from '../api/client'; import { checkoutStore } from '../stores/checkout.svelte'; import { saveNativePatchSeries, isNative } from '../api/transport'; import { toasts } from '../stores/toast.svelte';
   let { open = $bindable(false), target = '', initialOperation = 'cherry-pick-series' }: {
     open?: boolean; target?: string; initialOperation?: string
@@ -77,9 +77,20 @@
   }
 </script>
 <Modal title="Batch commit actions" subtitle={checkoutStore.status?.repo} size="lg" bind:open busy={busy || loading} {error}>
-  <label>Operation<select bind:value={operation} disabled={busy}><option value="cherry-pick-series">Cherry-pick selected commits</option><option value="cherry-pick-to-branch">Cherry-pick to another branch</option><option value="revert-series">Revert selected commits</option><option value="export-series">Export patch series</option></select></label>
-  {#if operation === 'cherry-pick-to-branch'}<label>Destination branch<select bind:value={destination} disabled={busy}><option value="">Choose a local branch</option>{#each checkoutStore.localBranches.filter(branch => branch !== checkoutStore.status?.branch) as branch}<option value={branch}>{branch}</option>{/each}</select></label>{/if}
-  <label>Full commit IDs (space or comma separated)<textarea bind:value={ids} rows="4" disabled={busy}></textarea></label><Button onclick={review} disabled={busy || loading || !request.commits || (operation === 'cherry-pick-to-branch' && !destination)}>Review series</Button>
-  {#if preview && ready}<p>{preview.suggested ? 'Suggested order follows commit ancestry.' : 'Git will use the displayed order.'}</p><ol>{#each ordered as row,index}<li><span>{row.subject} <code>{row.oid.slice(0,10)}</code></span><Button onclick={() => move(index,-1)} disabled={busy || index===0}>Up</Button><Button onclick={() => move(index,1)} disabled={busy || index===ordered.length-1}>Down</Button></li>{/each}</ol>{/if}
+  <div class="field-row">
+    <label>Operation<select bind:value={operation} disabled={busy}><option value="cherry-pick-series">Cherry-pick selected commits</option><option value="cherry-pick-to-branch">Cherry-pick to another branch</option><option value="revert-series">Revert selected commits</option><option value="export-series">Export patch series</option></select></label>
+    {#if operation === 'cherry-pick-to-branch'}<label>Destination branch<select bind:value={destination} disabled={busy}><option value="">Choose a local branch</option>{#each checkoutStore.localBranches.filter(branch => branch !== checkoutStore.status?.branch) as branch}<option value={branch}>{branch}</option>{/each}</select></label>{/if}
+  </div>
+  <div class="field-group">
+    <label>Full commit IDs (space or comma separated)<textarea bind:value={ids} rows="3" disabled={busy}></textarea></label>
+    <div><Button onclick={review} disabled={busy || loading || !request.commits || (operation === 'cherry-pick-to-branch' && !destination)}>Review series</Button></div>
+  </div>
+  {#if loading}<Verdict tone="busy">Reviewing…</Verdict>
+  {:else if preview && ready}
+    <Verdict tone="info">{operation === 'export-series' ? 'Exports' : operation === 'revert-series' ? 'Reverts' : 'Applies'} {plural(ordered.length, 'commit')} in this order
+      {#snippet detail()}{preview?.suggested ? 'Ordered by ancestry. Reorder if needed.' : 'Git uses the order shown.'}{/snippet}
+    </Verdict>
+    <ol class="plan-list">{#each ordered as row,index}<li><span>{row.subject} <code>{row.oid.slice(0,10)}</code></span><span class="inline"><Button size="sm" variant="ghost" onclick={() => move(index,-1)} disabled={busy || index===0}>Up</Button><Button size="sm" variant="ghost" onclick={() => move(index,1)} disabled={busy || index===ordered.length-1}>Down</Button></span></li>{/each}</ol>
+  {:else if preview}<Verdict tone="warn">The selection changed. Review the series again.</Verdict>{/if}
   {#snippet footer()}<Button onclick={() => open = false} disabled={busy}>Cancel</Button><Button onclick={apply} variant="primary" disabled={busy || loading || !ready}>{operation === 'export-series' ? (isNative() ? 'Save mbox…' : 'Download patch series') : 'Run series'}</Button>{/snippet}
 </Modal>

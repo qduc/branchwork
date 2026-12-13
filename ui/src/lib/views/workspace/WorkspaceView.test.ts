@@ -76,6 +76,13 @@ it('focuses the matching repository form from the welcome actions in the browser
   const source = screen.getByLabelText('Git URL or source path');
   expect(source.closest('details')?.open).toBe(true);
   expect(document.activeElement).toBe(source);
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Try a sample…' }));
+  const folder = screen.getByLabelText('New sample folder');
+  expect(document.activeElement, 'The sample asks for its folder in place').toBe(folder);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await fireEvent.keyDown(folder, { key: 'Escape' });
+  expect(screen.queryByLabelText('New sample folder')).toBeNull();
 });
 
 it('offers Back and Forward from the workspace title bar', async () => {

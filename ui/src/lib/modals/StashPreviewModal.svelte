@@ -9,7 +9,7 @@
   import { checkoutStore } from '../stores/checkout.svelte';
   import StashActionModal from './StashActionModal.svelte';
   import type { StashEntry } from '../types/git';
-  let { open = $bindable(false) }: { open?: boolean } = $props();
+  let { open = $bindable(false), initial }: { open?: boolean; initial?: string } = $props();
   let entries = $state<StashEntry[]>([]);
   let selected = $state<StashEntry | null>(null);
   let files = $state<Array<{path: string; status: string; source?: string}>>([]);
@@ -27,7 +27,7 @@
   });
   async function load() {
     loading = true; error = '';
-    const previous = selected;
+    const previous = selected ?? (initial ? { id: initial, slot: '', title: '' } : null);
     selected = null; files = []; patch = '';
     try {
       entries = await client.stashes();

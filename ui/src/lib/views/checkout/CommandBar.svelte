@@ -129,7 +129,7 @@
   <IconButton label="Customize toolbar" onclick={() => editing = true}><Settings2 size={15}/></IconButton>
 </div>
 <div data-local-dialog>
-<Modal title="Find action" bind:open={searching} size="sm">
+<Modal title="Find action" bind:open={searching} size="sm" popover={true}>
   <input type="search" aria-label="Find action" placeholder="Search actions" bind:value={query}
     oninput={() => chosen = 0} onkeydown={navigate} aria-controls="action-results" aria-activedescendant={'command-' + chosen} />
   <div id="action-results" class="results" bind:this={results}>
@@ -144,7 +144,7 @@
     {:else}<p class="empty-inline">No matching actions</p>{/each}
   </div>
 </Modal>
-<Modal title="Customize toolbar" bind:open={editing} subtitle="Choose visible actions, their order and keyboard shortcuts.">
+<Modal title="Customize toolbar" bind:open={editing} popover={true}>
   <label class="checkbox"><input type="checkbox" checked={config.iconsOnly} onchange={event => { config.iconsOnly = event.currentTarget.checked; save(); }} /> Icons only</label>
   <div class="settings">
     {#each ordered as command, i (command.id)}
@@ -166,7 +166,7 @@
 </Modal>
 
 <Modal title={shortcutTarget ? 'Shortcut for ' + shortcutTarget.label : 'Assign shortcut'}
-  bind:open={assigningShortcut} size="sm">
+  bind:open={assigningShortcut} size="sm" popover={true}>
   {#if shortcutTarget}
     <label>Keyboard shortcut
       {@render shortcutSelect(shortcutTarget)}

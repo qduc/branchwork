@@ -9,6 +9,7 @@
   import type { MenuItem } from '../../components/ui/ActionDropdown.svelte';
   import type { ChangedFile } from '../../types/git';
   import { toasts } from '../../stores/toast.svelte';
+  import { patchExportItems } from '../../git/patchExport';
 
   type Area = 'staged' | 'unstaged';
   type Group = Area | 'conflicts' | 'untracked';
@@ -21,12 +22,11 @@
     return value === 'next' || value === 'keep' ? value : 'follow';
   }
 
-  let { onaction, ondelete, ondiscard, onexport, onexpand, onselect, onkeeppreview, visibleFiles,
+  let { onaction, ondelete, ondiscard, onexpand, onselect, onkeeppreview, visibleFiles,
     query = $bindable(''), reviewArea = $bindable(null), pending = $bindable(false) }: {
     onaction: (action: string) => void;
     ondelete: (paths: string[]) => void;
     ondiscard: (paths: string[]) => void;
-    onexport: (paths: string[], area: Area) => void;
     onexpand: () => void;
     onselect: () => void;
     onkeeppreview: (preview: { patch: string; file: string; staged: boolean } | undefined) => void;
@@ -264,11 +264,7 @@
     items.push({
       label: 'Expand diff',
       action: () => openDiff(file, area),
-    }, {
-      label: selectedFiles ? `Export patch for ${scope}…` : 'Export patch…',
-      disabled: !!busyReason, reason: busyReason,
-      action: () => onexport(paths, area),
-    }, { divider: true, label: '' }, {
+    }, ...patchExportItems(checkoutStore.id, checkoutStore.changedFiles, paths, busyReason), { divider: true, label: '' }, {
       label: `${area === 'staged' ? 'Unstage' : 'Stage'} ${scope}`,
       disabled: !!stageReason, reason: stageReason,
       action: () => void changeStaging(group, paths, selectedFiles ? undefined : file),
@@ -299,9 +295,13 @@
       <button class="tool-button" aria-label="Select files" title="Select files" aria-pressed={choosing} disabled={locked}
         onclick={() => { choosing = !choosing; selected = {}; }}><ListChecks size={15} /></button>
     {/if}
-    <button class="tool-button" aria-label="Export patch…" title="Export patch…"
-      disabled={locked || !visibleFiles.some(file => !file.conflicts && file.path === checkoutStore.selectedFile && file.staged === (checkoutStore.selectedArea === 'staged'))}
-      onclick={() => onexport([checkoutStore.selectedFile], checkoutStore.selectedArea)}><SquareArrowOutUpRight size={14} /></button>
+    <ActionContextMenu label="Export patch" items={patchExportItems(checkoutStore.id, checkoutStore.changedFiles, [checkoutStore.selectedFile])}>
+      {#snippet children(openAt)}
+        <button class="tool-button" aria-label="Export patch" title="Export patch" aria-haspopup="menu"
+          disabled={locked || !visibleFiles.some(file => !file.conflicts && file.path === checkoutStore.selectedFile && file.staged === (checkoutStore.selectedArea === 'staged'))}
+          onclick={(event) => openAt(event.currentTarget)}><SquareArrowOutUpRight size={14} /></button>
+      {/snippet}
+    </ActionContextMenu>
   </div>
 </header>
 <div class="changed-filter">
@@ -448,7 +448,11 @@
             {#if group === 'untracked'}
               <button disabled={!paths.length || locked} onclick={() => ondelete(paths)}>Delete selected…</button>
             {/if}
-            <button disabled={!paths.length || locked} onclick={() => onexport(paths, group === 'staged' ? 'staged' : 'unstaged')}>Export selected…</button>
+            <ActionContextMenu label="Export selected" items={patchExportItems(checkoutStore.id, checkoutStore.changedFiles, paths)}>
+              {#snippet children(openAt)}
+                <button disabled={!paths.length || locked} aria-haspopup="menu" onclick={(event) => openAt(event.currentTarget)}>Export selected</button>
+              {/snippet}
+            </ActionContextMenu>
           </div>
         {/if}
         {#if tree}

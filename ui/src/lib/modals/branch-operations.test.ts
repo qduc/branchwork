@@ -92,6 +92,7 @@ it('starts Merge with a branch picker and only applies the branch explicitly rev
   expect(await screen.findByRole('button', { name: /Receive topic change/ })).toBeTruthy();
   completeFirstReview(jsonResponse({ oid: commit, message: 'Older response' }));
   await waitFor(() => expect(merge.disabled).toBe(false));
+  expectSingleEmphasis();
   expect(screen.queryByText(/Older response/)).toBeNull();
   expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'POST')).toBe(true);
 
@@ -115,8 +116,9 @@ it('opens Merge review directly for the branch supplied by a context action', as
   vi.stubGlobal('fetch', fetcher);
   render(GitOperationModal, { props: { open: true, operation: 'merge', target: localRef, title: 'Merge' } });
 
-  await screen.findByText(/already contains all commits/);
+  await screen.findByText('Already merged');
   expect(screen.queryByLabelText('Incoming branch')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Incoming commits/ }), 'Nothing to review once already merged').toBeNull();
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Merge' }).disabled).toBe(true);
   expect(fetcher.mock.calls.some(([url]) => requestUrl(url).searchParams.get('mode') === 'relationship')).toBe(true);
 });
@@ -138,6 +140,13 @@ function networkFetch(lookup: () => ReturnType<typeof networkReview>) {
 }
 
 const posted = (calls: Array<[string, RequestInit?]>) => calls.filter(([, init]) => init?.method === 'POST');
+
+// docs/dialog-design.md principle 4: a footer never offers two emphasized actions at once.
+function expectSingleEmphasis() {
+  const emphasized = [...document.querySelectorAll<HTMLButtonElement>('.modal footer .button')]
+    .filter(button => !button.disabled && (button.classList.contains('primary') || button.classList.contains('danger')));
+  expect(emphasized.map(button => button.textContent?.trim())).toHaveLength(1);
+}
 
 it('preselects fast-forward only for Pull and requires separate confirmation', async () => {
   const fetcher = networkFetch(() => networkReview(0, 2));
@@ -215,12 +224,15 @@ it('offers fetch and pull recovery when Push is behind', async () => {
   const push = screen.getByRole<HTMLButtonElement>('button', { name: 'Push' });
   const fetchAgain = await screen.findByRole('button', { name: 'Fetch & review changes' });
   expect(push.disabled).toBe(true);
+  expectSingleEmphasis();
+  expect(screen.getByRole('button', { name: 'Review pull…' }).classList.contains('primary')).toBe(true);
   await fireEvent.click(screen.getByRole('button', { name: 'Review pull…' }));
   expect(onpull).toHaveBeenCalledOnce();
   expect(posted(fetcher.mock.calls)).toHaveLength(0);
 
   await fireEvent.click(fetchAgain);
   await waitFor(() => expect(push.disabled).toBe(false));
+  expectSingleEmphasis();
   expect(requestUrl(posted(fetcher.mock.calls)[0][0]).searchParams.get('op')).toBe('fetch');
   await fireEvent.click(push);
   expect(requestUrl(posted(fetcher.mock.calls)[1][0]).searchParams.get('op')).toBe('push');
@@ -378,12 +390,32 @@ it('explains tracked edits in merge review before submitting an otherwise eligib
   vi.stubGlobal('fetch', fetcher);
   try {
     render(GitOperationModal, { props: { open: true, target: localRef, operation: 'merge', title: 'Merge' } });
-    await screen.findByText(/can fast-forward/);
-    expect(screen.getByText(/Commit or stash your tracked changes/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Review Local Changes' })).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Merge' }).disabled).toBe(true);
+    await screen.findByText('Then: fast-forwards main.');
+    expect(screen.getByText('Commit or stash local changes first.')).toBeTruthy();
+    const merge = screen.getByRole<HTMLButtonElement>('button', { name: 'Merge' });
+    expect(merge.disabled).toBe(true);
+    // DESIGN.md §1: the blocked action stays in place; the step that unblocks it carries the emphasis.
+    expect(screen.getByRole('button', { name: 'Review Local Changes' }).classList.contains('primary')).toBe(true);
+    expect(screen.queryByRole('button', { name: /Incoming commits/ }), 'Review waits until the merge can run').toBeNull();
+    expectSingleEmphasis();
     expect(fetcher.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
   } finally {
     checkoutStore.status = status;
   }
+});
+
+it('points a Push without an upstream to Remotes as the one way forward', async () => {
+  const fetcher = networkFetch(() => ({ ...networkReview(0, 0), push: false, fetch: false, remote: '', branch: '', upstreamOid: '' }));
+  const onsettings = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  render(NetworkActionModal, { open: true, initialAction: 'push', onsettings });
+  expect(await screen.findByText('No upstream branch')).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Push' }).disabled).toBe(true);
+  const setUpstream = screen.getByRole('button', { name: 'Set upstream…' });
+  expect(setUpstream.classList.contains('primary')).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Remotes' }), 'Remotes is offered once, as the resolving action').toBeNull();
+  expectSingleEmphasis();
+  await fireEvent.click(setUpstream);
+  expect(onsettings).toHaveBeenCalledOnce();
+  expect(posted(fetcher.mock.calls)).toHaveLength(0);
 });

@@ -246,11 +246,11 @@ def verify_workflow(app, checkouts, binary):
     app.expect("document.activeElement.id === 'clone-source' && document.activeElement.closest('details')?.open",
                "The first-run Clone shortcut did not open and focus the clone form")
     app.js("document.querySelector('#welcome-sample').click()")
-    app.expect("!!document.querySelector('[role=dialog][aria-label=\"Try a sample repository\"]')",
-               "Try a sample did not open its dialog")
+    app.expect("document.activeElement === document.querySelector('form[aria-label=\"Try a sample repository\"] input')",
+               "Try a sample did not open and focus its folder field")
     app.key("Escape")
-    app.expect("!document.querySelector('[role=dialog]')",
-               "Escape did not dismiss the sample dialog")
+    app.expect("!document.querySelector('form[aria-label=\"Try a sample repository\"]')",
+               "Escape did not dismiss the sample form")
 
     atlas_one = checkouts / "atlas-one"
     app.expect("!document.querySelector('#browse-checkout').hidden", "Workspace picker unavailable")

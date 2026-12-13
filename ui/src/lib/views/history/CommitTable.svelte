@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { copyText } from '../../clipboard';
   import { tick } from 'svelte';
   import { logColumnLabels, preferences, type LogColumn } from '../../stores/preferences.svelte';
   import type { CommitRow } from '../../types/git';
   import { computeCommitGraph } from '../../git/graph';
   import CommitGraphCell from './CommitGraphCell.svelte';
   import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
-  let { rows, selected, onselect, onaction }: {
+  import { commitActions } from '../../git/commitActions';
+  let { rows, selected, head, onselect, onaction }: {
     rows: CommitRow[];
     selected?: string;
+    head?: string;
     onselect: (row: CommitRow) => void;
     onaction: (action: string) => void;
   } = $props();
@@ -112,17 +113,7 @@
   {#each rows as row, index (row.id)}
     {@const labels = refs(row.refs)}
     {@const extra = Math.max(0, labels.length - 1) + (row.hiddenRefs ?? 0)}
-    <ActionContextMenu label={row.id.slice(0, 10) + ' · ' + row.subject} items={[
-    { label: 'Compare with HEAD', action: () => { onselect(row); onaction(`compare:${row.id}`); } },
-    { label: 'Browse tree', action: () => onaction(`tree:${row.id}`) },
-    { label: 'Copy commit ID', action: () => copyText(row.id, 'Commit ID') },
-    { label: '', divider: true },
-    { label: 'Create branch…', action: () => { onselect(row); onaction(`create-branch:${row.id}`); } },
-    { label: 'Cherry-pick', action: () => { onselect(row); onaction('cherry-pick'); } },
-    { label: 'Revert', action: () => { onselect(row); onaction('revert'); } },
-    { label: 'Edit history…', action: () => { onselect(row); onaction('interactive-rebase'); } },
-    { label: 'Reset to this commit…', danger: true, action: () => { onselect(row); onaction(`reset:${row.id}`); } }
-  ]}><button class="commit-row" class:selected={selected === row.id} role="row" aria-selected={selected === row.id}
+    <ActionContextMenu label={row.id.slice(0, 10) + ' · ' + row.subject} items={commitActions(row.id, head, action => { onselect(row); onaction(action); })}><button class="commit-row" class:selected={selected === row.id} role="row" aria-selected={selected === row.id}
     tabindex={selected === row.id || (!selected && index === 0) ? 0 : -1}
     onkeydown={(event) => navigate(event, index)} onclick={() => onselect(row)} aria-keyshortcuts="Shift+F10">
     <CommitGraphCell {graph} {index} />

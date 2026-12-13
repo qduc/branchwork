@@ -89,3 +89,18 @@ it('assigns a shortcut from a command context menu without running it or customi
   expect(document.activeElement).toBe(tags);
   expect(readToolbar(localStorage.getItem(settingsKey)).keys).toEqual({ compare: 'C', tags: 'T' });
 });
+
+it('opens preferences beside their button and dismisses them with a click elsewhere', async () => {
+  render(CommandBar, { run: vi.fn(), diffAvailable: true });
+  const customize = screen.getByRole('button', { name: 'Customize toolbar' });
+  customize.focus();
+  await fireEvent.click(customize);
+  const settings = await screen.findByRole('dialog', { name: 'Customize toolbar' });
+  expect(settings.getAttribute('aria-modal'), 'A preference popover leaves the page usable').toBe('false');
+  expect(settings.closest('.popover-layer')).toBeTruthy();
+  await fireEvent.pointerDown(settings);
+  expect(screen.getByRole('dialog', { name: 'Customize toolbar' })).toBeTruthy();
+  await fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole('dialog', { name: 'Customize toolbar' })).toBeNull();
+  expect(document.activeElement).toBe(customize);
+});

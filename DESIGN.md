@@ -44,6 +44,16 @@ Dockable panes, full keymaps and portable settings are future possibilities. Kee
 - A count should help decide the next action. Show staged files on Commit and known incoming and outgoing commits on Pull and Push. Distinguish unknown tracking and fetch age from a known zero. Fetch stays manual until the user chooses an interval for that checkout, branch and remote destination. Never schedule integration.
 - Use F7 for changes and F8 for files in a commit review, with Shift to reverse. Keep context and whitespace controls in read-only review so staging targets remain explicit. Whole-file staging follows the file by default. Advancing and retaining a read-only preview are personal preferences.
 
+## Dialogs
+
+A blocking dialog is reserved for consequential decisions: rewriting history, publishing, irreversible writes, or a review before writing. Quick choices, browsing, preferences and single inputs use the lighter surfaces in the surface guide. [Dialog design](docs/dialog-design.md) records the research, the audit of every current dialog, and the migration order.
+
+- **Lead with one verdict.** Below the controls, one short line with an icon and text says what will happen or what blocks it. When something blocks the action, the blocker is the verdict. Keep prose to about one line. The exact refs stay visible as short IDs in the title, subtitle and pickers, not as extra sentences.
+- **Show evidence only when it can be acted on.** The commit and diff review appears once the action could run.
+- **Emphasize exactly one action.** The footer's right side holds Cancel and the main action. Utilities such as refresh, Remotes or Fetch sit on the left as quiet controls. While the main action is blocked, it stays in place, plainly disabled, and the step that resolves the blocker carries the emphasis.
+- **Open quick choices beside their control.** Switchers, short inputs and preferences open as popovers anchored to the button that opened them. They have no backdrop, close with Escape or a click outside, and return focus to the opener. Menus replace dialogs that only listed commands.
+- **Use text levels sparingly.** Title 15px, body 13px, detail 12px muted. Separate groups with space rather than rules. A footer rule appears only on large dialogs, where the body scrolls.
+
 ## Product review
 
 Use these questions when choosing an approach and again after trying it. Follow a real task through the UI. Focus on the questions that reveal friction in that task.

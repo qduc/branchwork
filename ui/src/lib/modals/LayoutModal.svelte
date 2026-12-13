@@ -101,7 +101,7 @@
   }
 </script>
 
-<Modal title="Workspace layout" bind:open {error} onclose={clearFeedback}>
+<Modal title="Workspace layout" bind:open popover={true} {error} onclose={clearFeedback}>
   <fieldset>
     <legend>Task layouts</legend>
     <div class="choices">

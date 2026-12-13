@@ -98,3 +98,23 @@ it('remembers favorites by ref and tracks previous checkouts independently of th
   expect(branchSidebarSettings('sidebar-test').favorites).toEqual([topic.ref]);
   expect(branchSidebarSettings('sidebar-test').recent).toEqual([]);
 });
+
+it('lists tags and stashes in the sidebar and opens each object from its row', async () => {
+  vi.spyOn(BranchworkClient.prototype, 'branchSummary').mockResolvedValue({ head: main.oid, branches: statuses });
+  const tags = Array.from({ length: 12 }, (_, i) => ({ name: `v1.${i}`, id: `tag${i}`.padEnd(40, '0') }));
+  vi.spyOn(BranchworkClient.prototype, 'tags').mockResolvedValue({ items: tags, exact: null, total: 12, matches: 12, offset: 0, version: '1' });
+  vi.spyOn(BranchworkClient.prototype, 'stashes').mockResolvedValue([{ id: 'stashoid', slot: 'stash@{0}', title: 'WIP on main' }] as never);
+  const onaction = vi.fn();
+  render(ExplorerSidebar, { onaction });
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Tags' }));
+  await fireEvent.click(await screen.findByRole('button', { name: /v1\.0/ }));
+  expect(onaction).toHaveBeenLastCalledWith(`show-commit:${tags[0].id}`);
+  expect(screen.queryByRole('button', { name: /v1\.11/ }), 'The sidebar lists only the newest tags').toBeNull();
+  await fireEvent.click(screen.getByRole('button', { name: 'All 12 tags…' }));
+  expect(onaction).toHaveBeenLastCalledWith('tags');
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Stashes' }));
+  await fireEvent.click(await screen.findByRole('button', { name: /WIP on main/ }));
+  expect(onaction).toHaveBeenLastCalledWith('stashes:stashoid');
+});

@@ -13,6 +13,7 @@
   import ActivityRail from './ActivityRail.svelte';
   import ExplorerSidebar from './ExplorerSidebar.svelte';
   import OperationBanners from './OperationBanners.svelte';
+  import RecoveryPanel from './RecoveryPanel.svelte';
   import HistoryView from '../history/HistoryView.svelte';
   import LocalChangesView from '../changes/LocalChangesView.svelte';
   let toolsOpen = $state(false);
@@ -130,7 +131,7 @@
     <main id="content" class="checkout-main">
       {#if view === 'changes'}{#key checkoutId}<LocalChangesView {onaction} bind:openLocalDiff />{/key}
       {:else if view === 'history'}{#key checkoutId}<HistoryView {sidebar} onfilterapplied={() => toolsOpen = false} bind:openSelectedDiff {onaction} {ondiff} />{/key}
-      {:else if view === 'recovery'}<OperationBanners {onaction} /><div class="empty-state"><h3>Recovery</h3><p>Review the interrupted operation and choose whether to continue, skip, or abort.</p><button onclick={() => onaction('recovery')}>Open recovery review</button></div>
+      {:else if view === 'recovery'}{#key checkoutId}<RecoveryPanel {onaction} />{/key}
       {:else}<div class="empty-state"><h3>{view[0].toUpperCase() + view.slice(1)}</h3><p>Review repository synchronization details and available network actions.</p><button onclick={() => onaction(`network:${view}`)}>Open {view}</button></div>{/if}
     </main>
   </div>

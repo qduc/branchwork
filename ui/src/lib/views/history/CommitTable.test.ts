@@ -71,3 +71,21 @@ it('updates headings and values together when moving, hiding and restoring colum
     preferences.setLayoutCheckout('');
   }
 });
+
+it('offers every commit action from the row menu, targeting the clicked commit', async () => {
+  const onselect = vi.fn();
+  const onaction = vi.fn();
+  render(CommitTable, { rows, selected: 'a', head: 'a', onselect, onaction });
+  await fireEvent.contextMenu(screen.getByRole('row', { name: /^c/ }));
+  expect(screen.queryByRole('menuitem', { name: 'Undo latest commit…' }), 'Only HEAD can be undone').toBeNull();
+  await fireEvent.click(screen.getByRole('menuitem', { name: 'Cherry-pick…' }));
+  expect(onselect).toHaveBeenLastCalledWith(rows[2]);
+  expect(onaction).toHaveBeenLastCalledWith('cherry-pick:c');
+
+  await fireEvent.contextMenu(screen.getByRole('row', { name: /^a/ }));
+  await fireEvent.click(screen.getByRole('menuitem', { name: 'Undo latest commit…' }));
+  expect(onaction).toHaveBeenLastCalledWith('undo:a');
+  await fireEvent.contextMenu(screen.getByRole('row', { name: /^b/ }));
+  await fireEvent.click(screen.getByRole('menuitem', { name: 'Drop commit…' }));
+  expect(onaction).toHaveBeenLastCalledWith('rewrite-drop:b');
+});

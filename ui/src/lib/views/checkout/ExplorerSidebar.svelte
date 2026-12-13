@@ -10,6 +10,8 @@
   import type { BranchTarget } from '../../types/git';
   import type { MenuItem } from '../../components/ui/ActionDropdown.svelte';
   import BranchSection from './BranchSection.svelte';
+  import SidebarTags from './SidebarTags.svelte';
+  import SidebarStashes from './SidebarStashes.svelte';
   import {
     branchSidebarSettings, updateBranchSidebar, groupBranchPaths, previousBranch, switchPreviousBranch, switchSidebarBranch,
     type BranchSidebarSettings, type BranchNode,
@@ -220,8 +222,8 @@
       <p class="empty-inline">No matching branches</p>
     {/if}
   {/if}
-  <Disclosure title="Tags"><Button variant="ghost" size="sm" onclick={() => onaction('tags')}>Manage tags…</Button></Disclosure>
-  <Disclosure title="Stashes"><Button variant="ghost" size="sm" onclick={() => onaction('stashes')}>Review stashes…</Button></Disclosure>
+  <SidebarTags {onaction} />
+  <SidebarStashes {onaction} />
   <Button variant="ghost" size="sm" onclick={() => onaction('cleanup')}>Clean up merged branches…</Button>
   <div class="sidebar-bottom">
     <Disclosure title="Repositories" open>

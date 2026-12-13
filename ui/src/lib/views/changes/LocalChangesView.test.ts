@@ -277,3 +277,33 @@ it('restores the checkout’s filter and draft cursor after the changes view is 
   expect(restored.value).toBe('Keep this draft');
   expect([restored.selectionStart, restored.selectionEnd]).toEqual([5, 9]);
 });
+
+it('amends from the composer and restores the untouched draft afterwards', async () => {
+  const { request } = openChanges('amend-mode');
+  await waitFor(() => expect(checkoutStore.status?.head).toBe('old-tip'));
+  const base = request.getMockImplementation()!;
+  request.mockImplementation(async (path: string, init?: RequestInit) => {
+    const url = new URL(path, window.location.origin);
+    if (url.pathname.endsWith('/commit') && url.searchParams.get('amend') === '1' && !init?.method?.match(/POST/i)) {
+      return Response.json({ message: 'Original subject', paths: ['docs/setup.md'], count: 1 });
+    }
+    return base(path, init);
+  });
+  preferences.setDraft('amend-mode', 'Next commit draft');
+
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'Amend' }));
+  const field = await screen.findByRole('textbox', { name: 'Amended commit message' });
+  expect((field as HTMLTextAreaElement).value).toBe('Original subject');
+  expect(screen.getByRole('checkbox', { name: 'Include 1 staged file' })).toHaveProperty('checked', true);
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'Include 1 staged file' }));
+  expect(screen.getByRole('button', { name: 'Save message' })).toHaveProperty('disabled', true);
+  await fireEvent.input(field, { target: { value: 'Better subject' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Save message' }));
+
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Commit message' })).toHaveProperty('value', 'Next commit draft'));
+  const apply = request.mock.calls.find(([path, init]) => String(path).includes('/commit') && init?.method?.match(/POST/i));
+  expect(new URL(String(apply![0]), window.location.origin).searchParams.get('amend')).toBe('message');
+  expect(new URL(String(apply![0]), window.location.origin).searchParams.get('head')).toBe('old-tip');
+  expect(String(apply![1]?.body)).toContain('Better subject');
+  preferences.setDraft('amend-mode', '');
+});

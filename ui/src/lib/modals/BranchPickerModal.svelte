@@ -25,7 +25,7 @@
     item.kind === 'local' && item.branch.toLowerCase().includes(query.toLowerCase())
   ) ?? []);
 </script>
-<Modal title="Switch branch" subtitle={checkoutStore.status?.repo} bind:open busy={Boolean(busy)} {error}>
+<Modal title="Switch branch" popover={true} size="sm" bind:open busy={Boolean(busy)} {error}>
   <SearchInput bind:value={query} label="Find branch" />
   <div class="branch-picker">
     {#each branches as item (item.ref)}
@@ -37,5 +37,8 @@
       </ActionContextMenu>
     {:else}<p>No branches match.</p>{/each}
   </div>
-  {#snippet footer()}{#if error && checkoutStore.status?.changedCount}<Button onclick={() => { open = false; router.checkout(checkoutStore.id, 'changes'); }}>Review Local Changes</Button>{/if}<Button onclick={() => { open = false; oncreate?.(); }} disabled={Boolean(busy)} variant="primary">Create branch…</Button><Button onclick={() => open = false} disabled={Boolean(busy)}>Cancel</Button>{/snippet}
+  {#snippet footer()}
+    <Button onclick={() => { open = false; oncreate?.(); }} disabled={Boolean(busy)} variant="ghost">Create branch…</Button>
+    {#if error && checkoutStore.status?.changedCount}<Button variant="primary" onclick={() => { open = false; router.checkout(checkoutStore.id, 'changes'); }}>Review Local Changes</Button>{/if}
+  {/snippet}
 </Modal>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import Modal from '../components/ui/Modal.svelte'; import Button from '../components/ui/Button.svelte'; import SearchInput from '../components/ui/SearchInput.svelte';
+  import Modal from '../components/ui/Modal.svelte'; import Button from '../components/ui/Button.svelte'; import Verdict from '../components/ui/Verdict.svelte'; import { plural } from '../text'; import SearchInput from '../components/ui/SearchInput.svelte';
   import { BranchworkClient } from '../api/client'; import { checkoutStore } from '../stores/checkout.svelte'; import { toasts } from '../stores/toast.svelte'; import type { AutosquashPlan } from '../types/git';
   let { open = $bindable(false), target = '' }: { open?: boolean; target?: string } = $props();
   let ref = $state('HEAD'); let plan = $state<AutosquashPlan | null>(null); let query = $state(''); let loading = $state(false); let busy = $state(false); let error = $state('');
@@ -27,7 +27,18 @@
   }
 </script>
 <Modal title="Review autosquash" subtitle={checkoutStore.status?.repo} size="lg" bind:open busy={loading || busy} {error}>
-  <label>Starting commit<input bind:value={ref} disabled={busy || loading} /></label><Button onclick={review} disabled={busy || loading || !ref}>Review range</Button>
-  {#if plan?.eligible && ready}<p>Git folds marked commits into matching targets and saves the previous branch tip.</p><SearchInput bind:value={query} label="Find commits in this plan" /><ol>{#each (plan.rows ?? []).filter(row => `${row.subject} ${row.id} ${row.action}`.toLowerCase().includes(query.toLowerCase())) as row}<li><strong>{({pick:'Keep commit',fixup:'Fold fixup',squash:'Squash',amend:'Fold and amend message'} as Record<string,string>)[row.action] || row.action}</strong> <code>{row.id.slice(0,10)}</code> {row.subject}{#if row.target}<small>Into {row.target.slice(0,10)}</small>{/if}</li>{/each}</ol>{:else if plan && ref === reviewedRef}<p>{plan.reason}</p>{/if}
-  {#snippet footer()}<Button onclick={() => open = false} disabled={busy}>Close</Button><Button onclick={apply} variant="primary" disabled={busy || loading || !ready}>Apply autosquash</Button>{/snippet}
+  <div class="field-row">
+    <label>Starting commit<input bind:value={ref} disabled={busy || loading} onkeydown={(event) => { if (event.key === 'Enter' && ref) void review(); }} /></label>
+    <Button onclick={review} disabled={busy || loading || !ref}>Review range</Button>
+  </div>
+  {#if loading}<Verdict tone="busy">Reviewing…</Verdict>
+  {:else if plan?.eligible && ready}
+    {@const folded = (plan.rows ?? []).filter(row => row.action !== 'pick').length}
+    <Verdict tone="info">Folds {plural(folded, 'commit')} into their targets
+      {#snippet detail()}The old tip is saved in History backups.{/snippet}
+    </Verdict>
+    {#if (plan.rows?.length ?? 0) > 8}<SearchInput bind:value={query} label="Find commits in this plan" />{/if}
+    <ol class="plan-list">{#each (plan.rows ?? []).filter(row => `${row.subject} ${row.id} ${row.action}`.toLowerCase().includes(query.toLowerCase())) as row}<li><strong>{({pick:'Keep commit',fixup:'Fold fixup',squash:'Squash',amend:'Fold and amend message'} as Record<string,string>)[row.action] || row.action}</strong> <code>{row.id.slice(0,10)}</code> {row.subject}{#if row.target}<small>Into {row.target.slice(0,10)}</small>{/if}</li>{/each}</ol>
+  {:else if plan && ref === reviewedRef}<Verdict tone="warn">{plan.reason}</Verdict>{/if}
+  {#snippet footer()}<Button onclick={() => open = false} disabled={busy}>Cancel</Button><Button onclick={apply} variant="primary" disabled={busy || loading || !ready}>Apply autosquash</Button>{/snippet}
 </Modal>

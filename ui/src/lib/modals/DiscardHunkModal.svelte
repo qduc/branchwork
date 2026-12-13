@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import Modal from '../components/ui/Modal.svelte';
   import Button from '../components/ui/Button.svelte';
+  import Verdict from '../components/ui/Verdict.svelte';
   import { BranchworkClient, type DiscardHunkSnapshot } from '../api/client';
   import { toasts } from '../stores/toast.svelte';
 
@@ -45,13 +46,12 @@
 </script>
 
 <Modal title="Discard hunk" {subtitle} bind:open {onclose} {busy} {error}>
-  <p><code>{snapshot.file}</code></p>
-  {#if loading}
-    <p>Reviewing hunk…</p>
+  <p class="hint"><code>{snapshot.file}</code>{#if review} · <code>{review.header}</code>{/if}</p>
+  {#if loading}<Verdict tone="busy">Reviewing…</Verdict>
   {:else if review}
-    <p><code>{review.header}</code></p>
-    <p>{review.staged ? 'Restore this hunk from the staged version.' : `Restore this hunk from commit ${review.head}.`}</p>
-    <p class="muted">Git cannot undo this discard.</p>
+    <Verdict tone="danger">This can't be undone
+      {#snippet detail()}Restores the hunk from {review?.staged ? 'the staged version' : `commit ${review?.head}`}.{/snippet}
+    </Verdict>
   {/if}
   {#snippet footer()}
     <Button onclick={onclose} disabled={busy}>Cancel</Button>

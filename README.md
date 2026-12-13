@@ -125,7 +125,7 @@ In Local Changes, press **/** to search by filename or path. Use **Staging area*
 
 Use **Switch repository** from an open commit diff to return to the diff and its selected lines later. The desktop app saves the view per checkout. The browser keeps each tab’s checkout views separate.
 
-In Local Changes, use **Select files → Export selected patch** or open **File actions → Export file patch**. Choose staged changes, unstaged changes, or the combined changes since the last commit for the selected paths. A combined patch applies with `git apply` to a checkout of that commit. When exporting staged and unstaged changes separately, apply the staged patch first. The patch can include new and binary files, and the export leaves staging untouched.
+In Local Changes, use **Select files → Export selected**, the **Export patch** button above the file list, or a file’s context menu. The menu offers staged changes, unstaged changes, or the combined changes since the last commit for those paths, then saves the patch. A combined patch applies with `git apply` to a checkout of that commit. When exporting staged and unstaged changes separately, apply the staged patch first. The patch can include new and binary files, and the export leaves staging untouched.
 
 Stash previews and **Show diff with working tree** open a searchable changed-file list. Select a path to load its patch pages. Stash previews distinguish saved untracked files from tracked changes, even if they share a path. In a working-tree comparison, **Refresh files** updates the live file list against the same revision.
 

@@ -32,7 +32,7 @@
     finally { busy = false; }
   }
 </script>
-<Modal title="Create branch" subtitle={`${checkoutStore.status?.repo} · ${start.slice(0, 7)}`} bind:open {busy} {error} size="sm">
+<Modal title="Create branch" subtitle={`${checkoutStore.status?.repo} · ${start.slice(0, 7)}`} bind:open {busy} {error} size="sm" popover={true}>
   <label>Branch name<input bind:value={name} placeholder="feature/my-work" /></label><label class="checkbox"><input type="checkbox" bind:checked={switchAfter} /> Switch to new branch</label>
   {#snippet footer()}<Button onclick={() => open = false} disabled={busy}>Cancel</Button><Button variant="primary" onclick={create} disabled={busy || !start || !name.trim()}>Create branch</Button>{/snippet}
 </Modal>

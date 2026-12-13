@@ -8,14 +8,12 @@
   import BranchPickerModal from './lib/modals/BranchPickerModal.svelte';
   import CreateBranchModal from './lib/modals/CreateBranchModal.svelte';
   import GitOperationModal from './lib/modals/GitOperationModal.svelte';
-  import RecoveryModal from './lib/modals/RecoveryModal.svelte';
-  import AmendCommitModal from './lib/modals/AmendCommitModal.svelte';
   import DiscardConfirmModal from './lib/modals/DiscardConfirmModal.svelte';
   import BatchSeriesModal from './lib/modals/BatchSeriesModal.svelte';
   import ConflictEditorModal from './lib/modals/ConflictEditorModal.svelte';
   import InteractiveRebaseModal from './lib/modals/InteractiveRebaseModal.svelte';
   import AutosquashModal from './lib/modals/AutosquashModal.svelte';
-  import QuickRewriteModal from './lib/modals/QuickRewriteModal.svelte';
+  import RewriteCommitModal, { type RewriteOperation } from './lib/modals/RewriteCommitModal.svelte';
   import ResetModal from './lib/modals/ResetModal.svelte';
   import HistoryBackupsModal from './lib/modals/HistoryBackupsModal.svelte';
   import CompareRevisionsModal from './lib/modals/CompareRevisionsModal.svelte';
@@ -64,7 +62,7 @@
   const diff = $derived(router.route.page === 'checkout'
     ? (preferences.checkoutState[router.route.checkoutId] as { diffOverlay?: CommitDiffEntry | null } | undefined)?.diffOverlay ?? null
     : null);
-  type CheckoutReview = { checkoutId: string; kind: 'recovery' | 'amend' | 'discard' } |
+  type CheckoutReview = { checkoutId: string; kind: 'discard' } |
     { checkoutId: string; kind: 'conflict'; file: string };
   let checkoutReview = $state.raw<CheckoutReview | null>(null);
   const activeReview = $derived(router.route.page === 'checkout' && checkoutReview?.checkoutId === router.route.checkoutId ? checkoutReview : null);
@@ -75,10 +73,18 @@
   }
   function dispatch(value: string) {
     navigationIntent++;
-    if (value === 'recovery' || value === 'amend' || value === 'discard' || value.startsWith('conflict:')) {
+    if (value === 'recovery') {
+      // The interrupted operation is reviewed in its own view, not a dialog.
+      if (router.route.page !== 'checkout') return;
+      checkoutReview = null;
+      dialog = null;
+      router.checkout(router.route.checkoutId, 'recovery');
+      return;
+    }
+    if (value === 'discard' || value.startsWith('conflict:')) {
       if (router.route.page !== 'checkout') return;
       const checkoutId = router.route.checkoutId;
-      checkoutReview = value === 'recovery' || value === 'amend' || value === 'discard'
+      checkoutReview = value === 'discard'
         ? { checkoutId, kind: value }
         : { checkoutId, kind: 'conflict', file: value.slice('conflict:'.length) };
       dialog = null;
@@ -97,10 +103,12 @@
       const action = target === 'remotes' ? 'remote-settings'
         : target === 'incoming' || target === 'outgoing' ? 'divergence' : 'network';
       dialog = { checkoutId, action, target };
+    } else if (command.startsWith('rewrite-')) {
+      dialog = { checkoutId, action: 'rewrite', target, operation: command.slice('rewrite-'.length) };
     } else if (['merge','rebase','cherry-pick','revert','fixup','squash','reword','undo','rename','delete','tag','checkout'].includes(command)) {
       dialog = { checkoutId, action: 'operation', target, operation: command };
     } else {
-      const action = ['create-branch', 'reset', 'interactive-rebase', 'autosquash', 'batch-pick', 'stale-tracking', 'tree', 'compare'].includes(command)
+      const action = ['stashes', 'create-branch', 'reset', 'interactive-rebase', 'autosquash', 'batch-pick', 'stale-tracking', 'tree', 'compare'].includes(command)
         ? command : value;
       dialog = { checkoutId, action, target };
     }
@@ -196,11 +204,7 @@
   {@const review = activeReview}
   {@const close = () => { if (checkoutReview === review) checkoutReview = null; }}
   {#key review}
-    {#if review.kind === 'recovery'}
-      <RecoveryModal checkout={review.checkoutId} onclose={close} onconflict={(file) => dispatch(`conflict:${file}`)} />
-    {:else if review.kind === 'amend'}
-      <AmendCommitModal checkout={review.checkoutId} onclose={close} />
-    {:else if review.kind === 'discard'}
+    {#if review.kind === 'discard'}
       <DiscardConfirmModal checkout={review.checkoutId} onclose={close} />
     {:else if review.kind === 'conflict'}
       <ConflictEditorModal checkoutId={review.checkoutId} file={review.file} onclose={close} />
@@ -223,7 +227,7 @@
   {#if (action === 'batch' || action === 'batch-pick')}<BatchSeriesModal bind:open={() => true, setOpen} target={target} initialOperation={action === 'batch-pick' ? 'cherry-pick-to-branch' : undefined} />{/if}
   {#if action === 'interactive-rebase'}<InteractiveRebaseModal bind:open={() => true, setOpen} target={target} />{/if}
   {#if action === 'autosquash'}<AutosquashModal bind:open={() => true, setOpen} target={target} />{/if}
-  {#if (action === 'quick-rewrite' || action === 'commit-actions')}<QuickRewriteModal bind:open={() => true, setOpen} onaction={navigate} />{/if}
+  {#if action === 'rewrite'}<RewriteCommitModal bind:open={() => true, setOpen} operation={operation as RewriteOperation} {target} />{/if}
   {#if action === 'reset'}<ResetModal bind:open={() => true, setOpen} target={target} />{/if}
   {#if action === 'backups'}<HistoryBackupsModal bind:open={() => true, setOpen} onrestore={(id) => navigate(`reset:${id}`)} onopencommit={(id) => viewCommit(id, id)} />{/if}
   {#if action === 'compare'}<CompareRevisionsModal initialRef={target || undefined} bind:open={() => true, setOpen} />{/if}
@@ -235,7 +239,7 @@
   {#if action === 'network'}<NetworkActionModal initialAction={target === 'push' || target === 'pull' ? target : undefined} onpull={() => navigate('network:pull')} bind:open={() => true, setOpen} onsettings={() => navigate('remote-settings')} />{/if}
   {#if action === 'remote-settings'}<RemoteSettingsModal bind:open={() => true, setOpen} onstale={(remote) => navigate(`stale-tracking:${remote}`)} />{/if}
   {#if action === 'stale-tracking'}<StaleTrackingModal bind:open={() => true, setOpen} initialRemote={target || 'origin'} />{/if}
-  {#if action === 'stashes'}<StashPreviewModal bind:open={() => true, setOpen} />{/if}
+  {#if action === 'stashes'}<StashPreviewModal bind:open={() => true, setOpen} initial={target || undefined} />{/if}
   {#if action === 'tags'}<TagsModal onaction={navigate} bind:open={() => true, setOpen} onopencommit={viewCommit} oncreate={() => navigate('tag')} />{/if}
   {#if action === 'worktrees'}<WorktreesModal bind:open={() => true, setOpen} oncheckout={chooseCheckout} />{/if}
   {#if action === 'cleanup'}<BranchCleanupModal bind:open={() => true, setOpen} />{/if}
