@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import Modal from '../components/ui/Modal.svelte'; import Button from '../components/ui/Button.svelte';
+  import Modal from '../components/ui/Modal.svelte'; import Button from '../components/ui/Button.svelte'; import Verdict from '../components/ui/Verdict.svelte'; import { plural } from '../text';
   import { BranchworkClient } from '../api/client'; import { checkoutStore } from '../stores/checkout.svelte'; import { toasts } from '../stores/toast.svelte'; import type { RewriteInfo } from '../types/git';
   type Row = { id: string; subject: string; action: string; message?: string; loadingMessage?: boolean };
   let { open = $bindable(false), target = '' }: { open?: boolean; target?: string } = $props();
@@ -52,7 +52,16 @@
   }
 </script>
 <Modal title="Plan interactive rebase" subtitle={checkoutStore.status?.repo} size="xl" bind:open busy={busy || loading} {error}>
-  <label>Starting commit<input bind:value={ref} disabled={busy || loading} /></label><Button onclick={review} disabled={busy || loading || !ref}>Review range</Button>
-  {#if plan?.eligible && ready}<p>Commits are replayed oldest first. Reordering, folding or editing commits rewrites this branch; the previous tip is saved in History backups.</p><ol>{#each rows as row, index}<li><div class="inline"><code>{row.id.slice(0,10)}</code> <strong>{row.subject}</strong></div><label>Action<select value={row.action} onchange={(event) => { row.action = event.currentTarget.value; void fillMessage(row); }} disabled={busy}><option value="pick">Pick</option><option value="reword">Reword</option><option value="squash">Squash</option><option value="fixup">Fixup</option><option value="drop">Drop</option></select></label>{#if row.action === 'reword'}<label>Commit message<textarea bind:value={row.message} rows="3" disabled={busy || row.loadingMessage}></textarea></label>{/if}<div class="inline"><Button onclick={() => move(index,-1)} disabled={busy || index === 0}>Up</Button><Button onclick={() => move(index,1)} disabled={busy || index === rows.length - 1}>Down</Button></div></li>{/each}</ol>{:else if plan && ref === reviewedRef}<p>{plan.reason}</p>{/if}
+  <div class="field-row">
+    <label>Starting commit<input bind:value={ref} disabled={busy || loading} onkeydown={(event) => { if (event.key === 'Enter' && ref) void review(); }} /></label>
+    <Button onclick={review} disabled={busy || loading || !ref}>Review range</Button>
+  </div>
+  {#if loading}<Verdict tone="busy">Reviewing…</Verdict>
+  {:else if plan?.eligible && ready}
+    <Verdict tone="info">Replays {plural(rows.length, 'commit')}, oldest first
+      {#snippet detail()}The old tip is saved in History backups.{/snippet}
+    </Verdict>
+    <ol class="plan-list">{#each rows as row, index}<li><div class="inline"><code>{row.id.slice(0,10)}</code> <strong>{row.subject}</strong></div><label>Action<select value={row.action} onchange={(event) => { row.action = event.currentTarget.value; void fillMessage(row); }} disabled={busy}><option value="pick">Pick</option><option value="reword">Reword</option><option value="squash">Squash</option><option value="fixup">Fixup</option><option value="drop">Drop</option></select></label>{#if row.action === 'reword'}<label>Commit message<textarea bind:value={row.message} rows="3" disabled={busy || row.loadingMessage}></textarea></label>{/if}<div class="inline"><Button size="sm" variant="ghost" onclick={() => move(index,-1)} disabled={busy || index === 0}>Up</Button><Button size="sm" variant="ghost" onclick={() => move(index,1)} disabled={busy || index === rows.length - 1}>Down</Button></div></li>{/each}</ol>
+  {:else if plan && ref === reviewedRef}<Verdict tone="warn">{plan.reason}</Verdict>{/if}
   {#snippet footer()}<Button onclick={() => open = false} disabled={busy}>Cancel</Button><Button onclick={apply} variant="primary" disabled={busy || loading || !ready || !valid || !changed}>Apply rebase</Button>{/snippet}
 </Modal>

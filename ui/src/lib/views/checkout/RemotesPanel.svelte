@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import Modal from '../components/ui/Modal.svelte';
-  import Button from '../components/ui/Button.svelte';
-  import { BranchworkClient } from '../api/client';
-  import { checkoutStore } from '../stores/checkout.svelte';
-  import type { NetworkSettings } from '../types/git';
+  import { onDestroy, onMount } from 'svelte';
+  import Modal from '../../components/ui/Modal.svelte';
+  import Button from '../../components/ui/Button.svelte';
+  import { BranchworkClient } from '../../api/client';
+  import { checkoutStore } from '../../stores/checkout.svelte';
+  import type { NetworkSettings } from '../../types/git';
 
-  let { open = $bindable(false), onstale }: { open?: boolean; onstale: (remote: string) => void } = $props();
+  let { onstale }: { onstale: (remote: string) => void } = $props();
+  let live = true;
+  onDestroy(() => { live = false; });
   let client: BranchworkClient;
   let settings = $state<NetworkSettings | null>(null);
   let remote = $state('');
@@ -70,7 +72,7 @@
       if (op === 'fetch-remote' || op === 'publish') await checkoutStore.trackNetworkProgress(client.checkout, request);
       else await request;
       await checkoutStore.refreshAfterOperation(client.checkout);
-      if (!open || client.checkout !== checkoutStore.id) return;
+      if (!live || client.checkout !== checkoutStore.id) return;
       await load(preferredRemote);
       if (op === 'publish') resultMessage = 'Branch published.';
     } catch (cause) {
@@ -81,7 +83,7 @@
   }
 </script>
 
-<Modal title="Remotes" subtitle={checkoutStore.status?.repo} bind:open busy={busy || loading} {error}>
+<Modal title="Remotes" subtitle={checkoutStore.status?.repo} inline={true} busy={busy || loading} {error}>
   {#if resultMessage}<p role="status">{resultMessage}</p>{/if}
   {#if settings}
     <label>Remote<select value={remote} onchange={(event) => { remote = event.currentTarget.value; selectRemote(); }} disabled={busy || loading}>
@@ -121,7 +123,6 @@
     {/if}
   {/if}
   {#snippet footer()}
-    <Button onclick={() => open = false} disabled={busy}>Close</Button>
-    <Button onclick={() => load()} disabled={busy || loading}>Review current settings</Button>
+    <Button variant="ghost" onclick={() => load()} disabled={busy || loading}>Review current settings</Button>
   {/snippet}
 </Modal>

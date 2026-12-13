@@ -186,9 +186,9 @@
 </script>
 
 <section class="review" aria-label="Revision review">
-  <div class="controls" role="group" aria-label="Commit direction">
-    <button type="button" class="button" aria-pressed={direction === 'left'} onclick={() => showDirection('left')}>{localCommitsLabel}{knownCounts ? ` (${knownCounts.ahead})` : ''}</button>
-    <button type="button" class="button" aria-pressed={direction === 'right'} onclick={() => showDirection('right')}>Incoming commits{knownCounts ? ` (${knownCounts.behind})` : ''}</button>
+  <div class="segmented controls" role="group" aria-label="Commit direction">
+    <button type="button" class:active={direction === 'left'} aria-pressed={direction === 'left'} onclick={() => showDirection('left')}>{localCommitsLabel}{knownCounts ? ` (${knownCounts.ahead})` : ''}</button>
+    <button type="button" class:active={direction === 'right'} aria-pressed={direction === 'right'} onclick={() => showDirection('right')}>Incoming commits{knownCounts ? ` (${knownCounts.behind})` : ''}</button>
   </div>
   <div class="review-panes">
     <div class="lists">
@@ -279,12 +279,10 @@
 <style>
   .review, .lists, .commits, .files { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .review { gap: 8px; }
-  .controls { display: flex; flex-wrap: wrap; gap: 6px; }
+  .controls { align-self: flex-start; }
   .line-stats { margin-left:auto; margin-right:10px; font:11px var(--font-mono) }
   .line-stats span:first-child { color:var(--color-green) }
   .line-stats span:last-child { color:var(--color-red) }
-  .controls > [aria-pressed] { padding:4px 8px; font-size:12px }
-  .controls > [aria-pressed="true"] { background: var(--color-selection); }
   .review-panes { display: grid; grid-template-columns: minmax(210px, 29%) minmax(0, 1fr); min-height: 310px; height: min(46dvh, 520px); border: 1px solid var(--color-line); border-radius: 4px; background: var(--color-bg); }
   .lists { border-right: 1px solid var(--color-line); }
   .commits, .files { flex: 1; }

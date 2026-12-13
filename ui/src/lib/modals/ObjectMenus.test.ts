@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { checkoutStore } from '../stores/checkout.svelte';
-import StashPreviewModal from './StashPreviewModal.svelte';
+import StashTab from '../views/diff/StashTab.svelte';
 import TagsModal from './TagsModal.svelte';
+import StashActionModal from './StashActionModal.svelte';
 
 afterEach(() => {
   cleanup();
@@ -41,7 +42,7 @@ it('reviews dropping the clicked stash even when another stash is previewed', as
   });
   vi.stubGlobal('fetch', request);
   checkoutStore.configure('stash-menu');
-  render(StashPreviewModal, { open: true });
+  render(StashTab, {});
 
   const target = await screen.findByRole('button', { name: 'stash@{1} · Second' });
   await waitFor(() => expect(target.getAttribute('aria-disabled')).toBe('false'));
@@ -55,4 +56,18 @@ it('reviews dropping the clicked stash even when another stash is previewed', as
   expect(requests).toHaveLength(1);
   expect(requests[0][0]).toContain('id=second');
   expect(requests[0][1]?.method ?? 'GET').toBe('GET');
+});
+
+it('saves a stash from a popover beside its button, while dropping one stays a blocking review', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ token: 't', branch: 'main', files: ['a.txt'] })));
+  checkoutStore.configure('stash-save');
+  const { unmount } = render(StashActionModal, { open: true, action: 'save' });
+  const save = await screen.findByRole('dialog', { name: 'Save stash' });
+  expect(save.getAttribute('aria-modal'), 'Saving leaves the checkout usable').toBe('false');
+  expect(within(save).getByRole('textbox', { name: 'Stash message' })).toBeTruthy();
+  await within(save).findByText('1 changed file');
+  unmount();
+
+  render(StashActionModal, { open: true, action: 'drop', entry: { id: 'x', slot: 'stash@{0}', title: 'Work' } });
+  expect((await screen.findByRole('dialog', { name: 'Drop stash' })).getAttribute('aria-modal')).toBe('true');
 });

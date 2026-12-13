@@ -1,13 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Modal from '../components/ui/Modal.svelte';
-  import Button from '../components/ui/Button.svelte';
-  import { BranchworkClient } from '../api/client';
-  import { checkoutStore } from '../stores/checkout.svelte';
-  import type { CompareCommitPage, CompareSummary } from '../types/git';
+  import Modal from '../../components/ui/Modal.svelte';
+  import Button from '../../components/ui/Button.svelte';
+  import { BranchworkClient } from '../../api/client';
+  import { checkoutStore } from '../../stores/checkout.svelte';
+  import type { CompareCommitPage, CompareSummary } from '../../types/git';
 
-  let { open = $bindable(false), initialSide = 'left', oncommit, onsync, onsettings }: {
-    open?: boolean;
+  let { initialSide = 'left', oncommit, onsync, onsettings }: {
     initialSide?: 'left' | 'right';
     oncommit: (id: string) => void;
     onsync: () => void;
@@ -57,7 +56,7 @@
   }
 </script>
 
-<Modal title="Branch divergence" subtitle={checkoutStore.status?.repo} size="lg" bind:open busy={loading} {error}>
+<Modal title={initialSide === 'right' ? 'Incoming commits' : 'Outgoing commits'} subtitle={checkoutStore.status?.repo} inline={true} busy={loading} {error}>
   <label>Compare current branch with<input bind:value={ref} placeholder="Current upstream" disabled={loading} /></label>
   <Button onclick={() => load(0, side, true)} disabled={loading}>Review divergence</Button>
   {#if summary}
@@ -68,7 +67,7 @@
     </div>
     <div class="workflow-list">
       {#each rows as row (row.id)}
-        <button onclick={() => { open = false; oncommit(row.id); }}><code>{row.id.slice(0, 12)}</code> {row.subject}</button>
+        <button onclick={() => oncommit(row.id)}><code>{row.id.slice(0, 12)}</code> {row.subject}</button>
       {:else}
         <p class="empty-inline">{loading ? 'Loading commits…' : 'No unique commits.'}</p>
       {/each}
@@ -79,7 +78,6 @@
     </div>
   {/if}
   {#snippet footer()}
-    <Button onclick={() => open = false}>Close</Button>
     <Button onclick={onsettings} disabled={loading}>Remotes</Button>
     <Button onclick={onsync} disabled={loading}>Sync…</Button>
   {/snippet}

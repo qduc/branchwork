@@ -69,6 +69,6 @@ jobs:
       - name: Build native desktop app
         run: cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
 
-      - name: Exercise native WebKitGTK workflows
+      - name: Check the native WebKitGTK shell
         if: runner.os == 'Linux'
         run: dbus-run-session -- python3 tests/native_linux_smoke.py

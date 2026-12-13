@@ -1,16 +1,15 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import Modal from '../components/ui/Modal.svelte';
-  import Button from '../components/ui/Button.svelte';
-  import { BranchworkClient } from '../api/client';
-  import type { LineInspectionTarget } from '../types/git';
+  import Modal from '../../components/ui/Modal.svelte';
+  import Button from '../../components/ui/Button.svelte';
+  import { BranchworkClient } from '../../api/client';
+  import type { LineInspectionTarget } from '../../types/git';
 
   type BlameRow = { id: string; line: number; originalLine: number; author: string; subject: string; text: string };
   type HistoryRow = { id: string; author: string; subject: string };
   type Result = { kind: 'blame'; rows: BlameRow[] } | { kind: 'line-history'; rows: HistoryRow[]; truncated: boolean };
 
-  let { open = $bindable(false), checkoutId, target, oncommit }: {
-    open?: boolean;
+  let { checkoutId, target, oncommit }: {
     checkoutId: string;
     target: LineInspectionTarget;
     oncommit: (id: string) => void;
@@ -53,7 +52,7 @@
   }
 </script>
 
-<Modal title="Line inspection" subtitle={`${target.path} · ${target.ref.slice(0, 12)}`} size="xl" bind:open {error}>
+<Modal title="Line inspection" subtitle={`${target.path} · ${target.ref.slice(0, 12)}`} inline={true} size="fullscreen" {error}>
   <div class="inline">
     <label>Start line<input type="number" min="1" bind:value={start} /></label>
     <label>End line<input type="number" min="1" bind:value={end} /></label>
@@ -80,5 +79,4 @@
     </ul>
     {#if result.truncated}<p class="muted">Showing the latest 50 commits that affected this range.</p>{/if}
   {/if}
-  {#snippet footer()}<Button onclick={() => open = false}>Close</Button>{/snippet}
 </Modal>

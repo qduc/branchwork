@@ -23,14 +23,18 @@ describe('Branchwork design guard — see DESIGN.md before changing these workfl
 
   it('§1 opens Local Changes and the log directly, without an intermediate menu', async () => {
     const onview = vi.fn();
-    const onaction = vi.fn();
-    const { rerender } = render(ActivityRail, { view: 'history', onview, onaction });
+    const { rerender } = render(ActivityRail, { view: 'history', onview });
     await fireEvent.click(screen.getByRole('button', { name: 'Local changes' }));
     expect(onview).toHaveBeenCalledWith('changes');
-    await rerender({ view: 'changes', onview, onaction });
+    await rerender({ view: 'changes', onview });
     await fireEvent.click(screen.getByRole('button', { name: 'Commit history' }));
     expect(onview).toHaveBeenLastCalledWith('history');
-    expect(onaction).not.toHaveBeenCalled();
+    // Management opens as a view in place, not a dialog over the checkout.
+    for (const [name, view] of [['Remotes', 'remotes'], ['Worktrees', 'worktrees'], ['History backups', 'backups'], ['Incoming commits', 'incoming']]) {
+      await fireEvent.click(screen.getByRole('button', { name }));
+      expect(onview).toHaveBeenLastCalledWith(view);
+    }
+    expect(document.querySelector('[role=dialog]')).toBeNull();
   });
 
   it('§7 filters history from the sidebar without checking out a branch', async () => {

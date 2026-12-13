@@ -176,7 +176,7 @@
         </header>
         {#if filtersOpen}<HistoryFilterBar value={filters} branches={checkoutStore.branches} onapply={(value) => { filters = value; void load(); }} />{/if}
         <div class="history-table-pane" bind:this={tablePane} inert={checkoutStore.historyLoading} onscroll={() => { if (!pending && !checkoutStore.historyLoading) save(); }}>
-          <CommitTable rows={checkoutStore.history?.rows ?? []} selected={checkoutStore.activeCommit?.id} onselect={select} {onaction} />
+          <CommitTable rows={checkoutStore.history?.rows ?? []} selected={checkoutStore.activeCommit?.id} head={checkoutStore.status?.head} onselect={select} {onaction} />
           {#if !checkoutStore.historyLoading && !checkoutStore.history?.rows.length && !checkoutStore.historyError}<p class="empty-inline">No commits in this view</p>{/if}
         </div>
       </div>

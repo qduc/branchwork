@@ -2294,3 +2294,32 @@ fn branch_summary_includes_tracking_and_reachability() {
     assert!(result.contains("\"merged\":true"), "{result}");
     assert!(result.contains("refs/heads/base"), "{result}");
 }
+
+#[test]
+fn desktop_compares_two_arbitrary_commits_in_a_diff_tab() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "comparison tab", &["guide.txt"]);
+    git(&repo, &["restore", "."]);
+    let first = git(&repo, &["rev-parse", "HEAD"]).trim().to_owned();
+    for (file, message) in [("one.txt", "Add one"), ("two.txt", "Add two")] {
+        fs::write(repo.join(file), "new\n").unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-m", message]);
+    }
+    let tip = git(&repo, &["rev-parse", "HEAD"]).trim().to_owned();
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+
+    let files = json(workspace.request("GET", &format!("/r/{id}/api/files?id={tip}&base={first}&filePage=0"), vec![]));
+    assert!(files.contains("one.txt") && files.contains("two.txt"), "{files}");
+    let patch = json(workspace.request("GET", &format!("/r/{id}/api/diff?id={tip}&base={first}&file=one.txt&patchPage=0"), vec![]));
+    assert!(patch.contains("+new"), "{patch}");
+
+    let rejected = |query: &str| {
+        let response = workspace.request("GET", &format!("/r/{id}/api/files?id={tip}&{query}&filePage=0"), vec![]);
+        assert_ne!(response.status, 200);
+        String::from_utf8(response.body).unwrap()
+    };
+    assert!(rejected(&format!("parent={first}")).contains("actual parent"), "A merge-parent selection still rejects non-parents");
+    assert!(rejected("base=HEAD").contains("full commit IDs"));
+}

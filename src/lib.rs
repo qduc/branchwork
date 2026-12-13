@@ -706,7 +706,15 @@ fn api(workspace: &workspace::Workspace, repo: &Path, r: Request) -> Result<Resp
                 return Ok(answer(JSON, format!("{{\"parents\":{},\"subjects\":{{{}}}}}", strings(&parents),subjects)));
             }
             let parent = r.query.get("parent").map(String::as_str);
-            let base = comparison(repo, id, parent)?;
+            // A comparison tab diffs two arbitrary commits; both must be full commit IDs.
+            let base = match r.query.get("base").filter(|base| !base.is_empty()) {
+                Some(base) if full_oid(base) && full_oid(id) => {
+                    revision(repo, id)?;
+                    revision(repo, base)?
+                }
+                Some(_) => return Err("Compare full commit IDs.".into()),
+                None => comparison(repo, id, parent)?,
+            };
             if !list {
                 let path = safe_file(r.get("file")?)?;
                 let old_path = r.query.get("oldPath").filter(|path| !path.is_empty())

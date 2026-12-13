@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import Modal from '../components/ui/Modal.svelte';
   import Button from '../components/ui/Button.svelte';
+  import Verdict from '../components/ui/Verdict.svelte';
+  import { plural } from '../text';
   import { BranchworkClient, type CheckoutRevision } from '../api/client';
   import { checkoutStore } from '../stores/checkout.svelte';
   import { toasts } from '../stores/toast.svelte';
@@ -45,16 +47,16 @@
 </script>
 
 <Modal title="Delete untracked files" bind:open {onclose} {busy} {error}>
-  {#if loading}<p role="status">Reviewing untracked files…</p>{/if}
-  <ul class="workflow-list">
+  <ul class="workflow-list confirm-list">
     {#each paths as path (path)}
       {@const file = review?.files.find(file => file.path === path)}
-      <li><code>{path}</code>{#if file} · {file.symlink ? 'Symbolic link' : `${file.bytes.toLocaleString()} bytes`}{/if}</li>
+      <li><code>{path}</code>{#if file}<span class="row-tag">{file.symlink ? 'link' : `${file.bytes.toLocaleString()} bytes`}</span>{/if}</li>
     {/each}
   </ul>
-  <p class="muted">These files will be removed from the working copy. Git cannot recover them.</p>
+  {#if loading}<Verdict tone="busy">Reviewing…</Verdict>
+  {:else}<Verdict tone="danger">Git can't recover these files</Verdict>{/if}
   {#snippet footer()}
     <Button onclick={onclose} disabled={busy}>Cancel</Button>
-    <Button variant="danger" onclick={remove} disabled={busy || loading || !review}>Delete {paths.length === 1 ? 'file' : 'files'}</Button>
+    <Button variant="danger" onclick={remove} disabled={busy || loading || !review}>Delete {plural(paths.length, 'file')}</Button>
   {/snippet}
 </Modal>

@@ -64,11 +64,20 @@ Run `src-tauri/target/debug/branchwork` (`branchwork.exe` on Windows). For an in
     cargo install tauri-cli --version "^2" --locked
     cargo tauri build
 
+On Linux and macOS, `make build` makes a debug build and `make install` builds
+and installs it for your user. Use `make install RELEASE=1` for an optimized build
+or set `APP_DIR` to change the installation directory. On Linux, the Makefile
+skips distro-specific packaging and installs the `branchwork` executable in
+`~/.local/bin` by default. Run `~/.local/bin/branchwork`, or add that directory
+to your `PATH` and run `branchwork`. On macOS it installs `Branchwork.app` in
+`~/Applications`. Linux still requires the system libraries listed in the Tauri
+prerequisites for your distro.
+
 For frontend development, `pnpm -C ui run dev` starts Vite with API proxying to the browser server. Cargo and the Tauri CLI both prepare the production bundle in `ui/dist/` as part of their builds. They reuse it while the frontend inputs and bundle files match.
 
 ### Desktop validation
 
-The Desktop validation workflow installs the locked frontend dependencies, checks and tests the frontend, builds `ui/dist/`, and runs the Git backend tests on Linux, macOS, and Windows. Its Linux job also drives the WebKitGTK app, including the OS folder picker and keyboard shortcuts. To run that check locally on Linux, install WebKitWebDriver, Xvfb, xdotool, and `dbus-run-session`.
+The Desktop validation workflow installs the locked frontend dependencies, checks and tests the frontend, builds `ui/dist/`, and runs the Git backend tests on Linux, macOS, and Windows. Its Linux job also launches the WebKitGTK app and checks the native layer only: the window and webview, the IPC bridge, the GTK folder pickers, the **Ctrl+O** menu accelerator, and the window size, saved repositories and recents a relaunch restores. It never reads the app's DOM, so UI changes don't break it; UI behavior is covered by the frontend tests. To run that check locally on Linux, install WebKitWebDriver, Xvfb, xdotool, and `dbus-run-session`.
 
     cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
     dbus-run-session -- python3 tests/native_linux_smoke.py
@@ -116,7 +125,7 @@ In Local Changes, press **/** to search by filename or path. Use **Staging area*
 
 Use **Switch repository** from an open commit diff to return to the diff and its selected lines later. The desktop app saves the view per checkout. The browser keeps each tab’s checkout views separate.
 
-In Local Changes, use **Select files → Export selected patch** or open **File actions → Export file patch**. Choose staged changes, unstaged changes, or the combined changes since the last commit for the selected paths. A combined patch applies with `git apply` to a checkout of that commit. When exporting staged and unstaged changes separately, apply the staged patch first. The patch can include new and binary files, and the export leaves staging untouched.
+In Local Changes, use **Select files → Export selected**, the **Export patch** button above the file list, or a file’s context menu. The menu offers staged changes, unstaged changes, or the combined changes since the last commit for those paths, then saves the patch. A combined patch applies with `git apply` to a checkout of that commit. When exporting staged and unstaged changes separately, apply the staged patch first. The patch can include new and binary files, and the export leaves staging untouched.
 
 Stash previews and **Show diff with working tree** open a searchable changed-file list. Select a path to load its patch pages. Stash previews distinguish saved untracked files from tracked changes, even if they share a path. In a working-tree comparison, **Refresh files** updates the live file list against the same revision.
 
@@ -142,7 +151,7 @@ Use **Compare files with another branch**, **Branches at this commit**, or **Sho
 
 Use **Browse all files** in Commit details to browse a commit’s files or find a path by typing its name. Search covers the current folder and its subfolders. Each page shows up to 50 results, and **Back to results** restores your place after a file preview. From the preview, you can open the file’s history through the revision you’re viewing.
 
-In a comparison, choose **Common ancestor** to see the changes introduced on the **To** side since the branches diverged. **Selected revision** compares the two tips. The stash review can include untracked files when you select that option.
+In **Compare**, choose **Changes since common ancestor** to see the changes introduced on the **To** side since the branches diverged, or **Compare tips**. The comparison opens as a diff tab: F8 steps through its files and you can mark each one reviewed. The stash review can include untracked files when you select that option.
 
 In **Worktrees**, search by branch, path, or commit, or filter for locked or missing checkouts. Use **Find branch** to pick an available local branch for an existing-branch checkout. The panel also supports creating a branch or checking out a detached revision. Removing a linked worktree from Branchwork removes its saved workspace entry.
 

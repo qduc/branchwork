@@ -8,30 +8,23 @@
   import BranchPickerModal from './lib/modals/BranchPickerModal.svelte';
   import CreateBranchModal from './lib/modals/CreateBranchModal.svelte';
   import GitOperationModal from './lib/modals/GitOperationModal.svelte';
-  import RecoveryModal from './lib/modals/RecoveryModal.svelte';
-  import AmendCommitModal from './lib/modals/AmendCommitModal.svelte';
   import DiscardConfirmModal from './lib/modals/DiscardConfirmModal.svelte';
   import BatchSeriesModal from './lib/modals/BatchSeriesModal.svelte';
-  import ConflictEditorModal from './lib/modals/ConflictEditorModal.svelte';
   import InteractiveRebaseModal from './lib/modals/InteractiveRebaseModal.svelte';
   import AutosquashModal from './lib/modals/AutosquashModal.svelte';
-  import QuickRewriteModal from './lib/modals/QuickRewriteModal.svelte';
+  import RewriteCommitModal, { type RewriteOperation } from './lib/modals/RewriteCommitModal.svelte';
   import ResetModal from './lib/modals/ResetModal.svelte';
-  import HistoryBackupsModal from './lib/modals/HistoryBackupsModal.svelte';
   import CompareRevisionsModal from './lib/modals/CompareRevisionsModal.svelte';
-  import BranchDivergenceModal from './lib/modals/BranchDivergenceModal.svelte';
-  import RevisionTreeModal from './lib/modals/RevisionTreeModal.svelte';
-  import LineInspectionModal from './lib/modals/LineInspectionModal.svelte';
   import NetworkActionModal from './lib/modals/NetworkActionModal.svelte';
-  import RemoteSettingsModal from './lib/modals/RemoteSettingsModal.svelte';
   import StaleTrackingModal from './lib/modals/StaleTrackingModal.svelte';
-  import StashPreviewModal from './lib/modals/StashPreviewModal.svelte';
-  import WorktreesModal from './lib/modals/WorktreesModal.svelte';
+  import { toolTabs, type ToolTab } from './lib/stores/toolTabs.svelte';
   import BranchCleanupModal from './lib/modals/BranchCleanupModal.svelte';
   import KeyboardShortcutsModal from './lib/modals/KeyboardShortcutsModal.svelte';
   import TagsModal from './lib/modals/TagsModal.svelte';
   import CommitDiffOverlay from './lib/views/diff/CommitDiffOverlay.svelte';
-  import { router } from './lib/stores/router.svelte';
+  import { router, type CheckoutView } from './lib/stores/router.svelte';
+  import { loadComparison } from './lib/git/comparison';
+  import { toasts } from './lib/stores/toast.svelte';
   import { listenNative } from './lib/api/transport';
   import { preferences } from './lib/stores/preferences.svelte';
   import type { LineInspectionTarget } from './lib/types/git';
@@ -40,7 +33,7 @@
     if (router.route.page !== 'checkout') return;
     router.showCommit(router.route.checkoutId, id, branch);
   }
-  type Dialog = { checkoutId: string; action: string; target: string; operation?: string; lineTarget?: LineInspectionTarget };
+  type Dialog = { checkoutId: string; action: string; target: string; operation?: string };
   let dialog = $state.raw<Dialog | null>(null);
   let navigationIntent = 0;
   const open = $derived(dialog !== null);
@@ -64,26 +57,45 @@
   const diff = $derived(router.route.page === 'checkout'
     ? (preferences.checkoutState[router.route.checkoutId] as { diffOverlay?: CommitDiffEntry | null } | undefined)?.diffOverlay ?? null
     : null);
-  type CheckoutReview = { checkoutId: string; kind: 'recovery' | 'amend' | 'discard' } |
-    { checkoutId: string; kind: 'conflict'; file: string };
+  const tool = $derived(currentCheckout ? toolTabs.active(currentCheckout) : null);
+  const editorOpen = $derived(!!diff || !!tool);
+  type CheckoutReview = { checkoutId: string; kind: 'discard' };
   let checkoutReview = $state.raw<CheckoutReview | null>(null);
   const activeReview = $derived(router.route.page === 'checkout' && checkoutReview?.checkoutId === router.route.checkoutId ? checkoutReview : null);
-  function openLineInspection(target: LineInspectionTarget) {
+  /** Revision trees, line inspection, conflicts and stashes open as tabs beside the diff tabs. */
+  function openTool(tab: ToolTab) {
     if (!currentCheckout) return;
+    if (!editorOpen) diffOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     checkoutReview = null;
-    dialog = { checkoutId: currentCheckout, action: 'line-inspection', target: '', lineTarget: target };
+    dialog = null;
+    toolTabs.open(currentCheckout, tab);
+  }
+  function openLineInspection(target: LineInspectionTarget) { openTool({ kind: 'lines', target }); }
+  function viewFor(value: string): CheckoutView | undefined {
+    if (value === 'recovery' || value === 'worktrees' || value === 'backups') return value;
+    if (value === 'remote-settings' || value === 'network:remotes') return 'remotes';
+    if (value === 'network:incoming' || value === 'network:outgoing') return value.slice('network:'.length) as CheckoutView;
   }
   function dispatch(value: string) {
     navigationIntent++;
-    if (value === 'recovery' || value === 'amend' || value === 'discard' || value.startsWith('conflict:')) {
+    const view = viewFor(value);
+    if (view) {
+      // Browsing and management happen in checkout views, not dialogs.
       if (router.route.page !== 'checkout') return;
-      const checkoutId = router.route.checkoutId;
-      checkoutReview = value === 'recovery' || value === 'amend' || value === 'discard'
-        ? { checkoutId, kind: value }
-        : { checkoutId, kind: 'conflict', file: value.slice('conflict:'.length) };
+      checkoutReview = null;
+      dialog = null;
+      router.checkout(router.route.checkoutId, view);
+      return;
+    }
+    if (value === 'discard') {
+      if (router.route.page !== 'checkout') return;
+      checkoutReview = { checkoutId: router.route.checkoutId, kind: value };
       dialog = null;
       return;
     }
+    if (value.startsWith('conflict:')) { openTool({ kind: 'conflict', file: value.slice('conflict:'.length) }); return; }
+    if (value === 'tree' || value.startsWith('tree:')) { openTool({ kind: 'tree', ref: value.slice('tree:'.length) || 'HEAD' }); return; }
+    if (value === 'stashes' || value.startsWith('stashes:')) { openTool({ kind: 'stash', id: value.slice('stashes:'.length) || undefined }); return; }
     checkoutReview = null;
     const [command, ...parts] = value.split(':');
     const target = parts.join(':');
@@ -93,35 +105,58 @@
       return;
     }
     const checkoutId = currentCheckout;
+    if (command === 'compare' && target) {
+      dialog = null;
+      void compareWithHead(target);
+      return;
+    }
     if (command === 'network') {
-      const action = target === 'remotes' ? 'remote-settings'
-        : target === 'incoming' || target === 'outgoing' ? 'divergence' : 'network';
-      dialog = { checkoutId, action, target };
+      dialog = { checkoutId, action: 'network', target };
+    } else if (command.startsWith('rewrite-')) {
+      dialog = { checkoutId, action: 'rewrite', target, operation: command.slice('rewrite-'.length) };
     } else if (['merge','rebase','cherry-pick','revert','fixup','squash','reword','undo','rename','delete','tag','checkout'].includes(command)) {
       dialog = { checkoutId, action: 'operation', target, operation: command };
     } else {
-      const action = ['create-branch', 'reset', 'interactive-rebase', 'autosquash', 'batch-pick', 'stale-tracking', 'tree', 'compare'].includes(command)
+      const action = ['create-branch', 'reset', 'interactive-rebase', 'autosquash', 'batch-pick', 'stale-tracking', 'compare'].includes(command)
         ? command : value;
       dialog = { checkoutId, action, target };
     }
   }
   let diffOpener: HTMLElement | null = null;
   function openDiff(id: string, file: string, parent?: string, oldPath?: string, pin = false) {
+    openDiffEntry({ id, file, parent, oldPath }, pin);
+  }
+  function openDiffEntry(entry: CommitDiffEntry, pin = false) {
     if (router.route.page !== 'checkout') return;
     const { checkoutId } = router.route;
     diffOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const entry = { id, file, parent, oldPath };
     openDiffTab(checkoutId, entry, pin);
     router.recordDiff(checkoutId, entry, getDiffReviewFile(checkoutId, entry));
+  }
+  /** "Compare with HEAD" on a branch, tag or commit opens the comparison tab directly. */
+  async function compareWithHead(target: string) {
+    const checkoutId = currentCheckout;
+    const intent = navigationIntent;
+    try {
+      const entry = await loadComparison(checkoutId, { from: 'HEAD', to: target, base: 'tip' });
+      if (intent !== navigationIntent || currentCheckout !== checkoutId) return;
+      if (entry) openDiffEntry(entry);
+      else toasts.notify(`HEAD and ${target.length === 40 ? target.slice(0, 12) : target} have no differences.`);
+    } catch (cause) {
+      if (intent === navigationIntent) toasts.notifyError(cause);
+    }
   }
   function restoreDiffOpener() {
     const opener = diffOpener;
     diffOpener = null;
-    void tick().then(() => { if (opener?.isConnected && !diff && !open) opener.focus(); });
+    void tick().then(() => { if (opener?.isConnected && !editorOpen && !open) opener.focus(); });
   }
   function closeDiff(returnToLog = true) {
     restoreDiffOpener();
-    if (router.route.page === 'checkout') hideDiffTabs(router.route.checkoutId);
+    if (router.route.page === 'checkout') {
+      hideDiffTabs(router.route.checkoutId);
+      toolTabs.activate(router.route.checkoutId, null);
+    }
     if (returnToLog) router.returnFromDiff();
   }
   $effect.pre(() => {
@@ -178,7 +213,7 @@
     dispatch('repo-switcher');
     return;
   }
-  if (event.key === 'Escape' && diff && !open && !activeReview) { closeDiff(); return; }
+  if (event.key === 'Escape' && editorOpen && !open && !activeReview) { closeDiff(!!diff); return; }
   const target = event.target;
   if (open || activeReview || event.ctrlKey || event.metaKey || event.altKey ||
       (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="dialog"]')))) return;
@@ -186,29 +221,23 @@
     event.preventDefault();
     dispatch('shortcuts');
   }
-  if (event.key === '/' && !diff) {
+  if (event.key === '/' && !editorOpen) {
     const search = document.querySelector<HTMLInputElement>('input[aria-keyshortcuts="/"]');
     if (search) { event.preventDefault(); search.focus(); }
   }
 }} />
-{#if router.route.page === 'workspace'}<WorkspaceView onswitch={() => dispatch('repo-switcher')} begincheckout={beginWorkspaceCheckout} />{:else}<CheckoutShell covered={!!diff} checkoutId={router.route.checkoutId} initialView={router.route.initialView} onaction={dispatch} ondiff={openDiff} />{/if}
+{#if router.route.page === 'workspace'}<WorkspaceView onswitch={() => dispatch('repo-switcher')} begincheckout={beginWorkspaceCheckout} />{:else}<CheckoutShell covered={editorOpen} checkoutId={router.route.checkoutId} initialView={router.route.initialView} onaction={dispatch} ondiff={openDiff} />{/if}
 {#if activeReview}
   {@const review = activeReview}
   {@const close = () => { if (checkoutReview === review) checkoutReview = null; }}
   {#key review}
-    {#if review.kind === 'recovery'}
-      <RecoveryModal checkout={review.checkoutId} onclose={close} onconflict={(file) => dispatch(`conflict:${file}`)} />
-    {:else if review.kind === 'amend'}
-      <AmendCommitModal checkout={review.checkoutId} onclose={close} />
-    {:else if review.kind === 'discard'}
+    {#if review.kind === 'discard'}
       <DiscardConfirmModal checkout={review.checkoutId} onclose={close} />
-    {:else if review.kind === 'conflict'}
-      <ConflictEditorModal checkoutId={review.checkoutId} file={review.file} onclose={close} />
     {/if}
   {/key}
 {/if}
 {#each dialog ? [dialog] : [] as session (session)}
-  {@const { action, target, lineTarget } = session}
+  {@const { action, target } = session}
   {@const operation = session.operation ?? ''}
   {@const setOpen = (next: boolean) => setDialogOpen(session, next)}
   {@const navigate = (value: string) => { if (dialog === session) dispatch(value); }}
@@ -223,27 +252,20 @@
   {#if (action === 'batch' || action === 'batch-pick')}<BatchSeriesModal bind:open={() => true, setOpen} target={target} initialOperation={action === 'batch-pick' ? 'cherry-pick-to-branch' : undefined} />{/if}
   {#if action === 'interactive-rebase'}<InteractiveRebaseModal bind:open={() => true, setOpen} target={target} />{/if}
   {#if action === 'autosquash'}<AutosquashModal bind:open={() => true, setOpen} target={target} />{/if}
-  {#if (action === 'quick-rewrite' || action === 'commit-actions')}<QuickRewriteModal bind:open={() => true, setOpen} onaction={navigate} />{/if}
+  {#if action === 'rewrite'}<RewriteCommitModal bind:open={() => true, setOpen} operation={operation as RewriteOperation} {target} />{/if}
   {#if action === 'reset'}<ResetModal bind:open={() => true, setOpen} target={target} />{/if}
-  {#if action === 'backups'}<HistoryBackupsModal bind:open={() => true, setOpen} onrestore={(id) => navigate(`reset:${id}`)} onopencommit={(id) => viewCommit(id, id)} />{/if}
-  {#if action === 'compare'}<CompareRevisionsModal initialRef={target || undefined} bind:open={() => true, setOpen} />{/if}
-  {#if action === 'divergence'}<BranchDivergenceModal bind:open={() => true, setOpen} initialSide={target === 'incoming' ? 'right' : 'left'} oncommit={viewCommit} onsync={() => navigate('network:sync')} onsettings={() => navigate('remote-settings')} />{/if}
-  {#if action === 'tree' && currentCheckout}<RevisionTreeModal bind:open={() => true, setOpen} checkoutId={currentCheckout} initialRef={target || 'HEAD'} oninspect={(target) => { if (dialog === session) openLineInspection(target); }} />{/if}
-  {#if action === 'line-inspection' && currentCheckout && lineTarget}
-    {#key lineTarget}<LineInspectionModal bind:open={() => true, setOpen} checkoutId={currentCheckout} target={lineTarget} oncommit={(id) => { if (dialog === session) { dialog = null; closeDiff(false); openHistory(id, id); } }} />{/key}
-  {/if}
+  {#if action === 'compare'}<CompareRevisionsModal bind:open={() => true, setOpen} onopen={(entry) => { if (dialog === session || !dialog) openDiffEntry(entry); }} />{/if}
   {#if action === 'network'}<NetworkActionModal initialAction={target === 'push' || target === 'pull' ? target : undefined} onpull={() => navigate('network:pull')} bind:open={() => true, setOpen} onsettings={() => navigate('remote-settings')} />{/if}
-  {#if action === 'remote-settings'}<RemoteSettingsModal bind:open={() => true, setOpen} onstale={(remote) => navigate(`stale-tracking:${remote}`)} />{/if}
   {#if action === 'stale-tracking'}<StaleTrackingModal bind:open={() => true, setOpen} initialRemote={target || 'origin'} />{/if}
-  {#if action === 'stashes'}<StashPreviewModal bind:open={() => true, setOpen} />{/if}
   {#if action === 'tags'}<TagsModal onaction={navigate} bind:open={() => true, setOpen} onopencommit={viewCommit} oncreate={() => navigate('tag')} />{/if}
-  {#if action === 'worktrees'}<WorktreesModal bind:open={() => true, setOpen} oncheckout={chooseCheckout} />{/if}
   {#if action === 'cleanup'}<BranchCleanupModal bind:open={() => true, setOpen} />{/if}
   {#if action === 'shortcuts'}<KeyboardShortcutsModal bind:open={() => true, setOpen} />{/if}
 {/each}
-{#if router.route.page === 'checkout' && diff}
-  <CommitDiffOverlay checkoutId={router.route.checkoutId} commitId={diff.id} file={diff.file} parent={diff.parent} oldPath={diff.oldPath}
-    onclose={closeDiff} oninspect={openLineInspection}
+{#if router.route.page === 'checkout' && editorOpen}
+  <CommitDiffOverlay checkoutId={router.route.checkoutId} commitId={diff?.id} file={diff?.file} parent={diff?.parent} oldPath={diff?.oldPath}
+    base={diff?.base} labels={diff?.labels} {tool}
+    onclose={() => closeDiff(!!diff)} oninspect={openLineInspection}
+    oncommit={(id) => { closeDiff(false); openHistory(id, id); }}
     onlocationchange={(entry, file) => router.recordDiff(currentCheckout, entry, file)}
     canBack={router.canBack} canForward={router.canForward} onback={() => router.back()} onforward={() => router.forward()} />
 {/if}

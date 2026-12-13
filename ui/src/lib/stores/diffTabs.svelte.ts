@@ -1,6 +1,10 @@
 import { preferences } from './preferences.svelte';
 
-export type CommitDiffEntry = { id: string; file: string; parent?: string; oldPath?: string };
+/**
+ * A diff tab. `parent` picks one of the commit's own parents; `base` compares the commit
+ * against any other commit, with `labels` naming both sides as the user chose them.
+ */
+export type CommitDiffEntry = { id: string; file: string; parent?: string; oldPath?: string; base?: string; labels?: [string, string] };
 
 interface SavedDiffTabs {
   pinned: CommitDiffEntry[];
@@ -9,7 +13,10 @@ interface SavedDiffTabs {
 }
 
 export function diffTabKey(entry: CommitDiffEntry): string {
-  return JSON.stringify([entry.id, entry.file, entry.parent, entry.oldPath]);
+  const key: unknown[] = [entry.id, entry.file, entry.parent, entry.oldPath];
+  // Keys of commit diffs saved before comparisons existed stay unchanged.
+  if (entry.base) key.push(entry.base);
+  return JSON.stringify(key);
 }
 
 function isDiffEntry(value: unknown): value is CommitDiffEntry {
@@ -17,7 +24,9 @@ function isDiffEntry(value: unknown): value is CommitDiffEntry {
   const entry = value as Partial<CommitDiffEntry>;
   return typeof entry.id === 'string' && typeof entry.file === 'string'
     && (entry.parent === undefined || typeof entry.parent === 'string')
-    && (entry.oldPath === undefined || typeof entry.oldPath === 'string');
+    && (entry.oldPath === undefined || typeof entry.oldPath === 'string')
+    && (entry.base === undefined || typeof entry.base === 'string')
+    && (entry.labels === undefined || (Array.isArray(entry.labels) && entry.labels.length === 2 && entry.labels.every(label => typeof label === 'string')));
 }
 
 function readDiffTabs(checkoutId: string) {

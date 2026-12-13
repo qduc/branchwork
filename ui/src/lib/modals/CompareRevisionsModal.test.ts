@@ -1,16 +1,16 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BranchworkClient } from '../api/client';
 import { checkoutStore } from '../stores/checkout.svelte';
+import { loadComparison } from '../git/comparison';
 import CompareRevisionsModal from './CompareRevisionsModal.svelte';
 
 const from = 'a'.repeat(40);
 const base = 'b'.repeat(40);
 const to = 'c'.repeat(40);
-const files = [{ path: 'first.txt', status: 'M' }, { path: 'second.txt', status: 'R100', oldPath: 'old.txt' }];
+const files = [{ path: 'second.txt', status: 'R100', oldPath: 'old.txt' }, { path: 'first.txt', status: 'M' }];
 const result = { from, to, base, files };
-const patch = (text: string) => `diff --git a/file.txt b/file.txt\n@@ -1 +1 @@\n-old text\n+${text}\n`;
 let checkout = 0;
 
 function pending<T>() {
@@ -34,106 +34,73 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('compares the invoked branch against HEAD and opens the first patch without another click', async () => {
+it('compares an invoked branch with HEAD as a diff tab on the first changed file', async () => {
   const compare = vi.spyOn(BranchworkClient.prototype, 'compare').mockResolvedValue({ ...result, base: from });
-  const compareFile = vi.spyOn(BranchworkClient.prototype, 'compareFile').mockResolvedValue(patch('first patch'));
-  const opener = document.createElement('button');
-  document.body.append(opener);
-  opener.focus();
-  try {
-    render(CompareRevisionsModal, { open: true, initialRef: 'origin/topic' });
-    const diff = await screen.findByRole('region', { name: 'File diff' });
-    expect(compare).toHaveBeenCalledWith({ from: 'HEAD', to: 'origin/topic', mode: 'files', base: 'tip' });
-    expect(compareFile).toHaveBeenCalledWith({ from, to, file: 'first.txt', oldPath: undefined });
-    expect(within(diff).getByText('HEAD')).toBeTruthy();
-    expect(within(diff).getByText('origin/topic')).toBeTruthy();
-    expect(within(diff).queryByRole('button', { name: /stage|discard/i })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByLabelText('From revision'));
-    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement).toBe(opener);
-  } finally {
-    opener.remove();
-  }
+  const entry = await loadComparison(checkoutStore.id, { from: 'HEAD', to: 'origin/topic', base: 'tip' });
+  expect(compare).toHaveBeenCalledWith({ from: 'HEAD', to: 'origin/topic', mode: 'files', base: 'tip' });
+  expect(entry).toEqual({ id: to, base: from, file: 'second.txt', oldPath: 'old.txt', labels: ['HEAD', 'origin/topic'] });
+
+  compare.mockResolvedValue({ ...result, files: [] });
+  expect(await loadComparison(checkoutStore.id, { from: 'HEAD', to: 'main', base: 'tip' }), 'Identical revisions open no tab').toBeNull();
 });
 
-it('starts at the selected commit and ignores a previous file response after keyboard selection', async () => {
-  const first = pending<string>();
-  const second = pending<string>();
+it('starts at the selected commit and opens the comparison tab when submitted', async () => {
   const compare = vi.spyOn(BranchworkClient.prototype, 'compare').mockResolvedValue({ ...result, base: from });
-  const compareFile = vi.spyOn(BranchworkClient.prototype, 'compareFile').mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-  render(CompareRevisionsModal, { open: true });
-  const row = await screen.findByRole('button', { name: /first\.txt/ });
+  const onopen = vi.fn();
+  render(CompareRevisionsModal, { open: true, onopen });
+  expect(screen.getByLabelText<HTMLInputElement>('From').value).toBe('HEAD');
+  expect(screen.getByLabelText<HTMLInputElement>('To').value).toBe(to);
+  await fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+  await vi.waitFor(() => expect(onopen).toHaveBeenCalledOnce());
   expect(compare).toHaveBeenCalledWith({ from: 'HEAD', to, mode: 'files', base: 'tip' });
-  row.focus();
-  await fireEvent.keyDown(row, { key: 'ArrowDown' });
-  const selected = screen.getByRole('button', { name: /second\.txt/ });
-  expect(document.activeElement).toBe(selected);
-  expect(selected.getAttribute('aria-current')).toBe('true');
-  expect(compareFile).toHaveBeenLastCalledWith({ from, to, file: 'second.txt', oldPath: 'old.txt' });
-  second.resolve(patch('second patch'));
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Diff content' }).textContent).toContain('second patch'));
-  first.resolve(patch('stale patch'));
-  await tick();
-  expect(screen.getByRole('region', { name: 'Diff content' }).textContent).not.toContain('stale patch');
-});
-
-it('uses a submitted merge base, ignores older file lists, and clears the comparison on checkout change', async () => {
-  const first = pending<typeof result>();
-  const compare = vi.spyOn(BranchworkClient.prototype, 'compare')
-    .mockReturnValueOnce(first.promise)
-    .mockResolvedValueOnce({ ...result, files: [files[1]] })
-    .mockResolvedValueOnce({ ...result, files: [] });
-  const compareFile = vi.spyOn(BranchworkClient.prototype, 'compareFile').mockResolvedValue(patch('second patch'));
-  render(CompareRevisionsModal, { open: true });
-  await fireEvent.input(screen.getByLabelText('From revision'), { target: { value: 'main' } });
-  await fireEvent.input(screen.getByLabelText('To revision'), { target: { value: 'origin/topic' } });
-  await fireEvent.change(screen.getByLabelText('Comparison base'), { target: { value: 'merge-base' } });
-  await fireEvent.submit(screen.getByRole('button', { name: 'Load changed files' }).closest('form')!);
-  expect(compare).toHaveBeenLastCalledWith({ from: 'main', to: 'origin/topic', mode: 'files', base: 'merge-base' });
-  expect(compareFile).toHaveBeenCalledWith({ from: base, to, file: 'second.txt', oldPath: 'old.txt' });
-  expect(await screen.findByText(`Merge base ${base.slice(0, 12)}`)).toBeTruthy();
-  first.resolve(result);
-  await tick();
-  expect(screen.queryByRole('button', { name: /first\.txt/ })).toBeNull();
-
-  checkoutStore.id = 'second-checkout';
-  checkoutStore.status = null;
-  checkoutStore.activeCommit = null;
-  expect(await screen.findByText('No changed files.')).toBeTruthy();
-  expect(compare.mock.contexts.at(-1)).toMatchObject({ checkout: 'second-checkout' });
-  expect(compare).toHaveBeenLastCalledWith({ from: 'HEAD', to: 'HEAD', mode: 'files', base: 'tip' });
-  expect(screen.queryByRole('region', { name: 'File diff' })).toBeNull();
+  expect(onopen.mock.calls[0][0]).toMatchObject({ id: to, base: from, labels: ['HEAD', to.slice(0, 12)] });
+  expect(screen.queryByRole('dialog'), 'The popover closes once the tab opens').toBeNull();
 });
 
 it('starts a general comparison at the first parent when the selected commit is HEAD', async () => {
   checkoutStore.status = { repo: 'demo', root: '/', branch: 'main', head: to, changedCount: 0, stagedCount: 0, trackedChanges: false };
   checkoutStore.activeCommit!.parents = [from, base];
-  const compare = vi.spyOn(BranchworkClient.prototype, 'compare').mockResolvedValue({ ...result, files: [] });
-  render(CompareRevisionsModal, { open: true });
-  await screen.findByText('No changed files.');
-  expect(compare).toHaveBeenCalledWith({ from, to, mode: 'files', base: 'tip' });
+  render(CompareRevisionsModal, { open: true, onopen: vi.fn() });
+  expect(screen.getByLabelText<HTMLInputElement>('From').value).toBe(from);
 });
 
-it('remembers the submitted comparison and selected file after switching checkouts, while a new target takes precedence', async () => {
-  const compare = vi.spyOn(BranchworkClient.prototype, 'compare').mockResolvedValue(result);
-  vi.spyOn(BranchworkClient.prototype, 'compareFile').mockResolvedValue(patch('selected patch'));
-  const originalCheckout = checkoutStore.id;
-  const modal = render(CompareRevisionsModal, { open: true });
-  await fireEvent.input(screen.getByLabelText('From revision'), { target: { value: 'main' } });
-  await fireEvent.input(screen.getByLabelText('To revision'), { target: { value: 'topic' } });
-  await fireEvent.change(screen.getByLabelText('Comparison base'), { target: { value: 'merge-base' } });
-  await fireEvent.submit(screen.getByRole('button', { name: 'Load changed files' }).closest('form')!);
-  await fireEvent.click(await screen.findByRole('button', { name: /second\.txt/ }));
+it('labels a merge-base comparison and stays open when the revisions do not differ', async () => {
+  const compare = vi.spyOn(BranchworkClient.prototype, 'compare')
+    .mockResolvedValueOnce({ ...result, files: [] })
+    .mockResolvedValueOnce(result);
+  const onopen = vi.fn();
+  render(CompareRevisionsModal, { open: true, onopen });
+  await fireEvent.input(screen.getByLabelText('From'), { target: { value: 'main' } });
+  await fireEvent.input(screen.getByLabelText('To'), { target: { value: 'origin/topic' } });
+  await fireEvent.change(screen.getByLabelText('Base'), { target: { value: 'merge-base' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+  expect(await screen.findByText('No differences')).toBeTruthy();
+  expect(onopen).not.toHaveBeenCalled();
 
+  await fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+  await vi.waitFor(() => expect(onopen).toHaveBeenCalledOnce());
+  expect(compare).toHaveBeenLastCalledWith({ from: 'main', to: 'origin/topic', mode: 'files', base: 'merge-base' });
+  expect(onopen.mock.calls[0][0]).toMatchObject({ base, labels: [`Merge base ${base.slice(0, 12)}`, 'origin/topic'] });
+});
+
+it('remembers the submitted comparison per checkout and ignores a response from before a checkout change', async () => {
+  const late = pending<typeof result>();
+  vi.spyOn(BranchworkClient.prototype, 'compare').mockReturnValueOnce(late.promise);
+  const onopen = vi.fn();
+  const original = checkoutStore.id;
+  const first = render(CompareRevisionsModal, { open: true, onopen });
+  await fireEvent.input(screen.getByLabelText('From'), { target: { value: 'main' } });
+  await fireEvent.input(screen.getByLabelText('To'), { target: { value: 'topic' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
   checkoutStore.id = 'interruption-checkout';
-  await waitFor(() => expect((compare.mock.contexts.at(-1) as BranchworkClient | undefined)?.checkout).toBe('interruption-checkout'));
-  checkoutStore.id = originalCheckout;
-  await waitFor(() => expect(screen.getByRole('button', { name: /second\.txt/ }).getAttribute('aria-current')).toBe('true'));
-  expect(compare).toHaveBeenLastCalledWith({ from: 'main', to: 'topic', mode: 'files', base: 'merge-base' });
-  await modal.unmount();
+  await tick();
+  late.resolve(result);
+  await tick();
+  expect(onopen, 'A comparison from the previous checkout opens no tab').not.toHaveBeenCalled();
+  await first.unmount();
 
-  render(CompareRevisionsModal, { open: true, initialRef: 'origin/new-target' });
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Diff content' }).textContent).toContain('selected patch'));
-  expect(compare).toHaveBeenLastCalledWith({ from: 'HEAD', to: 'origin/new-target', mode: 'files', base: 'tip' });
+  checkoutStore.id = original;
+  render(CompareRevisionsModal, { open: true, onopen });
+  expect(screen.getByLabelText<HTMLInputElement>('From').value).toBe('main');
+  expect(screen.getByLabelText<HTMLInputElement>('To').value).toBe('topic');
 });

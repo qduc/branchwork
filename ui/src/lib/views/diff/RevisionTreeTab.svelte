@@ -1,13 +1,12 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import Modal from '../components/ui/Modal.svelte';
-  import Button from '../components/ui/Button.svelte';
-  import SearchInput from '../components/ui/SearchInput.svelte';
-  import { BranchworkClient } from '../api/client';
-  import type { LineInspectionTarget, TreePage } from '../types/git';
+  import Modal from '../../components/ui/Modal.svelte';
+  import Button from '../../components/ui/Button.svelte';
+  import SearchInput from '../../components/ui/SearchInput.svelte';
+  import { BranchworkClient } from '../../api/client';
+  import type { LineInspectionTarget, TreePage } from '../../types/git';
 
-  let { open = $bindable(false), checkoutId, initialRef, oninspect }: {
-    open?: boolean;
+  let { checkoutId, initialRef, oninspect }: {
     checkoutId: string;
     initialRef: string;
     oninspect: (target: LineInspectionTarget) => void;
@@ -87,7 +86,7 @@
   }
 </script>
 
-<Modal title="Repository at revision" subtitle={listing?.revision ?? ref} size="xl" bind:open {error}>
+<Modal title="Repository at revision" subtitle={listing?.revision ?? ref} inline={true} size="fullscreen" {error}>
   <form class="inline" onsubmit={(event) => { event.preventDefault(); void openRevision(); }}>
     <label>Revision<input bind:value={ref} required /></label><Button type="submit" disabled={!ref.trim()}>Open revision</Button>
   </form>
@@ -121,5 +120,4 @@
       </div>
     {/if}
   {/if}
-  {#snippet footer()}<Button onclick={() => open = false}>Close</Button>{/snippet}
 </Modal>

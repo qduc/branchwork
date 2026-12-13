@@ -7,12 +7,23 @@
   import DiffViewer from './DiffViewer.svelte';
   import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
   import IconButton from '../../components/ui/IconButton.svelte';
+  import { toolTabs, toolTabTitle, type ToolTabEntry } from '../../stores/toolTabs.svelte';
+  import RevisionTreeTab from './RevisionTreeTab.svelte';
+  import LineInspectionTab from './LineInspectionTab.svelte';
+  import ConflictTab from './ConflictTab.svelte';
+  import StashTab from './StashTab.svelte';
   interface Props {
     checkoutId: string;
-    commitId: string;
-    file: string;
+    /** The active diff; absent when only tool tabs are open. */
+    commitId?: string;
+    file?: string;
+    /** The active tool tab, shown instead of the diff. */
+    tool?: ToolTabEntry | null;
+    oncommit?: (id: string) => void;
     parent?: string;
     oldPath?: string;
+    base?: string;
+    labels?: [string, string];
     onclose: () => void;
     oninspect: (target: LineInspectionTarget) => void;
     onlocationchange?: (entry: CommitDiffEntry, reviewFile: DiffReviewFile | null) => void;
@@ -21,7 +32,7 @@
     canBack?: boolean;
     canForward?: boolean;
   }
-  let { checkoutId, commitId, file, parent, oldPath, onclose, oninspect, onlocationchange,
+  let { checkoutId, commitId = '', file = '', tool = null, oncommit, parent, oldPath, base, labels, onclose, oninspect, onlocationchange,
     onback, onforward, canBack = false, canForward = false }: Props = $props();
   let patch = $state('');
   let error = $state('');
@@ -30,18 +41,25 @@
   let overlay: HTMLDivElement;
   let tabList: HTMLDivElement;
   const uid = $props.id();
-  const activeKey = $derived(diffTabKey({ id: commitId, file, parent, oldPath }));
+  const activeKey = $derived(diffTabKey({ id: commitId, file, parent, oldPath, base }));
   const tabs = $derived(getDiffTabs(checkoutId));
-  const selected = $derived(tabs.findIndex(tab => tab.key === activeKey));
+  const tools = $derived(toolTabs.tabs(checkoutId));
+  const strip = $derived([
+    ...tabs.map(tab => ({ key: tab.key, diff: tab, tool: null })),
+    ...tools.map(entry => ({ key: entry.key, diff: null, tool: entry })),
+  ]);
+  const selected = $derived(tool ? strip.findIndex(item => item.key === tool.key) : commitId ? tabs.findIndex(tab => tab.key === activeKey) : -1);
   const activeTab = $derived(tabs[selected]);
   const review = $derived(getDiffReview(checkoutId));
   const displayedFile = $derived(review.filesByTab[activeKey]?.path ?? file);
   const displayedOldPath = $derived(review.filesByTab[activeKey] ? review.filesByTab[activeKey].oldPath : oldPath);
-  const comparison = $derived(JSON.stringify([commitId, parent || '']));
+  const comparison = $derived(JSON.stringify([commitId, parent || base || '']));
   const filesKey = $derived(JSON.stringify([checkoutId, comparison]));
   const reviewed = $derived(review.reviewedByCommit[comparison] ?? []);
   const readingKey = $derived(JSON.stringify([checkoutId, activeKey, displayedFile, displayedOldPath]));
   let navigatorOpen = $state(false);
+  // A comparison spans many files, so its tab opens with the file list showing.
+  $effect.pre(() => { if (base) navigatorOpen = true; });
   let files = $state<ChangedFile[]>([]);
   let filesError = $state('');
   let filesLoading = $state(false);
@@ -59,10 +77,11 @@
   });
 
   $effect(() => {
-    if (!navigatorOpen) return;
+    if (!navigatorOpen || !commitId || tool) return;
     const client = new BranchworkClient(checkoutId);
     const id = commitId;
     const selectedParent = parent;
+    const selectedBase = base;
     const key = filesKey;
     retry;
     const cached = loadedFiles.get(key);
@@ -80,7 +99,7 @@
     async function loadFiles() {
       const entries: ChangedFile[] = [];
       for (let page = 0; !disposed; page++) {
-        const job = client.readCommitFiles(id, { filePage: page, parent: selectedParent });
+        const job = client.readCommitFiles(id, { filePage: page, parent: selectedParent, base: selectedBase });
         cancel = job.cancel;
         const response = await job.run;
         if (!response.ok) throw new Error(await response.text());
@@ -126,7 +145,7 @@
   function navigateFile(index: number, entries = files) {
     const entry = entries[index];
     if (!entry || entry.path === displayedFile) return;
-    const comparisonEntry = activeTab?.entry ?? { id: commitId, file, parent, oldPath };
+    const comparisonEntry = activeTab?.entry ?? { id: commitId, file, parent, oldPath, base, labels };
     const reviewFile = entry.path === file && entry.oldPath === oldPath ? null : { path: entry.path, oldPath: entry.oldPath };
     rememberReviewFile(checkoutId, activeKey, reviewFile);
     onlocationchange?.(comparisonEntry, reviewFile);
@@ -140,7 +159,7 @@
 
   $effect(() => {
     checkoutId;
-    overlay?.querySelector<HTMLButtonElement>('button[aria-label="Close diff"]')?.focus();
+    overlay?.querySelector<HTMLButtonElement>('button[aria-label="Close diff"], button[aria-label="Close editor"]')?.focus();
   });
 
   $effect(() => {
@@ -160,18 +179,36 @@
   }
 
   function selectTab(index: number) {
-    const entry = tabs[index].entry;
-    const previousKey = activeKey;
+    const item = strip[index];
+    if (item.tool) {
+      toolTabs.activate(checkoutId, item.key);
+      void focusActiveTab();
+      return;
+    }
+    const entry = item.diff.entry;
+    const previousKey = tool ? '' : activeKey;
+    toolTabs.activate(checkoutId, null);
     openDiffTab(checkoutId, entry);
     notifyTabChange(entry, previousKey);
     void focusActiveTab();
   }
 
   function closeTab(key: string) {
+    if (tools.some(entry => entry.key === key)) {
+      // Closing the last tool tab returns to the diff, or closes the editor when there is none.
+      if (!toolTabs.close(checkoutId, key) && !commitId) onclose();
+      else void focusActiveTab();
+      return;
+    }
     const previousKey = activeKey;
     const entry = closeDiffTab(checkoutId, key);
     if (entry) {
-      notifyTabChange(entry, previousKey);
+      if (!tool) notifyTabChange(entry, previousKey);
+      void focusActiveTab();
+    } else if (tool) {
+      void focusActiveTab();
+    } else if (tools.length) {
+      toolTabs.activate(checkoutId, tools.at(-1)!.key);
       void focusActiveTab();
     } else onclose();
   }
@@ -187,29 +224,30 @@
   function handleTabKey(event: KeyboardEvent, index: number) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
     switch (event.key) {
-      case 'ArrowLeft': selectTab((index + tabs.length - 1) % tabs.length); break;
-      case 'ArrowRight': selectTab((index + 1) % tabs.length); break;
+      case 'ArrowLeft': selectTab((index + strip.length - 1) % strip.length); break;
+      case 'ArrowRight': selectTab((index + 1) % strip.length); break;
       case 'Home': selectTab(0); break;
-      case 'End': selectTab(tabs.length - 1); break;
-      case 'Delete': closeTab(tabs[index].key); break;
+      case 'End': selectTab(strip.length - 1); break;
+      case 'Delete': closeTab(strip[index].key); break;
       default: return;
     }
     event.preventDefault();
   }
 
   $effect(() => {
+    if (!commitId || tool) return;
     const controller = new AbortController();
     patch = '';
     error = '';
     loading = true;
     const client = new BranchworkClient(checkoutId);
-    before = parent;
-    if (!parent) {
+    before = parent ?? base;
+    if (!before) {
       void client.getCommitParents(commitId, false, controller.signal)
         .then(value => { if (!controller.signal.aborted) before = value.parents[0]; })
         .catch(() => {});
     }
-    void client.getCommitDiff(commitId, displayedFile, { parent, oldPath: displayedOldPath }, controller.signal)
+    void client.getCommitDiff(commitId, displayedFile, { parent, base, oldPath: displayedOldPath }, controller.signal)
       .then(value => { if (!controller.signal.aborted) patch = value; })
       .catch(cause => { if (!controller.signal.aborted) error = cause instanceof Error ? cause.message : String(cause); })
       .finally(() => { if (!controller.signal.aborted) loading = false; });
@@ -239,14 +277,17 @@
       </div>
     {/if}
     <div class="diff-tab-list" role="tablist" aria-label="Commit diffs" bind:this={tabList}>
-      {#each tabs as tab, index (tab.key)}
+      {#each strip as item, index (item.key)}
+        {#if item.diff}
+        {@const tab = item.diff}
         {@const tabFile = review.filesByTab[tab.key]?.path ?? tab.entry.file}
-        {@const name = `${tabFile} at ${tab.entry.id.slice(0, 7)}${tab.entry.parent ? ` against ${tab.entry.parent.slice(0, 7)}` : ''}`}
+        {@const name = tab.entry.labels ? `${tabFile} · ${tab.entry.labels[0]} → ${tab.entry.labels[1]}`
+          : `${tabFile} at ${tab.entry.id.slice(0, 7)}${tab.entry.parent ? ` against ${tab.entry.parent.slice(0, 7)}` : ''}`}
         <ActionContextMenu label={name} items={[
           { label: 'Pin tab', disabled: tab.pinned, action: () => pinTab(tab) },
           { label: 'Close tab', action: () => closeTab(tab.key) },
           { label: 'Close other tabs', disabled: tabs.length < 2, action: () => closeAround(tab.key, 'others') },
-          { label: 'Close tabs to the right', disabled: index === tabs.length - 1, action: () => closeAround(tab.key, 'right') },
+          { label: 'Close tabs to the right', disabled: index >= tabs.length - 1, action: () => closeAround(tab.key, 'right') },
         ]}>
           <div class="diff-tab" class:current={index === selected} role="presentation">
             <button type="button" id={`${uid}-tab-${index}`} role="tab" aria-controls={`${uid}-panel`}
@@ -257,16 +298,45 @@
               onauxclick={(event) => { if (event.button === 1) { event.preventDefault(); closeTab(tab.key); } }}>
               {#if tab.pinned}<Pin size={12} aria-hidden="true" />{/if}
               <span>{tabFile.slice(tabFile.lastIndexOf('/') + 1)}</span>
-              <code>{tab.entry.id.slice(0, 7)}</code>
+              <code>{tab.entry.labels ? `${tab.entry.labels[0]}…${tab.entry.labels[1]}` : tab.entry.id.slice(0, 7)}</code>
             </button>
             <button type="button" class="close-tab" tabindex={index === selected ? 0 : -1}
               aria-label={`Close ${name}`} title={`Close ${name}`} onclick={() => closeTab(tab.key)}><X size={13} /></button>
           </div>
         </ActionContextMenu>
+        {:else if item.tool}
+        {@const name = toolTabTitle(item.tool)}
+        <ActionContextMenu label={name} items={[{ label: 'Close tab', action: () => closeTab(item.key) }]}>
+          <div class="diff-tab" class:current={index === selected} role="presentation">
+            <button type="button" id={`${uid}-tab-${index}`} role="tab" aria-controls={`${uid}-panel`}
+              aria-selected={index === selected} tabindex={index === selected ? 0 : -1} aria-label={name} title={name}
+              onclick={() => selectTab(index)} onkeydown={(event) => handleTabKey(event, index)}
+              onmousedown={(event) => { if (event.button === 1) event.preventDefault(); }}
+              onauxclick={(event) => { if (event.button === 1) { event.preventDefault(); closeTab(item.key); } }}>
+              <span>{name}</span>
+            </button>
+            <button type="button" class="close-tab" tabindex={index === selected ? 0 : -1}
+              aria-label={`Close ${name}`} title={`Close ${name}`} onclick={() => closeTab(item.key)}><X size={13} /></button>
+          </div>
+        </ActionContextMenu>
+        {/if}
       {/each}
     </div>
+    {#if tool}<div class="strip-tools"><IconButton label="Close editor" size="sm" onclick={onclose}><X size={15} /></IconButton></div>{/if}
   </div>
   <div class="diff-tab-panel" id={`${uid}-panel`} role="tabpanel" aria-labelledby={`${uid}-tab-${selected}`}>
+    <!-- Tool tabs stay mounted while the editor is open, so switching tabs keeps a conflict draft or a tree position. -->
+    {#each tools as entry (entry.key)}
+      <div class="tool-panel" hidden={entry.key !== tool?.key}>
+        {#key entry.kind === 'stash' ? `stash:${entry.id ?? ''}` : entry.key}
+          {#if entry.kind === 'tree'}<RevisionTreeTab {checkoutId} initialRef={entry.ref} {oninspect} />
+          {:else if entry.kind === 'lines'}<LineInspectionTab {checkoutId} target={entry.target} oncommit={(id) => oncommit?.(id)} />
+          {:else if entry.kind === 'conflict'}<ConflictTab {checkoutId} file={entry.file} onclose={() => closeTab(entry.key)} />
+          {:else}<StashTab initial={entry.id} />{/if}
+        {/key}
+      </div>
+    {/each}
+    {#if !tool}
     {#if navigatorOpen}
       <aside class="review-files" aria-label="Changed files" id={`${uid}-review-files`}>
         <header>
@@ -294,7 +364,7 @@
       </aside>
     {/if}
     <DiffViewer {patch} file={displayedFile} {error} {loading} {readingKey} readonly inspectBefore={Boolean(before)}
-      beforeLabel={before ? before.slice(0, 7) : 'Before'} afterLabel={commitId.slice(0, 7)}
+      beforeLabel={labels?.[0] ?? (before ? before.slice(0, 7) : 'Before')} afterLabel={labels?.[1] ?? commitId.slice(0, 7)}
       oninspect={(side, start, end) => {
         const ref = side === 'before' ? before : commitId;
         if (ref) oninspect({ ref, path: side === 'before' ? displayedOldPath ?? displayedFile : displayedFile, start, end });
@@ -310,6 +380,7 @@
         <IconButton label="Close diff" onclick={onclose}><X size={16} /></IconButton>
       {/snippet}
     </DiffViewer>
+    {/if}
   </div>
 </div>
 
@@ -353,6 +424,9 @@
   .close-tab { display: grid; flex: none; place-items: center; width: 23px; height: 23px; margin-right: 4px; border-radius: 3px; }
   .close-tab:hover, .diff-tab:not(.current):hover { background: var(--color-raised); }
   .diff-tab-panel { display: flex; flex: 1; min-width: 0; min-height: 0; }
+  .tool-panel[hidden] { display: none; }
+  .tool-panel { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+  .strip-tools { display: flex; flex: none; align-items: center; padding-inline: 4px; border-left: 1px solid var(--color-line); }
   .review-files { display: flex; flex-direction: column; flex: 0 0 min(30%, 300px); min-width: 0; background: var(--color-panel); border-right: 1px solid var(--color-line); font-size: 13px; }
   .review-files header, .review-controls { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--color-line); }
   .review-files header span, .review-files p { color: var(--color-muted); }

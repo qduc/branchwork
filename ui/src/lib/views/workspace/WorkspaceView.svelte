@@ -14,9 +14,7 @@
   import RepoCard from './RepoCard.svelte';
   import WelcomeCard from './WelcomeCard.svelte';
   import ManageReposSidebar from './ManageReposSidebar.svelte';
-  import SampleRepoModal from '../../modals/SampleRepoModal.svelte';
   let { onswitch, begincheckout }: { onswitch: () => void; begincheckout: () => (id: string) => void } = $props();
-  let sampleOpen = $state(false);
   let live = true;
   let repoList = $state<HTMLUListElement>();
   onMount(() => { void workspaceStore.load(); });
@@ -123,7 +121,7 @@
       {:else if workspaceStore.loading}
         <p class="empty-inline" role="status">Loading repositories…</p>
       {:else if workspaceStore.canAdd}
-        <WelcomeCard onopen={openFolder} onclone={openClone} onsample={() => { begincheckout(); sampleOpen = true; }} />
+        <WelcomeCard onopen={openFolder} onclone={openClone} {begincheckout} />
       {:else}
         <p class="empty-inline">No saved repositories.</p>
       {/if}
@@ -141,7 +139,6 @@
     {/if}
   </footer>
 </div>
-<SampleRepoModal bind:open={sampleOpen} begincheckout={begincheckout} />
 
 <style>
   .project-launcher {

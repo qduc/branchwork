@@ -1,11 +1,10 @@
 <script lang="ts">
   import { BranchworkClient, type CheckoutRevision, type DiscardHunkSnapshot } from '../../api/client';
   import { tick } from 'svelte';
-  import { Maximize2 } from '@lucide/svelte';
+  import { Maximize2, Minimize2 } from '@lucide/svelte';
   import { checkoutStore } from '../../stores/checkout.svelte';
   import { preferences } from '../../stores/preferences.svelte';
   import IconButton from '../../components/ui/IconButton.svelte';
-  import Modal from '../../components/ui/Modal.svelte';
   import SplitPanes from '../../components/ui/SplitPanes.svelte';
   import ChangedFilesPane from './ChangedFilesPane.svelte';
   import CommitComposer from './CommitComposer.svelte';
@@ -13,17 +12,11 @@
   import DiscardConfirmModal from '../../modals/DiscardConfirmModal.svelte';
   import DiscardHunkModal from '../../modals/DiscardHunkModal.svelte';
   import DeleteUntrackedModal from '../../modals/DeleteUntrackedModal.svelte';
-  import FilePatchExportModal from '../../modals/FilePatchExportModal.svelte';
 
   let { onaction, openLocalDiff = $bindable() }: { onaction: (action: string) => void; openLocalDiff?: () => void } = $props();
   let discard = $state.raw<{ client: BranchworkClient; snapshot: DiscardHunkSnapshot; subtitle: string }>();
   let discardFiles = $state.raw<{ checkout: string; paths: string[] }>();
   let deleting = $state.raw<{ client: BranchworkClient; revision: CheckoutRevision; paths: string[] }>();
-  let exporting = $state.raw<{
-    client: BranchworkClient;
-    paths: Record<'staged' | 'unstaged' | 'working', string[]>;
-    initialArea: 'staged' | 'unstaged';
-  }>();
   let reviewArea = $state<'staged' | 'partial' | null>(null);
   let reviewQuery = $state('');
   const savedQuery = $derived((preferences.checkoutState[checkoutStore.id] as { changesFilter?: unknown } | undefined)?.changesFilter);
@@ -34,6 +27,20 @@
   let pending = $state(false);
   let expanded = $state(false);
   let expandedOpener: HTMLElement | undefined;
+  let maximized = $state<HTMLDivElement>();
+  $effect(() => {
+    const region = maximized;
+    if (!region) return;
+    // Escape inside the maximized diff restores the split.
+    const restore = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void closeExpanded();
+    };
+    region.addEventListener('keydown', restore);
+    return () => region.removeEventListener('keydown', restore);
+  });
   let previousPreview = $state<{ patch: string; file: string; staged: boolean }>();
   const untracked = $derived(checkoutStore.status?.untracked?.includes(checkoutStore.selectedFile));
   const editingLocked = $derived(pending || checkoutStore.busy || !!checkoutStore.action?.operation);
@@ -53,6 +60,8 @@
     if (expanded || (!previewVisible && !showPrevious)) return;
     expandedOpener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     expanded = true;
+    // Focus moves into the maximized diff so Escape and the toolbar work from the keyboard.
+    void tick().then(() => document.querySelector<HTMLElement>('#expandedWorktreeDiff [aria-label="Restore diff"]')?.focus());
   }
 
   async function closeExpanded() {
@@ -82,7 +91,6 @@
     discard = undefined;
     discardFiles = undefined;
     deleting = undefined;
-    exporting = undefined;
     reviewArea = null;
     reviewQuery = '';
     expanded = false;
@@ -146,21 +154,12 @@
     };
   }
 
-  function exportPatch(paths: string[], initialArea: 'staged' | 'unstaged') {
-    const { id, changedFiles } = checkoutStore;
-    const staged = new Set(changedFiles.filter(file => file.staged).map(file => file.path));
-    const unstaged = new Set(changedFiles.filter(file => !file.staged && !file.conflicts).map(file => file.path));
-    exporting = {
-      client: new BranchworkClient(id),
-      paths: { staged: paths.filter(path => staged.has(path)), unstaged: paths.filter(path => unstaged.has(path)), working: paths },
-      initialArea
-    };
-  }
 
 </script>
 
 {#snippet expandButton()}
-  <IconButton label="Expand diff" onclick={expandDiff}><Maximize2 size={15} /></IconButton>
+  {#if expanded}<IconButton label="Restore diff" onclick={closeExpanded}><Minimize2 size={15} /></IconButton>
+  {:else}<IconButton label="Expand diff" onclick={expandDiff}><Maximize2 size={15} /></IconButton>{/if}
 {/snippet}
 
 {#snippet preview()}
@@ -171,7 +170,7 @@
     </div>
     <DiffViewer patch={showPrevious.patch} file={showPrevious.file} readonly
       beforeLabel={showPrevious.staged ? 'HEAD' : 'Index'} afterLabel={showPrevious.staged ? 'Index' : 'Working tree'}
-      toolbarTail={expanded ? undefined : expandButton} />
+      toolbarTail={expandButton} />
   {:else if previewVisible}
     <DiffViewer
       patch={checkoutStore.activePatch}
@@ -183,7 +182,7 @@
       onstage={editingLocked ? undefined : (hunk) => checkoutStore.selectedArea === 'staged' ? checkoutStore.unstageHunk(hunk) : checkoutStore.stageHunk(hunk)}
       ondiscard={untracked || editingLocked ? undefined : reviewDiscard}
       onstagelines={editingLocked ? undefined : (hunk, lines) => checkoutStore.stageLines(hunk, lines)}
-      toolbarTail={expanded ? undefined : expandButton}
+      toolbarTail={expandButton}
     />
   {:else}
     <p class="preview-empty">Select a shown file to preview its changes.</p>
@@ -194,7 +193,7 @@
   <SplitPanes storageKey="changes" initial={310} horizontal>
     {#snippet first()}<div class="changes-stack" bind:this={filesPane}>
       <ChangedFilesPane {onaction} ondelete={reviewDelete} ondiscard={(paths) => discardFiles = { checkout: checkoutStore.id, paths }}
-        onexport={exportPatch} onexpand={expandDiff} onselect={() => previousPreview = undefined}
+        onexpand={expandDiff} onselect={() => previousPreview = undefined}
         onkeeppreview={(preview) => previousPreview = preview}
         {visibleFiles} bind:query={() => query, setQuery} bind:reviewArea bind:pending />
       {#if !checkoutStore.action?.operation}<CommitComposer {onaction} {pending} onreviewstaged={reviewStaged} />{/if}
@@ -205,13 +204,13 @@
       </div>
     {/snippet}
   </SplitPanes>
+  <!-- Maximizing covers the file list in place; the list and the commit draft stay mounted underneath. -->
+  {#if expanded}
+    <div id="expandedWorktreeDiff" class="worktree-diff maximized" role="region" aria-label="Maximized diff" bind:this={maximized}>
+      {@render preview()}
+    </div>
+  {/if}
 </section>
-
-{#if expanded}
-  <Modal id="expandedWorktreeDiff" title="Expanded diff" size="fullscreen" open={expanded} onclose={closeExpanded}>
-    <div class="worktree-diff">{@render preview()}</div>
-  </Modal>
-{/if}
 
 {#if discard && discard.client.checkout === checkoutStore.id}
   {@const review = discard}
@@ -234,13 +233,11 @@
   .preview-empty { padding: 12px; margin: 0; color: var(--color-muted); }
   .snapshot-banner { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; color: var(--color-muted); font-size: 12px; }
   .snapshot-banner button { color: var(--color-accent); }
-  :global(#expandedWorktreeDiff .modal-body) { flex: 1; min-height: 0; padding: 0; }
+  .changes-view { position: relative; }
+  .maximized { position: absolute; inset: 0; z-index: 5; background: var(--color-bg); }
 </style>
 {#if deleting && deleting.client.checkout === checkoutStore.id}
   {@const review = deleting}
   <DeleteUntrackedModal {...review} onclose={() => { if (deleting === review) deleting = undefined; }} />
 {/if}
-{#if exporting && exporting.client.checkout === checkoutStore.id}
-  {@const review = exporting}
-  <FilePatchExportModal {...review} onclose={() => { if (exporting === review) exporting = undefined; }} />
-{/if}
+

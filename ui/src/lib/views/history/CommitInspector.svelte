@@ -3,6 +3,8 @@
   import { savedInspector, type InspectorState } from '../../stores/historySession';
   import { copyText } from '../../clipboard';
   import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
+  import { commitActions } from '../../git/commitActions';
+  import { checkoutStore } from '../../stores/checkout.svelte';
   import { FileCode2, Copy, MoreHorizontal, FolderSearch } from '@lucide/svelte';
   import type { CommitRow, PagedFilesResponse } from '../../types/git';
   import { BranchworkClient } from '../../api/client';
@@ -150,7 +152,11 @@
           <div class="commit-tools">
             <span class="hash">{selected.id.slice(0, 12)}</span>
             <IconButton label="Copy commit ID" size="sm" onclick={copy}><Copy size={14} /></IconButton>
-            <IconButton label="Commit actions" size="sm" onclick={() => onaction('commit-actions')}><MoreHorizontal size={15} /></IconButton>
+            <ActionContextMenu label="Commit actions" items={commitActions(selected.id, checkoutStore.status?.head, onaction)}>
+              {#snippet children(openAt)}
+                <IconButton label="Commit actions" size="sm" onclick={(event) => openAt(event.currentTarget as HTMLElement)}><MoreHorizontal size={15} /></IconButton>
+              {/snippet}
+            </ActionContextMenu>
           </div>
           <h2>{selected.subject}</h2>
           <div class="commit-meta">{selected.author} · {new Date(selected.date).toLocaleString()}</div>

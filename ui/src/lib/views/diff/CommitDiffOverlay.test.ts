@@ -180,3 +180,74 @@ it('closes tabs relative to a background tab using its keyboard context menu', a
   expect(background.getAttribute('aria-selected')).toBe('true');
   expect(document.activeElement).toBe(background);
 });
+
+it('opens a comparison tab with its file list, labelled sides and requests against the chosen base', async () => {
+  const checkout = 'comparison-tab';
+  const comparison: CommitDiffEntry = { id: 'c'.repeat(40), base: 'b'.repeat(40), file: 'src/first.ts', labels: ['main', 'origin/topic'] };
+  const request = vi.fn(async (path: string) => {
+    const url = new URL(path, window.location.origin);
+    if (url.pathname.endsWith('/files')) return Response.json({ files: [{ path: 'src/first.ts', status: 'M' }, { path: 'src/second.ts', status: 'A' }], pages: 1 });
+    return new Response('diff --git a/src/first.ts b/src/first.ts\n@@ -1 +1 @@\n-old\n+new\n');
+  });
+  vi.stubGlobal('fetch', request);
+  openDiffTab(checkout, comparison);
+  render(CommitDiffOverlay, {
+    checkoutId: checkout, commitId: comparison.id, file: comparison.file, base: comparison.base, labels: comparison.labels,
+    onclose: vi.fn(), oninspect: vi.fn(),
+  });
+
+  expect(screen.getByRole('tab', { name: 'src/first.ts · main → origin/topic, preview' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: /src\/second\.ts/ }), 'A comparison opens with its changed files listed').toBeTruthy();
+  await waitFor(() => expect(request.mock.calls.some(([path]) => String(path).includes('/diff'))).toBe(true));
+  for (const [path] of request.mock.calls) {
+    const url = new URL(String(path), window.location.origin);
+    if (url.pathname.endsWith('/files') || url.pathname.endsWith('/diff')) expect(url.searchParams.get('base')).toBe(comparison.base);
+  }
+  expect(screen.getByText('main')).toBeTruthy();
+  expect(screen.getByText('origin/topic')).toBeTruthy();
+});
+
+it('opens tools as tabs beside diffs, keeps their state when switching, and closes back to the diff', async () => {
+  const checkout = 'tool-tabs';
+  const { toolTabs } = await import('../../stores/toolTabs.svelte');
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('op=tree')
+    ? Response.json({ revision: 'a'.repeat(40), nextCursor: null,
+      entries: url.includes('path=src') ? [{ path: 'src/inner.ts', kind: 'blob' }] : [{ path: 'src', kind: 'tree' }] })
+    : new Response('diff --git a/src/first.ts b/src/first.ts\n@@ -1 +1 @@\n-a\n+b\n')));
+  preferences.rememberCheckout(checkout, {});
+  openDiffTab(checkout, first, true);
+  toolTabs.open(checkout, { kind: 'tree', ref: 'main' });
+  const onclose = vi.fn();
+  render(CommitDiffOverlay, {
+    checkoutId: checkout, commitId: first.id, file: first.file,
+    get tool() { return toolTabs.active(checkout); },
+    onclose, oninspect: vi.fn(),
+  });
+
+  const treeTab = screen.getByRole('tab', { name: 'Files at main' });
+  expect(treeTab.getAttribute('aria-selected')).toBe('true');
+  expect(screen.getAllByRole('tab')).toHaveLength(2);
+  expect(document.querySelector('[role=dialog]'), 'The tree is a tab, not a dialog').toBeNull();
+  await fireEvent.click(await screen.findByRole('button', { name: 'src/' }));
+  await screen.findByRole('button', { name: 'src/inner.ts' });
+
+  await fireEvent.click(screen.getByRole('tab', { name: /first\.ts/ }));
+  expect(toolTabs.active(checkout)).toBeNull();
+  await fireEvent.click(screen.getByRole('tab', { name: 'Files at main' }));
+  expect(screen.getByRole('button', { name: 'src/inner.ts' }), 'The tree kept its folder while hidden').toBeTruthy();
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Close Files at main' }));
+  expect(toolTabs.tabs(checkout)).toHaveLength(0);
+  expect(onclose, 'Closing a tool tab returns to the open diff').not.toHaveBeenCalled();
+});
+
+it('closes the editor when the last tool tab closes and no diff is open', async () => {
+  const checkout = 'tool-only';
+  const { toolTabs } = await import('../../stores/toolTabs.svelte');
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ stashes: [] })));
+  toolTabs.open(checkout, { kind: 'stash' });
+  const onclose = vi.fn();
+  render(CommitDiffOverlay, { checkoutId: checkout, get tool() { return toolTabs.active(checkout); }, onclose, oninspect: vi.fn() });
+  await fireEvent.click(screen.getByRole('button', { name: 'Close Stashes' }));
+  expect(onclose).toHaveBeenCalled();
+});

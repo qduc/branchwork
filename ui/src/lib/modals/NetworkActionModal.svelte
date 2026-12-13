@@ -1,7 +1,11 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Modal from '../components/ui/Modal.svelte';
+  import { RefreshCw } from '@lucide/svelte';
   import Button from '../components/ui/Button.svelte';
+  import IconButton from '../components/ui/IconButton.svelte';
+  import Verdict from '../components/ui/Verdict.svelte';
+  import { plural } from '../text';
   import RevisionReview from './RevisionReview.svelte';
   import { BranchworkClient } from '../api/client';
   import { checkoutStore } from '../stores/checkout.svelte';
@@ -43,6 +47,14 @@
   const pushing = $derived(initialAction === 'push' || operation === 'push' || operation === 'push-lease');
   const remoteEndpoint = $derived(pushing ? review?.pushUrl : review?.fetchUrl);
   const currentRef = $derived(checkoutStore.status?.currentRef);
+  const branch = $derived(checkoutStore.status?.branch);
+  const modalTitle = $derived(!branch || !initialAction ? title : initialAction === 'push' ? `Push ${branch}` : `Pull into ${branch}`);
+  const subtitle = $derived([checkoutStore.status?.repo, (review?.oid || checkoutStore.status?.head || '').slice(0, 7)].filter(Boolean).join(' · '));
+  const stale = $derived(!!reviewed && !current);
+  const showReview = $derived(!loading && !stale && !!review?.oid && !!review.upstreamOid && available.length > 0);
+  // Without a usable upstream the only way forward is the remote configuration.
+  const needsRemotes = $derived(!loading && !error && !stale && !(review && available.length) && !!currentRef);
+  const remotesLabel = $derived(review?.publish ? 'Publish branch…' : destination ? 'Open Remotes…' : 'Set upstream…');
 
   $effect(() => {
     const checkout = checkoutStore.id;
@@ -127,38 +139,46 @@
   }
 </script>
 
-<Modal {title} subtitle={`${checkoutStore.status?.repo ?? ''} · ${checkoutStore.status?.branch || 'Detached HEAD'}`} size="xl" bind:open {busy} {error}>
+<Modal title={modalTitle} {subtitle} size={showReview ? 'xl' : 'md'} bind:open {busy} {error}>
   {#if loading}
-    <p role="status">Reviewing branch tracking…</p>
-  {:else if reviewed && !current}
-    <p>The checked-out branch changed. Review the remote action again.</p>
+    <Verdict tone="busy">Reviewing branch tracking…</Verdict>
+  {:else if stale}
+    <Verdict tone="warn">The branch changed. Review again.</Verdict>
   {:else if review && available.length}
-    <p>{initialAction === 'push' ? 'Push to' : initialAction === 'pull' ? 'Pull from' : 'Upstream'} <code>{destination}</code></p>
-    {#if review.counts}
-      <p>{review.counts.ahead} outgoing · {review.counts.behind} incoming as of the last fetch.</p>
-    {:else}
-      <p>Local tip <code>{review.oid.slice(0, 10)}</code>. Fetch to see the upstream tip.</p>
-    {/if}
     {#if initialAction !== 'push'}
       <label>{initialAction === 'pull' ? 'Integration strategy' : 'Remote action'}<select bind:value={operation} disabled={busy}>
         {#if initialAction === 'pull'}<option value="" disabled>Choose an integration strategy</option>{/if}
         {#each available as op (op)}<option value={op}>{labels[op]}</option>{/each}
       </select></label>
     {/if}
-    {#if pushBehind}<p>Integrate the incoming commits or fetch again to check whether the upstream has changed.</p>{/if}
-    {#if operation === 'update'}<p>Fetch and move the local branch forward if its tip is an ancestor of the upstream tip.</p>{/if}
-    {#if operation === 'pull-merge'}<p>Fetch and merge upstream commits into the local branch. Conflicts may require resolution in Local Changes.</p>{/if}
-    {#if operation === 'pull-rebase'}<p>Fetch and replay local commits onto upstream. Replayed commits receive new IDs. Commit or stash tracked changes first.</p>{/if}
-    {#if operation === 'push-lease'}<p>Replace the remote branch at <code>{review.upstreamOid.slice(0, 10)}</code> with <code>{review.oid.slice(0, 10)}</code>.</p>{/if}
+    {#if pushBehind}
+      <Verdict tone="warn">{destination} has {plural(review.counts?.behind ?? 0, 'new commit')}. Pull or fetch first.</Verdict>
+    {:else if operation === 'push-lease'}
+      <Verdict tone="danger">Replace the remote branch at <code>{review.upstreamOid.slice(0, 10)}</code> with <code>{review.oid.slice(0, 10)}</code>.</Verdict>
+    {:else if operation === 'push'}
+      <Verdict tone="ok">Pushes {review.counts?.ahead ? `${plural(review.counts.ahead, 'commit')} ` : ''}to <code>{destination}</code></Verdict>
+    {:else if operation === 'update'}
+      <Verdict tone="ok">Fast-forwards to <code>{destination}</code></Verdict>
+    {:else if operation === 'pull-merge'}
+      <Verdict tone="ok">Merges <code>{destination}</code> into {branch}</Verdict>
+    {:else if operation === 'pull-rebase'}
+      <Verdict tone="warn">Replays local commits onto <code>{destination}</code>
+        {#snippet detail()}They get new IDs. Commit or stash tracked changes first.{/snippet}
+      </Verdict>
+    {:else if operation === 'fetch'}
+      <Verdict tone="ok">Fetches <code>{destination}</code></Verdict>
+    {:else}
+      <Verdict tone="warn">Both sides have new commits. Choose a strategy.</Verdict>
+    {/if}
     {#if reviewed && review.oid}
-      <p class="review-target">{pushing ? 'Source' : initialAction !== 'pull' && operation === 'fetch' ? 'Local branch' : 'Receiving checkout'}
+      <p class="hint review-target">{pushing ? 'Source' : initialAction !== 'pull' && operation === 'fetch' ? 'Local branch' : 'Receiving checkout'}
         <code>{reviewed.ref}</code> · <code>{review.oid.slice(0, 12)}</code><br />
         {pushing ? 'Destination' : 'Remote branch'} <code>{review.remote}</code> · <code>refs/heads/{review.branch}</code>
-        {#if review.upstreamOid} · <code>{review.upstreamOid.slice(0, 12)}</code>{/if}
+        {#if review.upstreamOid} · <code>{review.upstreamOid.slice(0, 12)}</code>{:else}<br />Upstream tip unknown. Fetch to see it.{/if}
         {#if remoteEndpoint}<code class="endpoint" title={remoteEndpoint}>{remoteEndpoint}</code>{/if}
       </p>
     {/if}
-    {#if reviewed && review.oid && review.upstreamOid}
+    {#if showReview && reviewed}
       {#key [reviewed.checkout, reviewed.ref, review.oid, review.upstreamOid, pushing, operation === 'push-lease'].join('\0')}
         <RevisionReview checkout={reviewed.checkout} local={review.oid} other={review.upstreamOid}
           localLabel={reviewed.ref.replace(/^refs\/heads\//, '')} otherLabel={destination}
@@ -166,27 +186,35 @@
       {/key}
     {/if}
   {:else if !error}
-    {#if !checkoutStore.status?.currentRef}
-      <p>Check out a local branch to continue.</p>
+    {#if !currentRef}
+      <Verdict tone="warn">Check out a local branch first.</Verdict>
     {:else if initialAction === 'push' && review?.publish}
-      <p>Publish this branch from Remotes to set up its upstream.</p>
+      <Verdict tone="warn">{branch} isn't published yet</Verdict>
     {:else if initialAction === 'push' && destination}
-      <p>Check the configuration for <code>{destination}</code> in Remotes. Push requires a remote with a single push destination.</p>
+      <Verdict tone="warn">Can't push to <code>{destination}</code>
+        {#snippet detail()}Push needs a remote with a single push URL.{/snippet}
+      </Verdict>
     {:else if destination}
-      <p>Review the remote configuration for <code>{destination}</code> in Remotes.</p>
+      <Verdict tone="warn">Can't use <code>{destination}</code>
+        {#snippet detail()}Check its configuration in Remotes.{/snippet}
+      </Verdict>
     {:else}
-      <p>Configure an upstream for this branch in Remotes.</p>
+      <Verdict tone="warn">No upstream branch</Verdict>
     {/if}
   {/if}
+  {#snippet utility()}
+    {#if !stale}<IconButton label="Review again" onclick={reviewAgain} disabled={busy || loading}><RefreshCw size={14} /></IconButton>{/if}
+    {#if !needsRemotes}<Button variant="ghost" onclick={onsettings} disabled={busy || loading}>Remotes</Button>{/if}
+    {#if current && review?.current && review.fetch && (initialAction || error)}
+      <Button variant="ghost" onclick={() => run('fetch', true)} disabled={busy || loading}>Fetch &amp; review changes</Button>
+    {/if}
+  {/snippet}
   {#snippet footer()}
     <Button onclick={() => open = false} disabled={busy}>Cancel</Button>
-    <Button onclick={onsettings} disabled={busy || loading}>Remotes</Button>
-    <Button onclick={reviewAgain} disabled={busy || loading}>Review again</Button>
-    {#if current && review?.current && review.fetch && (initialAction || error)}
-      <Button onclick={() => run('fetch', true)} disabled={busy || loading}>Fetch &amp; review changes</Button>
-    {/if}
+    {#if stale}<Button variant="primary" onclick={reviewAgain} disabled={busy || loading}>Review again</Button>{/if}
+    {#if needsRemotes}<Button variant="primary" onclick={onsettings} disabled={busy}>{remotesLabel}</Button>{/if}
     {#if onpull && current && review?.current && initialAction === 'push' && (pushBehind || error)}
-      <Button onclick={onpull} disabled={busy || loading}>Review pull…</Button>
+      <Button variant={canRun ? 'secondary' : 'primary'} onclick={onpull} disabled={busy || loading}>Review pull…</Button>
     {/if}
     <Button variant={operation === 'push-lease' ? 'danger' : 'primary'} onclick={() => { if (canRun && operation) void run(operation); }} disabled={!canRun}>
       {busy ? 'Working…' : initialAction ? title : 'Run action'}

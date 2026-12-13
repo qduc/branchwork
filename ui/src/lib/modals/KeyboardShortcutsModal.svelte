@@ -25,4 +25,4 @@
     ['Keyboard shortcuts', '?']
   ];
 </script>
-<Modal title="Keyboard shortcuts" bind:open size="sm"><dl class="shortcut-list">{#each shortcuts as [label, key]}<div><dt>{label}</dt><dd><kbd>{key}</kbd></dd></div>{/each}</dl></Modal>
+<Modal title="Keyboard shortcuts" bind:open size="sm" popover={true}><dl class="shortcut-list">{#each shortcuts as [label, key]}<div><dt>{label}</dt><dd><kbd>{key}</kbd></dd></div>{/each}</dl></Modal>

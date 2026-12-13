@@ -3,7 +3,7 @@ import { preferences } from './preferences.svelte';
 import type { LogState } from './historySession';
 import type { CommitDiffEntry, DiffReviewFile } from './diffTabs.svelte';
 
-const checkoutViews = ['history', 'changes', 'recovery', 'outgoing', 'incoming', 'remotes'] as const;
+const checkoutViews = ['history', 'changes', 'recovery', 'outgoing', 'incoming', 'remotes', 'worktrees', 'backups'] as const;
 export type CheckoutView = typeof checkoutViews[number];
 export type Route = { page: 'workspace' } | { page: 'checkout'; checkoutId: string; initialView?: CheckoutView };
 
@@ -142,7 +142,7 @@ class Router {
     if (route.page !== 'checkout' || route.checkoutId !== checkoutId) return;
     const current = this.diffEntries.get(this.index);
     if (current && current.entry.id === entry.id && current.entry.file === entry.file &&
-      current.entry.parent === entry.parent && current.entry.oldPath === entry.oldPath &&
+      current.entry.parent === entry.parent && current.entry.oldPath === entry.oldPath && current.entry.base === entry.base &&
       current.file?.path === file?.path && current.file?.oldPath === file?.oldPath) return;
     const destination = { checkoutId, entry, file, returnIndex: current?.returnIndex ?? this.index };
     this.navigate({ ...route, initialView: route.initialView ?? defaultView(checkoutId) }, this.logEntries.get(this.index), false, destination);

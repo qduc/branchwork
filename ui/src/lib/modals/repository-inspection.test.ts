@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import CommitDiffOverlay from '../views/diff/CommitDiffOverlay.svelte';
-import LineInspectionModal from './LineInspectionModal.svelte';
-import RevisionTreeModal from './RevisionTreeModal.svelte';
+import LineInspectionTab from '../views/diff/LineInspectionTab.svelte';
+import RevisionTreeTab from '../views/diff/RevisionTreeTab.svelte';
 
 const revision = 'a'.repeat(40);
 const parent = 'b'.repeat(40);
@@ -31,7 +31,7 @@ it('keeps a nested tree search and its cursor pinned to the resolved revision', 
   });
   vi.stubGlobal('fetch', fetcher);
   const oninspect = vi.fn();
-  render(RevisionTreeModal, { open: true, checkoutId, initialRef: 'main', oninspect });
+  render(RevisionTreeTab, { checkoutId, initialRef: 'main', oninspect });
   await fireEvent.click(await screen.findByRole('button', { name: 'src/' }));
   await screen.findByRole('button', { name: 'src/other.txt' });
   await fireEvent.input(screen.getByLabelText('Find files and folders'), { target: { value: 'file' } });
@@ -63,7 +63,7 @@ it('inspects a renamed file on the selected side of its committed diff', async (
   const target = { ref: parent, path: 'old.txt', start: 8, end: 9 };
   expect(oninspect).toHaveBeenCalledWith(target);
 
-  render(LineInspectionModal, { props: { open: true, checkoutId, target, oncommit: vi.fn() } });
+  render(LineInspectionTab, { props: { checkoutId, target, oncommit: vi.fn() } });
   await fireEvent.click(screen.getByRole('button', { name: 'Show blame' }));
   expect(await screen.findByText('Line 8 · Author · Change')).toBeTruthy();
   expect(fetcher.mock.calls[1][0]).toBe(`/r/linked/api/inspect?op=blame&ref=${parent}&path=old.txt&start=8&end=9`);

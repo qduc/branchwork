@@ -29,7 +29,7 @@
     }
   }
 </script>
-<Modal title="Switch repository" bind:open size="md" {busy} {error}>
+<Modal title="Switch repository" bind:open size="md" popover={true} {busy} {error}>
   <label class="command-search"><Search size={15} /><input bind:value={query} placeholder="Search saved repositories…" aria-label="Search saved repositories" /></label>
   <div class="repo-switch-results" role="listbox">{#each repos as repo}<button role="option" aria-selected={router.route.page === 'checkout' && router.route.checkoutId === repo.id} disabled={busy || Boolean(repo.error)} onclick={() => { oncheckout(repo.id); open = false; }}><span><strong>{repo.name}</strong><small>{repo.path}</small></span><em>{repo.branch ?? repo.error ?? ''}</em></button>{:else}<p>No repositories match.</p>{/each}</div>
   {#snippet footer()}<Button onclick={() => { router.workspace(); open = false; }}>Workspace overview</Button>{#if workspaceStore.canAdd}<Button onclick={openRepository}>{#snippet icon()}<FolderOpen size={14} />{/snippet}Open repository…</Button>{/if}{/snippet}

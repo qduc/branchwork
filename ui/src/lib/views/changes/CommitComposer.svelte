@@ -3,6 +3,8 @@
   import { checkoutStore } from '../../stores/checkout.svelte';
   import { preferences } from '../../stores/preferences.svelte';
   import Button from '../../components/ui/Button.svelte';
+  import { BranchworkClient, type CheckoutRevision } from '../../api/client';
+  import { plural } from '../../text';
 
   let { onaction, onreviewstaged, pending = false }: {
     onaction: (action: string) => void;
@@ -20,10 +22,56 @@
     return checkoutStore.changedFiles.filter(file => file.staged && unstaged.has(file.path)).length;
   });
   let error = $state('');
+  /**
+   * Amend is a mode of the composer, as in JetBrains: the field shows the latest commit's
+   * message while the draft for the next commit stays saved untouched.
+   */
+  type Amend = { checkout: string; revision: CheckoutRevision; original: string; count: number; message: string; includeStaged: boolean };
+  let amend = $state<Amend | null>(null);
+  let amendLoading = $state(false);
+  let amendRequest = 0;
+  const amending = $derived(amend?.checkout === checkoutStore.id ? amend : null);
+  const canAmend = $derived(!locked && !!amending?.message.trim() &&
+    (amending.includeStaged || amending.message.trim() !== amending.original.trim()));
   $effect(() => {
     checkoutStore.id;
     error = '';
+    amend = null;
+    amendRequest++;
   });
+
+  async function toggleAmend(on: boolean) {
+    const request = ++amendRequest;
+    error = '';
+    amend = null;
+    if (!on) { amendLoading = false; return; }
+    const { id, status } = checkoutStore;
+    if (!status?.tree || !status.head || status.currentRef === undefined) return;
+    const revision = { tree: status.tree, currentRef: status.currentRef, head: status.head };
+    amendLoading = true;
+    try {
+      const review = await new BranchworkClient(id).previewAmend(revision);
+      if (request === amendRequest && checkoutStore.id === id) {
+        amend = { checkout: id, revision, original: review.message, count: review.count, message: review.message, includeStaged: review.count > 0 };
+      }
+    } catch (cause) {
+      if (request === amendRequest) error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      if (request === amendRequest) amendLoading = false;
+    }
+  }
+
+  async function saveAmend() {
+    const current = amending;
+    if (!current || !canAmend) return;
+    error = '';
+    try {
+      await checkoutStore.commit(current.message, { checkout: current.checkout, revision: current.revision, mode: current.includeStaged ? '1' : 'message' });
+      if (amend === current) amend = null;
+    } catch (cause) {
+      if (checkoutStore.id === current.checkout) error = cause instanceof Error ? cause.message : String(cause);
+    }
+  }
 
   function restoreCursor(node: HTMLTextAreaElement, checkout: string) {
     const cursor = (preferences.checkoutState[checkout] as { draftCursor?: unknown } | undefined)?.draftCursor;
@@ -63,6 +111,10 @@
       {#if lastCommit.previousTip}<button onclick={() => onaction(`show-commit:${lastCommit.previousTip}`)}>View previous tip</button>{/if}
     </div>
   {/if}
+  {#if amending}
+    <textarea id="msg" bind:value={amending.message} aria-label="Amended commit message" aria-describedby="commitHelp"
+      disabled={checkoutStore.busy}></textarea>
+  {:else}
   {#key checkoutStore.id}
     <textarea id="msg" value={message} use:restoreCursor={checkoutStore.id}
       oninput={(event) => {
@@ -70,11 +122,19 @@
         saveCursor(event.currentTarget);
       }}
       onselect={(event) => saveCursor(event.currentTarget)} onblur={(event) => saveCursor(event.currentTarget)}
-      placeholder="Commit message" aria-label="Commit message" aria-describedby="commitHelp" disabled={checkoutStore.busy}></textarea>
+      placeholder="Commit message" aria-label="Commit message" aria-describedby="commitHelp" disabled={checkoutStore.busy || amendLoading}></textarea>
   {/key}
+  {/if}
   <div id="commitError" class="error" role="alert" hidden={!error}>{error}</div>
   <div class="composer-help">
+    {#if amending?.count}
+      <label class="checkbox" id="commitHelp"><input type="checkbox" bind:checked={amending.includeStaged} disabled={locked} />
+        Include {plural(amending.count, 'staged file')}</label>
+    {:else if amending}
+      <span id="commitHelp">Edits the message of {checkoutStore.status?.head?.slice(0, 7)}</span>
+    {:else}
     <span id="commitHelp">{stagedCount} staged {stagedCount === 1 ? 'change' : 'changes'}</span>
+    {/if}
     {#if stagedCount}<button onclick={() => onreviewstaged()}>Review staged</button>{/if}
   </div>
   {#if partialCount}
@@ -84,14 +144,21 @@
     </div>
   {/if}
   <div class="composer-actions">
-    <Button id="commit" variant="primary" disabled={!canCommit} onclick={commit}>
-      {checkoutStore.busy ? 'Committing…' : 'Commit staged'}
-    </Button>
-    {#if checkoutStore.status?.head}
-      <Button variant="ghost" disabled={locked} onclick={() => onaction('amend')}>
-        {#snippet icon()}<History size={14} />{/snippet}
-        {stagedCount ? 'Amend latest…' : 'Edit latest message…'}
+    {#if amending}
+      <Button id="commit" variant="primary" disabled={!canAmend} onclick={saveAmend}>
+        {checkoutStore.busy ? 'Amending…' : amending.includeStaged ? 'Amend commit' : 'Save message'}
       </Button>
+    {:else}
+      <Button id="commit" variant="primary" disabled={!canCommit || amendLoading} onclick={commit}>
+        {checkoutStore.busy ? 'Committing…' : 'Commit staged'}
+      </Button>
+    {/if}
+    {#if checkoutStore.status?.head}
+      <label class="checkbox amend-toggle" title="The previous commit is saved in History backups.">
+        <input type="checkbox" checked={!!amending || amendLoading} disabled={locked}
+          onchange={(event) => toggleAmend(event.currentTarget.checked)} />
+        <History size={13} />Amend
+      </label>
     {/if}
   </div>
 </section>
@@ -132,5 +199,7 @@
   .composer-help button:hover { text-decoration: underline; }
   .composer-actions { justify-content: flex-start; }
   .composer-actions :global(.button) { font-size: 12px; }
+  .amend-toggle { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--color-muted); font-size: 12px; }
+  .composer-help .checkbox { display: inline-flex; align-items: center; gap: 5px; }
   .commit-result { display: inline-flex; align-items: center; gap: 4px; color: var(--color-green); }
 </style>

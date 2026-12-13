@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import Modal from '../components/ui/Modal.svelte';
   import Button from '../components/ui/Button.svelte';
+  import Verdict from '../components/ui/Verdict.svelte';
+  import { plural } from '../text';
   import SearchInput from '../components/ui/SearchInput.svelte';
   import { BranchworkClient } from '../api/client';
   import { checkoutStore } from '../stores/checkout.svelte';
@@ -55,10 +57,10 @@
   }
 </script>
 
-<Modal title="Review stale tracking branches" subtitle={`${checkoutStore.status?.repo ?? ''} · ${initialRemote}`} size="lg" bind:open busy={busy || loading} {error}>
-  <SearchInput bind:value={query} label="Find stale tracking branches" />
+<Modal title="Review stale tracking branches" subtitle={`${checkoutStore.status?.repo ?? ''} · ${initialRemote}`} bind:open busy={busy || loading} {error}>
+  {#if receipt.length}<Verdict tone="ok">Removed {plural(receipt.length, 'tracking reference')}</Verdict>{/if}
   {#if snapshot}
-    <p>{snapshot.refs.length} stale tracking {snapshot.refs.length === 1 ? 'branch' : 'branches'} found.</p>
+    {#if snapshot.refs.length > 8}<SearchInput bind:value={query} label="Find stale tracking branches" />{/if}
     <div class="workflow-list">
       {#each snapshot.refs.filter(item => item.ref.toLowerCase().includes(query.toLowerCase())) as entry (entry.ref)}
         <label>
@@ -66,14 +68,16 @@
           <span><strong>{entry.ref.replace('refs/remotes/', '')}</strong>{#if entry.trackedBy.length}<small>Upstream for {entry.trackedBy.join(', ')}</small>{/if}</span>
         </label>
       {:else}
-        <p class="empty-inline">No stale tracking branches match.</p>
+        <p class="empty-inline">{snapshot.refs.length ? 'No stale tracking branches match.' : `No stale tracking branches on ${initialRemote}.`}</p>
       {/each}
     </div>
-  {/if}
-  {#if receipt.length}<p role="status">Removed {receipt.length} tracking {receipt.length === 1 ? 'reference' : 'references'}.</p>{/if}
+    {#if snapshot.refs.length && !receipt.length}<Verdict tone="info">These branches no longer exist on {initialRemote}</Verdict>{/if}
+  {:else if loading}<Verdict tone="busy">Checking {initialRemote}…</Verdict>{/if}
+  {#snippet utility()}
+    <Button variant="ghost" onclick={load} disabled={busy || loading}>Check remote again</Button>
+  {/snippet}
   {#snippet footer()}
     <Button onclick={() => open = false} disabled={busy}>Close</Button>
-    <Button onclick={load} disabled={busy || loading}>Check remote again</Button>
-    <Button variant="danger" onclick={remove} disabled={busy || loading || !snapshot || !selected.length}>Remove {selected.length || ''} tracking references</Button>
+    <Button variant="danger" onclick={remove} disabled={busy || loading || !snapshot || !selected.length}>Remove {selected.length ? plural(selected.length, 'reference') : 'references'}</Button>
   {/snippet}
 </Modal>

@@ -244,20 +244,28 @@ it('drags between staging groups and keeps the previous diff read-only when requ
   expect(request.mock.calls.filter(([url]) => url.includes('op=unstage-file'))).toHaveLength(1);
 });
 
-it('expands a file diff by double-click or keyboard and returns focus on close', async () => {
+it('maximizes a file diff in place by double-click or keyboard and returns focus on restore', async () => {
   const { request } = openChanges('expand-diff');
   const row = await screen.findByRole('button', { name: 'README.md' });
+  const draft = screen.getByRole('textbox', { name: 'Commit message' }) as HTMLTextAreaElement;
+  await fireEvent.input(draft, { target: { value: 'Keep this draft' } });
   row.focus();
   await fireEvent.dblClick(row);
-  const expanded = screen.getByRole('dialog', { name: 'Expanded diff' });
+  const expanded = screen.getByRole('region', { name: 'Maximized diff' });
+  expect(screen.queryByRole('dialog'), 'Maximizing is not a dialog').toBeNull();
   await waitFor(() => expect(within(expanded).getByText('README.md')).toBeTruthy());
-  await fireEvent.keyDown(within(expanded).getByRole('button', { name: 'Close' }), { key: ' ' });
+  const restore = within(expanded).getByRole('button', { name: 'Restore diff' });
+  await waitFor(() => expect(document.activeElement).toBe(restore));
+  await fireEvent.keyDown(restore, { key: ' ' });
   expect(request.mock.calls.some(([url]) => url.includes('/index?'))).toBe(false);
-  await fireEvent.keyDown(within(expanded).getByRole('button', { name: 'Close' }), { key: 'Escape' });
-  expect(screen.queryByRole('dialog', { name: 'Expanded diff' })).toBeNull();
+  await fireEvent.keyDown(restore, { key: 'Escape' });
+  expect(screen.queryByRole('region', { name: 'Maximized diff' })).toBeNull();
   expect(document.activeElement).toBe(row);
+  expect((screen.getByRole('textbox', { name: 'Commit message' }) as HTMLTextAreaElement).value, 'The draft survives maximizing').toBe('Keep this draft');
   await fireEvent.keyDown(row, { key: 'F4' });
-  expect(screen.getByRole('dialog', { name: 'Expanded diff' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Maximized diff' })).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Restore diff' }));
+  expect(screen.queryByRole('region', { name: 'Maximized diff' })).toBeNull();
 });
 
 it('restores the checkout’s filter and draft cursor after the changes view is reopened', async () => {
@@ -276,4 +284,34 @@ it('restores the checkout’s filter and draft cursor after the changes view is 
   const restored = screen.getByRole('textbox', { name: 'Commit message' }) as HTMLTextAreaElement;
   expect(restored.value).toBe('Keep this draft');
   expect([restored.selectionStart, restored.selectionEnd]).toEqual([5, 9]);
+});
+
+it('amends from the composer and restores the untouched draft afterwards', async () => {
+  const { request } = openChanges('amend-mode');
+  await waitFor(() => expect(checkoutStore.status?.head).toBe('old-tip'));
+  const base = request.getMockImplementation()!;
+  request.mockImplementation(async (path: string, init?: RequestInit) => {
+    const url = new URL(path, window.location.origin);
+    if (url.pathname.endsWith('/commit') && url.searchParams.get('amend') === '1' && !init?.method?.match(/POST/i)) {
+      return Response.json({ message: 'Original subject', paths: ['docs/setup.md'], count: 1 });
+    }
+    return base(path, init);
+  });
+  preferences.setDraft('amend-mode', 'Next commit draft');
+
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'Amend' }));
+  const field = await screen.findByRole('textbox', { name: 'Amended commit message' });
+  expect((field as HTMLTextAreaElement).value).toBe('Original subject');
+  expect(screen.getByRole('checkbox', { name: 'Include 1 staged file' })).toHaveProperty('checked', true);
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'Include 1 staged file' }));
+  expect(screen.getByRole('button', { name: 'Save message' })).toHaveProperty('disabled', true);
+  await fireEvent.input(field, { target: { value: 'Better subject' } });
+  await fireEvent.click(screen.getByRole('button', { name: 'Save message' }));
+
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Commit message' })).toHaveProperty('value', 'Next commit draft'));
+  const apply = request.mock.calls.find(([path, init]) => String(path).includes('/commit') && init?.method?.match(/POST/i));
+  expect(new URL(String(apply![0]), window.location.origin).searchParams.get('amend')).toBe('message');
+  expect(new URL(String(apply![0]), window.location.origin).searchParams.get('head')).toBe('old-tip');
+  expect(String(apply![1]?.body)).toContain('Better subject');
+  preferences.setDraft('amend-mode', '');
 });

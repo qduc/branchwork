@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import Modal from '../components/ui/Modal.svelte';
   import Button from '../components/ui/Button.svelte';
+  import Verdict from '../components/ui/Verdict.svelte';
+  import { plural } from '../text';
   import { BranchworkClient, type CheckoutRevision } from '../api/client';
   import { checkoutStore } from '../stores/checkout.svelte';
   import { toasts } from '../stores/toast.svelte';
@@ -82,28 +84,28 @@
   }
 </script>
 
-<Modal title="Discard local changes" {subtitle} size="lg" bind:open {onclose} {busy} {error}>
-  <p>Discard selected unstaged tracked changes. Staged changes are restored to the working copy when present.</p>
-  {#if !files.length && !error}<p>No tracked files with unstaged changes.</p>{/if}
-  <div class="workflow-list">
-    {#each files as file (file)}
-      <label>
-        <input type="checkbox" value={file} checked={selected.includes(file)} disabled={busy} onchange={(event) => toggle(file, event.currentTarget.checked)} />
-        <span><code>{file}</code></span>
-      </label>
-    {/each}
-  </div>
-  {#if loading}<p>Reviewing selected files…</p>{/if}
-  {#if review}
-    <ul>
-      {#each review.result.files as file (file.path)}
-        <li><code>{file.path}</code> · {file.status} · {file.restoreFrom === 'staged' ? 'Restore staged version' : `Restore ${review.result.head || 'HEAD'}`}</li>
+<Modal title="Discard local changes" {subtitle} bind:open {onclose} {busy} {error}>
+  {#if files.length}
+    <div class="workflow-list confirm-list">
+      {#each files as file (file)}
+        {@const reviewed = review?.result.files.find(entry => entry.path === file)}
+        <label>
+          <input type="checkbox" value={file} checked={selected.includes(file)} disabled={busy} onchange={(event) => toggle(file, event.currentTarget.checked)} />
+          <code>{file}</code>
+          {#if reviewed?.restoreFrom === 'staged'}<span class="row-tag" title="Restores the staged version">keeps staged</span>{/if}
+        </label>
       {/each}
-    </ul>
-    <p class="muted">Git cannot undo this discard. Save a stash first if you need a recovery copy.</p>
+    </div>
+  {/if}
+  {#if loading}<Verdict tone="busy">Reviewing…</Verdict>
+  {:else if !files.length && !error}<Verdict tone="info">No tracked files with unstaged changes</Verdict>
+  {:else if review}
+    <Verdict tone="danger">This can't be undone
+      {#snippet detail()}Stash first to keep a copy.{/snippet}
+    </Verdict>
   {/if}
   {#snippet footer()}
     <Button onclick={onclose} disabled={busy}>Cancel</Button>
-    <Button onclick={discard} variant="danger" disabled={busy || loading || !review}>Discard selected changes</Button>
+    <Button onclick={discard} variant="danger" disabled={busy || loading || !review}>Discard {plural(selected.length, 'file')}</Button>
   {/snippet}
 </Modal>
