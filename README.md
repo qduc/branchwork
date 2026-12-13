@@ -77,7 +77,7 @@ For frontend development, `pnpm -C ui run dev` starts Vite with API proxying to 
 
 ### Desktop validation
 
-The Desktop validation workflow installs the locked frontend dependencies, checks and tests the frontend, builds `ui/dist/`, and runs the Git backend tests on Linux, macOS, and Windows. Its Linux job also drives the WebKitGTK app, including the OS folder picker and keyboard shortcuts. To run that check locally on Linux, install WebKitWebDriver, Xvfb, xdotool, and `dbus-run-session`.
+The Desktop validation workflow installs the locked frontend dependencies, checks and tests the frontend, builds `ui/dist/`, and runs the Git backend tests on Linux, macOS, and Windows. Its Linux job also launches the WebKitGTK app and checks the native layer only: the window and webview, the IPC bridge, the GTK folder pickers, the **Ctrl+O** menu accelerator, and the window size, saved repositories and recents a relaunch restores. It never reads the app's DOM, so UI changes don't break it; UI behavior is covered by the frontend tests. To run that check locally on Linux, install WebKitWebDriver, Xvfb, xdotool, and `dbus-run-session`.
 
     cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
     dbus-run-session -- python3 tests/native_linux_smoke.py
