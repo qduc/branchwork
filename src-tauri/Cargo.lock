@@ -282,7 +282,7 @@ dependencies = [
 
 [[package]]
 name = "branchwork"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "git-workbench",
  "serde",
@@ -1249,7 +1249,7 @@ dependencies = [
 
 [[package]]
 name = "git-workbench"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "glib"
