@@ -89,9 +89,10 @@ This comparison covers the Git Log commit menu and the branches popup/tree in In
 
 ## Additional review and bulk actions
 
+- Browse tree, line inspection and stash previews open as tabs beside diff tabs. In Local Changes, **Expand diff** (or F4, or a double-click) maximizes the diff in place; Escape restores it.
 - Text diffs support line blame and history, and a regular worktree file can stage or unstage selected changes in one hunk.
 - In Local Changes, turn on **Amend** to edit the latest local commit and save its previous tip as a backup. Clear **Include staged files** to edit only the message and keep the staged files for the next commit. Turning Amend off restores your draft.
-- The conflict editor compares Git’s three versions and can take either side or both per recognized conflict block. Regular modify/delete conflicts have an explicit deletion action.
+- The conflict editor opens as a tab beside diff tabs. It compares Git’s three versions and can take either side or both per recognized conflict block. Regular modify/delete conflicts have an explicit deletion action.
 - The Remotes view lists URLs, starts fetches, configures upstreams, and reviews stale local tracking refs before removal.
 - **Publish branch…** creates the checked-out branch on the selected remote and configures upstream tracking. If the branch already exists, **Review existing upstream…** carries the branch and remote into Remotes, where you can fetch and confirm tracking. Publishing requires a single push destination and a standard branch fetch mapping.
 - A local branch’s Remote actions can switch to it and fast-forward from upstream, or switch and replay its local commits with rebase.

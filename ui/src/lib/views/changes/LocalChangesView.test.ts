@@ -244,20 +244,28 @@ it('drags between staging groups and keeps the previous diff read-only when requ
   expect(request.mock.calls.filter(([url]) => url.includes('op=unstage-file'))).toHaveLength(1);
 });
 
-it('expands a file diff by double-click or keyboard and returns focus on close', async () => {
+it('maximizes a file diff in place by double-click or keyboard and returns focus on restore', async () => {
   const { request } = openChanges('expand-diff');
   const row = await screen.findByRole('button', { name: 'README.md' });
+  const draft = screen.getByRole('textbox', { name: 'Commit message' }) as HTMLTextAreaElement;
+  await fireEvent.input(draft, { target: { value: 'Keep this draft' } });
   row.focus();
   await fireEvent.dblClick(row);
-  const expanded = screen.getByRole('dialog', { name: 'Expanded diff' });
+  const expanded = screen.getByRole('region', { name: 'Maximized diff' });
+  expect(screen.queryByRole('dialog'), 'Maximizing is not a dialog').toBeNull();
   await waitFor(() => expect(within(expanded).getByText('README.md')).toBeTruthy());
-  await fireEvent.keyDown(within(expanded).getByRole('button', { name: 'Close' }), { key: ' ' });
+  const restore = within(expanded).getByRole('button', { name: 'Restore diff' });
+  await waitFor(() => expect(document.activeElement).toBe(restore));
+  await fireEvent.keyDown(restore, { key: ' ' });
   expect(request.mock.calls.some(([url]) => url.includes('/index?'))).toBe(false);
-  await fireEvent.keyDown(within(expanded).getByRole('button', { name: 'Close' }), { key: 'Escape' });
-  expect(screen.queryByRole('dialog', { name: 'Expanded diff' })).toBeNull();
+  await fireEvent.keyDown(restore, { key: 'Escape' });
+  expect(screen.queryByRole('region', { name: 'Maximized diff' })).toBeNull();
   expect(document.activeElement).toBe(row);
+  expect((screen.getByRole('textbox', { name: 'Commit message' }) as HTMLTextAreaElement).value, 'The draft survives maximizing').toBe('Keep this draft');
   await fireEvent.keyDown(row, { key: 'F4' });
-  expect(screen.getByRole('dialog', { name: 'Expanded diff' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Maximized diff' })).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Restore diff' }));
+  expect(screen.queryByRole('region', { name: 'Maximized diff' })).toBeNull();
 });
 
 it('restores the checkout’s filter and draft cursor after the changes view is reopened', async () => {

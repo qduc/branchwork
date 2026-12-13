@@ -52,7 +52,7 @@ A blocking dialog is reserved for consequential decisions: rewriting history, pu
 - **Show evidence only when it can be acted on.** The commit and diff review appears once the action could run.
 - **Emphasize exactly one action.** The footer's right side holds Cancel and the main action. Utilities such as refresh, Remotes or Fetch sit on the left as quiet controls. While the main action is blocked, it stays in place, plainly disabled, and the step that resolves the blocker carries the emphasis.
 - **Open quick choices beside their control.** Switchers, short inputs and preferences open as popovers anchored to the button that opened them. They have no backdrop, close with Escape or a click outside, and return focus to the opener. Menus replace dialogs that only listed commands.
-- **Browse and manage in place.** Comparisons open as diff tabs. Remotes, incoming and outgoing commits, worktrees and history backups are checkout views, so the user keeps the rest of the checkout in reach.
+- **Browse and manage in place.** Comparisons, revision trees, line inspection, conflicts and stash previews open as tabs beside diff tabs. Remotes, incoming and outgoing commits, worktrees and history backups are checkout views, so the user keeps the rest of the checkout in reach.
 - **Use text levels sparingly.** Title 15px, body 13px, detail 12px muted. Separate groups with space rather than rules. A footer rule appears only on large dialogs, where the body scrolls.
 
 ## Product review

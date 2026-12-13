@@ -207,11 +207,11 @@ Done (2026-12-13):
 7. Remotes, Outgoing and Incoming commits, Worktrees and History backups are checkout views in the activity rail. `Modal` has an `inline` presentation for this, so their content keeps the shared layout without a backdrop or a close button.
 8. Rename branch and Create tag open as popovers. Set upstream from the status bar opens the Remotes view.
 
-Still open. Each needs its own product review:
+9. Revision trees, line inspection, conflicts and the stash list open as tool tabs beside the diff tabs (`toolTabs` store). They share the tab strip and its keyboard model, stay mounted while the editor is open so a conflict draft survives switching tabs, and are not restored after a restart because they show live Git state. Closing the last tool tab returns to the open diff, or closes the editor.
+10. Local Changes' expanded diff is a maximize toggle that covers the file list in place. Escape or **Restore diff** returns to the split and focus goes back to where it was. The file list and the commit draft stay mounted.
+11. Stash save opens as a popover from **Stash changes** (+). It keeps its file review and message field. Apply and drop stay blocking reviews.
 
-- The conflict editor, the revision tree and line inspection as tabs. Their layouts differ from a two-sided diff, so they need a tab model with more than one kind of content. Expanded diff as a maximize toggle.
-- Stash preview as a tab. It still opens as a dialog, with two emphasized buttons.
-- Stash save as an inline field. It keeps its review dialog, reachable in one click from the sidebar.
+Nothing from the original audit is still open.
 
 ## How we'll check it
 

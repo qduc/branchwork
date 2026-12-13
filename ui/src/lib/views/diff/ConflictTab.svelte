@@ -1,16 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Modal from '../components/ui/Modal.svelte';
-  import Button from '../components/ui/Button.svelte';
-  import DiffViewer from '../views/diff/DiffViewer.svelte';
-  import { BranchworkClient } from '../api/client';
-  import { checkoutStore } from '../stores/checkout.svelte';
-  import { toasts } from '../stores/toast.svelte';
-  import { applyTextareaEdit, parseConflictBlocks, resolveConflictBlock } from '../git/conflict-blocks';
-  import type { ConflictChoice, ConflictDetails } from '../types/git';
+  import Modal from '../../components/ui/Modal.svelte';
+  import Button from '../../components/ui/Button.svelte';
+  import DiffViewer from './DiffViewer.svelte';
+  import { BranchworkClient } from '../../api/client';
+  import { checkoutStore } from '../../stores/checkout.svelte';
+  import { toasts } from '../../stores/toast.svelte';
+  import { applyTextareaEdit, parseConflictBlocks, resolveConflictBlock } from '../../git/conflict-blocks';
+  import type { ConflictChoice, ConflictDetails } from '../../types/git';
 
+  /** `onclose` closes this tab once the resolution is staged. */
   let { checkoutId, file, onclose }: { checkoutId: string; file: string; onclose: () => void } = $props();
-  let open = $state(true);
   const client = $derived(new BranchworkClient(checkoutId));
   let review = $state<ConflictDetails | null>(null);
   let choice = $state<ConflictChoice | ''>('');
@@ -104,7 +104,7 @@
   }
 </script>
 
-<Modal title="Resolve conflict" subtitle={file} bind:open {onclose} busy={saving} {error} size="xl">
+<Modal title="Resolve conflict" subtitle={file} inline={true} size="fullscreen" busy={saving} {error}>
   {#if loading}
     <p role="status">Loading conflict review…</p>
   {:else if review}
@@ -190,7 +190,6 @@
   {/if}
   {#if error && !loading}<Button onclick={() => load(true)}>Reload conflict review</Button>{/if}
   {#snippet footer()}
-    <Button onclick={onclose} disabled={saving}>Cancel</Button>
     <Button variant="primary" onclick={save} disabled={loading || saving || needsReload || !choice || !review || (markersRemain && !keepMarkers)}>Stage resolution</Button>
   {/snippet}
 </Modal>

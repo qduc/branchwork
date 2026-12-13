@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Modal from '../components/ui/Modal.svelte';
-  import Button from '../components/ui/Button.svelte';
-  import ActionContextMenu from '../components/ui/ActionContextMenu.svelte';
-  import type { MenuItem } from '../components/ui/ActionDropdown.svelte';
-  import SearchInput from '../components/ui/SearchInput.svelte';
-  import { BranchworkClient } from '../api/client';
-  import { checkoutStore } from '../stores/checkout.svelte';
-  import StashActionModal from './StashActionModal.svelte';
-  import type { StashEntry } from '../types/git';
-  let { open = $bindable(false), initial }: { open?: boolean; initial?: string } = $props();
+  import Modal from '../../components/ui/Modal.svelte';
+  import Button from '../../components/ui/Button.svelte';
+  import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
+  import type { MenuItem } from '../../components/ui/ActionDropdown.svelte';
+  import SearchInput from '../../components/ui/SearchInput.svelte';
+  import { BranchworkClient } from '../../api/client';
+  import { checkoutStore } from '../../stores/checkout.svelte';
+  import StashActionModal from '../../modals/StashActionModal.svelte';
+  import type { StashEntry } from '../../types/git';
+  let { initial }: { initial?: string } = $props();
   let entries = $state<StashEntry[]>([]);
   let selected = $state<StashEntry | null>(null);
   let files = $state<Array<{path: string; status: string; source?: string}>>([]);
@@ -77,7 +77,7 @@
     ];
   }
 </script>
-<Modal title="Stash preview" subtitle={selected ? `${selected.slot} · ${selected.title}` : checkoutStore.status?.repo} size="xl" bind:open busy={loading} {error}>
+<Modal title="Stash preview" subtitle={selected ? `${selected.slot} · ${selected.title}` : checkoutStore.status?.repo} inline={true} size="fullscreen" busy={loading} {error}>
   <SearchInput bind:value={query} label="Find stashes" />
   <div class="inline">
     {#each entries.filter(entry => `${entry.title} ${entry.slot} ${entry.id}`.toLowerCase().includes(query.toLowerCase())) as entry (`${entry.slot}:${entry.id}`)}
@@ -92,7 +92,8 @@
     <span>{file.status}</span><code>{file.path}</code>{#if file.source}<small>{file.source}</small>{/if}
   </button>{:else}<p class="empty-inline">{loading ? 'Loading stash files…' : 'No changes in this stash.'}</p>{/each}</div>{:else if !loading}<p>No saved stashes.</p>{/if}
   {#if patch}<pre class="workflow-preview">{patch}</pre>{/if}
-  {#snippet footer()}<Button onclick={() => open = false}>Close</Button><Button onclick={() => act('save')} disabled={loading || !checkoutStore.status?.changedCount}>Stash changes…</Button><Button onclick={() => act('drop')} variant="danger" disabled={loading || !selected}>Drop…</Button><Button onclick={() => act('pop')} disabled={loading || !selected}>Apply and remove…</Button><Button onclick={() => act('apply')} variant="primary" disabled={loading || !selected}>Apply and keep…</Button>{/snippet}
+  {#snippet utility()}<Button variant="ghost" onclick={() => act('save')} disabled={loading || !checkoutStore.status?.changedCount}>Stash changes…</Button><Button variant="ghost" onclick={() => act('drop')} disabled={loading || !selected}>Drop…</Button>{/snippet}
+  {#snippet footer()}<Button onclick={() => act('pop')} disabled={loading || !selected}>Apply and remove…</Button><Button onclick={() => act('apply')} variant="primary" disabled={loading || !selected}>Apply and keep…</Button>{/snippet}
 </Modal>
 {#if actionOpen && (actionEntry || action === 'save')}<StashActionModal bind:open={actionOpen} entry={actionEntry} {action} onapplied={load} />{/if}
 
