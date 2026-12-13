@@ -287,7 +287,7 @@ def verify_workflow(app, checkouts, binary):
     print("Native workspace folder selection supports saving, cancellation, and discovery.", flush=True)
 
     app.open_repo(atlas_one)
-    app.expect("document.querySelector('.pagination-status')?.textContent.includes('16 commits')",
+    app.expect("document.querySelector('.log-count, .pagination-status')?.textContent.includes('16 commits')",
                "Fixture history did not load")
     print("Ctrl+O opened the repository in the native GTK picker.", flush=True)
 
