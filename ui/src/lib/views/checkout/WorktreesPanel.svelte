@@ -1,14 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Modal from '../components/ui/Modal.svelte';
-  import Button from '../components/ui/Button.svelte';
-  import SearchInput from '../components/ui/SearchInput.svelte';
-  import { BranchworkClient } from '../api/client';
-  import { chooseNativeDirectory } from '../api/transport';
-  import { checkoutStore } from '../stores/checkout.svelte';
-  import { workspaceStore } from '../stores/workspace.svelte';
-  import type { WorktreeEntry } from '../types/git';
-  let { open = $bindable(false), oncheckout }: { open?: boolean; oncheckout: (id: string) => void } = $props();
+  import Modal from '../../components/ui/Modal.svelte';
+  import Button from '../../components/ui/Button.svelte';
+  import SearchInput from '../../components/ui/SearchInput.svelte';
+  import { BranchworkClient } from '../../api/client';
+  import { chooseNativeDirectory } from '../../api/transport';
+  import { checkoutStore } from '../../stores/checkout.svelte';
+  import { workspaceStore } from '../../stores/workspace.svelte';
+  import type { WorktreeEntry } from '../../types/git';
+  let { oncheckout }: { oncheckout: (id: string) => void } = $props();
   let rows = $state<WorktreeEntry[]>([]);
   let query = $state('');
   let path = $state('');
@@ -52,14 +52,13 @@
     const saved = workspaceStore.repos.find(repo => repo.path === entry.path && !repo.error);
     if (saved) {
       oncheckout(saved.id);
-      open = false;
       return;
     }
     if (!workspaceStore.canAdd) return;
     busy = true; error = '';
     try {
       const result = await workspaceStore.action('add', entry.path) as {id: string};
-      if (client.checkout === checkoutStore.id) { oncheckout(result.id); open = false; }
+      if (client.checkout === checkoutStore.id) oncheckout(result.id);
     }
     catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
     finally { busy = false; }
@@ -80,7 +79,7 @@
     finally { busy = false; }
   }
 </script>
-<Modal title="Worktrees" subtitle={checkoutStore.status?.repo} size="lg" bind:open busy={busy || loading} {error}>
+<Modal title="Worktrees" subtitle={checkoutStore.status?.repo} inline={true} busy={busy || loading} {error}>
   {#if pendingRemoval}
     <h3>Remove this worktree?</h3>
     <p><code>{pendingRemoval}</code></p>
@@ -103,7 +102,6 @@
       <Button onclick={() => { pendingRemoval = null; error = ''; }} disabled={busy}>Cancel</Button>
       <Button onclick={remove} variant="danger" disabled={busy}>Remove worktree</Button>
     {:else}
-      <Button onclick={() => open = false} disabled={busy}>Close</Button>
       {#if workspaceStore.canAdd}<Button onclick={add} variant="primary" disabled={busy || loading || !path || !reference || (mode === 'new' && !newBranch)}>Add worktree</Button>{/if}
     {/if}
   {/snippet}

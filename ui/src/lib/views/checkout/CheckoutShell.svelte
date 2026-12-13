@@ -14,6 +14,10 @@
   import ExplorerSidebar from './ExplorerSidebar.svelte';
   import OperationBanners from './OperationBanners.svelte';
   import RecoveryPanel from './RecoveryPanel.svelte';
+  import RemotesPanel from './RemotesPanel.svelte';
+  import WorktreesPanel from './WorktreesPanel.svelte';
+  import BackupsPanel from './BackupsPanel.svelte';
+  import DivergencePanel from './DivergencePanel.svelte';
   import HistoryView from '../history/HistoryView.svelte';
   import LocalChangesView from '../changes/LocalChangesView.svelte';
   let toolsOpen = $state(false);
@@ -90,7 +94,6 @@
     if (view !== next) router.checkout(checkoutId, next);
     view = next;
     preferences.rememberCheckout(checkoutId, { view: next });
-    if (next === 'outgoing' || next === 'incoming' || next === 'remotes') onaction(`network:${next}`);
   }
   function checkoutShortcut(event: KeyboardEvent) {
     if (event.key === 'Escape' && narrow && toolsOpen && !covered && !event.defaultPrevented && !document.querySelector('[role=dialog],.context-menu')) {
@@ -118,7 +121,7 @@
     else toolsOpen = !toolsOpen;
   }} {onaction} onswitch={() => onaction('repo-switcher')} onbranch={() => onaction('branch-picker')} />
   <OperationBanners {onaction} />
-  <ActivityRail {view} onview={chooseView} {onaction}>
+  <ActivityRail {view} onview={chooseView}>
     {#key checkoutId}
       <CommandBar run={command} diffAvailable={view === 'history' ? !!openSelectedDiff : view === 'changes' && !!openLocalDiff} />
     {/key}
@@ -132,7 +135,11 @@
       {#if view === 'changes'}{#key checkoutId}<LocalChangesView {onaction} bind:openLocalDiff />{/key}
       {:else if view === 'history'}{#key checkoutId}<HistoryView {sidebar} onfilterapplied={() => toolsOpen = false} bind:openSelectedDiff {onaction} {ondiff} />{/key}
       {:else if view === 'recovery'}{#key checkoutId}<RecoveryPanel {onaction} />{/key}
-      {:else}<div class="empty-state"><h3>{view[0].toUpperCase() + view.slice(1)}</h3><p>Review repository synchronization details and available network actions.</p><button onclick={() => onaction(`network:${view}`)}>Open {view}</button></div>{/if}
+      {:else if view === 'remotes'}{#key checkoutId}<RemotesPanel onstale={(remote) => onaction(`stale-tracking:${remote}`)} />{/key}
+      {:else if view === 'worktrees'}{#key checkoutId}<WorktreesPanel oncheckout={(id) => router.checkout(id)} />{/key}
+      {:else if view === 'backups'}{#key checkoutId}<BackupsPanel onrestore={(id) => onaction(`reset:${id}`)} onopencommit={(id) => onaction(`show-commit:${id}`)} />{/key}
+      {:else}{#key `${checkoutId}:${view}`}<DivergencePanel initialSide={view === 'incoming' ? 'right' : 'left'}
+        oncommit={(id) => onaction(`show-commit:${id}`)} onsync={() => onaction('network:sync')} onsettings={() => chooseView('remotes')} />{/key}{/if}
     </main>
   </div>
   <StatusBar {onaction} onchanges={showChanges} />

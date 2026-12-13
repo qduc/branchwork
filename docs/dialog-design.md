@@ -203,12 +203,15 @@ Done (2026-12-13):
    - The interrupted operation is the Recovery view: conflicts and **Continue** are inline, while **Skip commit** and **Abort** confirm.
    - The sample repository asks for its folder in the welcome card.
 
-Still open. Each is a feature-sized move that needs its own product review:
+6. Compare opens as a diff tab. A tab entry can carry a `base` commit, which the backend validates as a full commit ID, so the overlay's file list, review marks, F8 and remembered file work for comparisons too. **Compare with HEAD** on a branch, tag or commit opens the tab directly. The toolbar's Compare is a small popover that asks for the two revisions.
+7. Remotes, Outgoing and Incoming commits, Worktrees and History backups are checkout views in the activity rail. `Modal` has an `inline` presentation for this, so their content keeps the shared layout without a backdrop or a close button.
+8. Rename branch and Create tag open as popovers. Set upstream from the status bar opens the Remotes view.
 
-- Compare, the conflict editor, the revision tree and line inspection as tabs beside diff tabs. Expanded diff as a maximize toggle.
-- History backups, Worktrees (list) and Remotes as views. Branch divergence as a Log filter, using the existing incoming and outgoing views.
-- Rename branch inline on the sidebar row, Create tag and Set upstream as popovers. They still route through their review dialogs.
-- Stash save as an inline field. It keeps its review dialog for now, reachable in one click from the sidebar.
+Still open. Each needs its own product review:
+
+- The conflict editor, the revision tree and line inspection as tabs. Their layouts differ from a two-sided diff, so they need a tab model with more than one kind of content. Expanded diff as a maximize toggle.
+- Stash preview as a tab. It still opens as a dialog, with two emphasized buttons.
+- Stash save as an inline field. It keeps its review dialog, reachable in one click from the sidebar.
 
 ## How we'll check it
 

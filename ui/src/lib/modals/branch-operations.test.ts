@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import BatchSeriesModal from './BatchSeriesModal.svelte';
 import CreateBranchModal from './CreateBranchModal.svelte';
-import HistoryBackupsModal from './HistoryBackupsModal.svelte';
+import BackupsPanel from '../views/checkout/BackupsPanel.svelte';
 import GitOperationModal from './GitOperationModal.svelte';
 import NetworkActionModal from './NetworkActionModal.svelte';
 import { checkoutStore } from '../stores/checkout.svelte';
@@ -321,7 +321,7 @@ it('opens a reset review before mutating a checkout from a backup', async () => 
   })));
   vi.stubGlobal('fetch', fetcher);
   const onrestore = vi.fn();
-  render(HistoryBackupsModal, { open: true, onrestore, onopencommit: vi.fn() });
+  render(BackupsPanel, { onrestore, onopencommit: vi.fn() });
 
   await fireEvent.click(await screen.findByRole('button', { name: 'Reset to this backup…' }));
 
@@ -418,4 +418,15 @@ it('points a Push without an upstream to Remotes as the one way forward', async 
   await fireEvent.click(setUpstream);
   expect(onsettings).toHaveBeenCalledOnce();
   expect(posted(fetcher.mock.calls)).toHaveLength(0);
+});
+
+it('names a branch beside the object that opened it, while history rewrites stay blocking', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ head, currentRef, oid: commit, message: 'Subject' })));
+  const { unmount } = render(GitOperationModal, { props: { open: true, operation: 'rename', target: localRef, title: 'Rename' } });
+  const rename = await screen.findByRole('dialog');
+  expect(rename.getAttribute('aria-modal'), 'Renaming leaves the checkout usable').toBe('false');
+  unmount();
+
+  render(GitOperationModal, { props: { open: true, operation: 'rebase', target: localRef, title: 'Rebase' } });
+  expect((await screen.findByRole('dialog')).getAttribute('aria-modal')).toBe('true');
 });

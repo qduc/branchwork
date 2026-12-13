@@ -167,9 +167,11 @@
       await checkoutStore.refreshAfterOperation(checkout);
     } finally { busy = false; }
   }
+  const quickInput = $derived(operation === 'rename' || operation === 'tag');
 </script>
 
-<Modal title={modalTitle} {subtitle} size={showMergeReview ? 'xl' : 'md'} bind:open {busy} {error}>
+<!-- Naming a branch or tag is a single input, so it opens beside the object instead of over the checkout. -->
+<Modal title={modalTitle} {subtitle} size={showMergeReview ? 'xl' : quickInput ? 'sm' : 'md'} popover={quickInput} bind:open {busy} {error}>
   {#if pickMergeBranch}
     <div class="field-group">
       <label>Incoming branch<select value={reference} disabled={busy || !mergeBranches.length}

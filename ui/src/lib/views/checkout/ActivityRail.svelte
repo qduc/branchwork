@@ -3,11 +3,11 @@
   import { ArchiveRestore, FileCode2, GitCommitHorizontal, History, RadioTower, RotateCcw, Split } from '@lucide/svelte';
   import IconButton from '../../components/ui/IconButton.svelte';
   import { checkoutStore } from '../../stores/checkout.svelte';
-  let { view, onview, onaction, children }: {
+  import type { CheckoutView } from '../../stores/router.svelte';
+  let { view, onview, children }: {
     view: string;
     children?: Snippet;
-    onview: (view: 'history' | 'changes' | 'recovery' | 'outgoing' | 'incoming' | 'remotes') => void;
-    onaction: (action: string) => void;
+    onview: (view: CheckoutView) => void;
   } = $props();
 </script>
 <nav class="activity-rail" aria-label="Checkout views">
@@ -18,10 +18,10 @@
   </button>
   {@render children?.()}
   <span class="rail-spacer"></span>
-  <IconButton label="Outgoing commits" onclick={() => onaction('network:outgoing')}><GitCommitHorizontal size={17} /></IconButton>
-  <IconButton label="Incoming commits" onclick={() => onaction('network:incoming')}><RotateCcw size={17} /></IconButton>
-  <IconButton label="Remotes" onclick={() => onaction('remote-settings')}><RadioTower size={17} /></IconButton>
-  <IconButton id="worktreesNav" label="Worktrees" onclick={() => onaction('worktrees')}><Split size={17} /></IconButton>
+  <IconButton label="Outgoing commits" active={view === 'outgoing'} onclick={() => onview('outgoing')}><GitCommitHorizontal size={17} /></IconButton>
+  <IconButton label="Incoming commits" active={view === 'incoming'} onclick={() => onview('incoming')}><RotateCcw size={17} /></IconButton>
+  <IconButton label="Remotes" active={view === 'remotes'} onclick={() => onview('remotes')}><RadioTower size={17} /></IconButton>
+  <IconButton id="worktreesNav" label="Worktrees" active={view === 'worktrees'} onclick={() => onview('worktrees')}><Split size={17} /></IconButton>
   <span class="rail-rule"></span>
-  <IconButton label="History backups" onclick={() => onaction('backups')}><ArchiveRestore size={17} /></IconButton>
+  <IconButton label="History backups" active={view === 'backups'} onclick={() => onview('backups')}><ArchiveRestore size={17} /></IconButton>
 </nav>

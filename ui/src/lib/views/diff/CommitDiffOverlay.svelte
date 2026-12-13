@@ -13,6 +13,8 @@
     file: string;
     parent?: string;
     oldPath?: string;
+    base?: string;
+    labels?: [string, string];
     onclose: () => void;
     oninspect: (target: LineInspectionTarget) => void;
     onlocationchange?: (entry: CommitDiffEntry, reviewFile: DiffReviewFile | null) => void;
@@ -21,7 +23,7 @@
     canBack?: boolean;
     canForward?: boolean;
   }
-  let { checkoutId, commitId, file, parent, oldPath, onclose, oninspect, onlocationchange,
+  let { checkoutId, commitId, file, parent, oldPath, base, labels, onclose, oninspect, onlocationchange,
     onback, onforward, canBack = false, canForward = false }: Props = $props();
   let patch = $state('');
   let error = $state('');
@@ -30,18 +32,20 @@
   let overlay: HTMLDivElement;
   let tabList: HTMLDivElement;
   const uid = $props.id();
-  const activeKey = $derived(diffTabKey({ id: commitId, file, parent, oldPath }));
+  const activeKey = $derived(diffTabKey({ id: commitId, file, parent, oldPath, base }));
   const tabs = $derived(getDiffTabs(checkoutId));
   const selected = $derived(tabs.findIndex(tab => tab.key === activeKey));
   const activeTab = $derived(tabs[selected]);
   const review = $derived(getDiffReview(checkoutId));
   const displayedFile = $derived(review.filesByTab[activeKey]?.path ?? file);
   const displayedOldPath = $derived(review.filesByTab[activeKey] ? review.filesByTab[activeKey].oldPath : oldPath);
-  const comparison = $derived(JSON.stringify([commitId, parent || '']));
+  const comparison = $derived(JSON.stringify([commitId, parent || base || '']));
   const filesKey = $derived(JSON.stringify([checkoutId, comparison]));
   const reviewed = $derived(review.reviewedByCommit[comparison] ?? []);
   const readingKey = $derived(JSON.stringify([checkoutId, activeKey, displayedFile, displayedOldPath]));
   let navigatorOpen = $state(false);
+  // A comparison spans many files, so its tab opens with the file list showing.
+  $effect.pre(() => { if (base) navigatorOpen = true; });
   let files = $state<ChangedFile[]>([]);
   let filesError = $state('');
   let filesLoading = $state(false);
@@ -63,6 +67,7 @@
     const client = new BranchworkClient(checkoutId);
     const id = commitId;
     const selectedParent = parent;
+    const selectedBase = base;
     const key = filesKey;
     retry;
     const cached = loadedFiles.get(key);
@@ -80,7 +85,7 @@
     async function loadFiles() {
       const entries: ChangedFile[] = [];
       for (let page = 0; !disposed; page++) {
-        const job = client.readCommitFiles(id, { filePage: page, parent: selectedParent });
+        const job = client.readCommitFiles(id, { filePage: page, parent: selectedParent, base: selectedBase });
         cancel = job.cancel;
         const response = await job.run;
         if (!response.ok) throw new Error(await response.text());
@@ -126,7 +131,7 @@
   function navigateFile(index: number, entries = files) {
     const entry = entries[index];
     if (!entry || entry.path === displayedFile) return;
-    const comparisonEntry = activeTab?.entry ?? { id: commitId, file, parent, oldPath };
+    const comparisonEntry = activeTab?.entry ?? { id: commitId, file, parent, oldPath, base, labels };
     const reviewFile = entry.path === file && entry.oldPath === oldPath ? null : { path: entry.path, oldPath: entry.oldPath };
     rememberReviewFile(checkoutId, activeKey, reviewFile);
     onlocationchange?.(comparisonEntry, reviewFile);
@@ -203,13 +208,13 @@
     error = '';
     loading = true;
     const client = new BranchworkClient(checkoutId);
-    before = parent;
-    if (!parent) {
+    before = parent ?? base;
+    if (!before) {
       void client.getCommitParents(commitId, false, controller.signal)
         .then(value => { if (!controller.signal.aborted) before = value.parents[0]; })
         .catch(() => {});
     }
-    void client.getCommitDiff(commitId, displayedFile, { parent, oldPath: displayedOldPath }, controller.signal)
+    void client.getCommitDiff(commitId, displayedFile, { parent, base, oldPath: displayedOldPath }, controller.signal)
       .then(value => { if (!controller.signal.aborted) patch = value; })
       .catch(cause => { if (!controller.signal.aborted) error = cause instanceof Error ? cause.message : String(cause); })
       .finally(() => { if (!controller.signal.aborted) loading = false; });
@@ -241,7 +246,8 @@
     <div class="diff-tab-list" role="tablist" aria-label="Commit diffs" bind:this={tabList}>
       {#each tabs as tab, index (tab.key)}
         {@const tabFile = review.filesByTab[tab.key]?.path ?? tab.entry.file}
-        {@const name = `${tabFile} at ${tab.entry.id.slice(0, 7)}${tab.entry.parent ? ` against ${tab.entry.parent.slice(0, 7)}` : ''}`}
+        {@const name = tab.entry.labels ? `${tabFile} · ${tab.entry.labels[0]} → ${tab.entry.labels[1]}`
+          : `${tabFile} at ${tab.entry.id.slice(0, 7)}${tab.entry.parent ? ` against ${tab.entry.parent.slice(0, 7)}` : ''}`}
         <ActionContextMenu label={name} items={[
           { label: 'Pin tab', disabled: tab.pinned, action: () => pinTab(tab) },
           { label: 'Close tab', action: () => closeTab(tab.key) },
@@ -257,7 +263,7 @@
               onauxclick={(event) => { if (event.button === 1) { event.preventDefault(); closeTab(tab.key); } }}>
               {#if tab.pinned}<Pin size={12} aria-hidden="true" />{/if}
               <span>{tabFile.slice(tabFile.lastIndexOf('/') + 1)}</span>
-              <code>{tab.entry.id.slice(0, 7)}</code>
+              <code>{tab.entry.labels ? `${tab.entry.labels[0]}…${tab.entry.labels[1]}` : tab.entry.id.slice(0, 7)}</code>
             </button>
             <button type="button" class="close-tab" tabindex={index === selected ? 0 : -1}
               aria-label={`Close ${name}`} title={`Close ${name}`} onclick={() => closeTab(tab.key)}><X size={13} /></button>
@@ -294,7 +300,7 @@
       </aside>
     {/if}
     <DiffViewer {patch} file={displayedFile} {error} {loading} {readingKey} readonly inspectBefore={Boolean(before)}
-      beforeLabel={before ? before.slice(0, 7) : 'Before'} afterLabel={commitId.slice(0, 7)}
+      beforeLabel={labels?.[0] ?? (before ? before.slice(0, 7) : 'Before')} afterLabel={labels?.[1] ?? commitId.slice(0, 7)}
       oninspect={(side, start, end) => {
         const ref = side === 'before' ? before : commitId;
         if (ref) oninspect({ ref, path: side === 'before' ? displayedOldPath ?? displayedFile : displayedFile, start, end });

@@ -151,7 +151,7 @@ Use **Compare files with another branch**, **Branches at this commit**, or **Sho
 
 Use **Browse all files** in Commit details to browse a commit’s files or find a path by typing its name. Search covers the current folder and its subfolders. Each page shows up to 50 results, and **Back to results** restores your place after a file preview. From the preview, you can open the file’s history through the revision you’re viewing.
 
-In a comparison, choose **Common ancestor** to see the changes introduced on the **To** side since the branches diverged. **Selected revision** compares the two tips. The stash review can include untracked files when you select that option.
+In **Compare**, choose **Changes since common ancestor** to see the changes introduced on the **To** side since the branches diverged, or **Compare tips**. The comparison opens as a diff tab: F8 steps through its files and you can mark each one reviewed. The stash review can include untracked files when you select that option.
 
 In **Worktrees**, search by branch, path, or commit, or filter for locked or missing checkouts. Use **Find branch** to pick an available local branch for an existing-branch checkout. The panel also supports creating a branch or checking out a detached revision. Removing a linked worktree from Branchwork removes its saved workspace entry.
 

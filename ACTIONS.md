@@ -21,16 +21,16 @@ The placement priorities below are based on the workflow. Branchwork has no usag
 | Commit or review staged files | **Commit** focuses the composer. **Review staged** opens the staged diff. **Commit staged** requires a message. The result offers **View commit** and **Push…**. | Daily staging |
 | Review partially staged files | **Review partially staged** in the composer shows only files with both kinds of changes. Each file row labels the other staging area, and the diff header opens the counterpart. | When a file has staged and unstaged changes |
 | Edit the last commit | Turn on **Amend** in the composer. The field shows the latest commit’s message while your draft stays saved; choose whether to include staged files, then **Amend commit** or **Save message**. | When HEAD exists and Git is idle |
-| Review ahead or behind commits | **Outgoing commits** and **Incoming commits** on the checkout toolbar or in Find action. Counts use local tracking data. | When the branch has commits to review |
+| Review ahead or behind commits | **Outgoing commits** and **Incoming commits** in the activity rail or Find action open as checkout views. Counts use local tracking data. | When the branch has commits to review |
 | Fetch, update, push, or publish | **Pull** and **Push** open separate reviews. Click the status bar fetch time to fetch or use the interval menu for automatic fetch. Use **Sync** for advanced choices. Push review offers fetch and pull when behind. Use **Remotes** to set up an upstream. | On the current branch |
 | Configure or recover upstream | Direct via the Workspace tracking status. Remotes opens at setup for the current branch. Fetch and upstream selection remain in the same dialog. | When tracking is missing or unavailable |
 | Recover from Detached HEAD | Direct from the **Detached HEAD** banner below the header via **Create branch here…** or **Switch branch…**. | Whenever HEAD is detached and Git is idle |
 | Stash local changes or inspect saved stashes | The sidebar’s **Stashes** section lists each stash; click one to preview it, right-click to apply or drop, or use **Stash changes** (+). Each write keeps its review. | When there is work to set aside or a stash to revisit |
 | Resolve and continue a stopped operation | **Review recovery** in the operation banner opens the Recovery view. It lists the conflicted files with **Resolve…**, runs **Continue** directly once they are resolved, and confirms **Skip commit…** and **Abort…**. | Immediately when Git stops |
-| Compare branches, merge, or rebase | **Compare** opens a file list and patch. **Merge** opens the incoming branch chooser. The branch menu targets that branch for compare, merge or rebase. | On the branch involved |
+| Compare branches, merge, or rebase | **Compare** asks for two revisions in a popover and opens the comparison as a diff tab with its file list; **Compare with HEAD** on a branch, tag or commit opens the tab directly. **Merge** opens the incoming branch chooser. The branch menu targets that branch for compare, merge or rebase. | On the branch involved |
 | Cherry-pick, revert, or reset | From the selected commit’s actions: right-click the Log row or use **Commit actions** (…) in the inspector; both open the same menu. Use the commit selection toolbar for supported series actions. Reset mode is chosen in its review. | On the selected commit or series |
 | Discard unstaged edits or delete untracked files | Click **Discard…** (tracked) or **Delete…** (untracked) in the unstaged diff header, **Discard hunk…** on a text hunk, **File actions**, or **Select files → Discard unstaged… / Delete untracked…**. Review every affected path and restore target before confirming. | 1 click on the open file, hunk, or selected scope |
-| Manage worktrees, remotes, or history backups | Checkout toolbar or **Find action**. | When managing or recovering a checkout |
+| Manage worktrees, remotes, or history backups | Each is a checkout view in the activity rail, also reachable from **Find action**. The status bar’s tracking state opens Remotes. Removing a worktree confirms in place. | When managing or recovering a checkout |
 
 ## Placement of view and selection controls
 
@@ -92,10 +92,10 @@ This comparison covers the Git Log commit menu and the branches popup/tree in In
 - Text diffs support line blame and history, and a regular worktree file can stage or unstage selected changes in one hunk.
 - In Local Changes, turn on **Amend** to edit the latest local commit and save its previous tip as a backup. Clear **Include staged files** to edit only the message and keep the staged files for the next commit. Turning Amend off restores your draft.
 - The conflict editor compares Git’s three versions and can take either side or both per recognized conflict block. Regular modify/delete conflicts have an explicit deletion action.
-- The Remotes panel lists URLs, starts fetches, configures upstreams, and reviews stale local tracking refs before removal.
+- The Remotes view lists URLs, starts fetches, configures upstreams, and reviews stale local tracking refs before removal.
 - **Publish branch…** creates the checked-out branch on the selected remote and configures upstream tracking. If the branch already exists, **Review existing upstream…** carries the branch and remote into Remotes, where you can fetch and confirm tracking. Publishing requires a single push destination and a standard branch fetch mapping.
 - A local branch’s Remote actions can switch to it and fast-forward from upstream, or switch and replay its local commits with rebase.
-- The Worktrees panel can open a checkout, add a linked worktree, or remove an eligible clean worktree.
+- The Worktrees view can open a checkout, add a linked worktree, or remove an eligible clean worktree.
 - **Clean up merged branches** lists merged local branches, skips branches checked out in worktrees, and reports each selected deletion.
 - A multi-file selection can stage, unstage, or export selected changes. **Export selected** opens a menu: export the staged or unstaged parts separately, or combine the selected paths into one patch since the last commit. The save step follows directly.
 - A commit selection can export an ordered mailbox series for `git am`, including binary changes.

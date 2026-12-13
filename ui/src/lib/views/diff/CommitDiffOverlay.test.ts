@@ -180,3 +180,29 @@ it('closes tabs relative to a background tab using its keyboard context menu', a
   expect(background.getAttribute('aria-selected')).toBe('true');
   expect(document.activeElement).toBe(background);
 });
+
+it('opens a comparison tab with its file list, labelled sides and requests against the chosen base', async () => {
+  const checkout = 'comparison-tab';
+  const comparison: CommitDiffEntry = { id: 'c'.repeat(40), base: 'b'.repeat(40), file: 'src/first.ts', labels: ['main', 'origin/topic'] };
+  const request = vi.fn(async (path: string) => {
+    const url = new URL(path, window.location.origin);
+    if (url.pathname.endsWith('/files')) return Response.json({ files: [{ path: 'src/first.ts', status: 'M' }, { path: 'src/second.ts', status: 'A' }], pages: 1 });
+    return new Response('diff --git a/src/first.ts b/src/first.ts\n@@ -1 +1 @@\n-old\n+new\n');
+  });
+  vi.stubGlobal('fetch', request);
+  openDiffTab(checkout, comparison);
+  render(CommitDiffOverlay, {
+    checkoutId: checkout, commitId: comparison.id, file: comparison.file, base: comparison.base, labels: comparison.labels,
+    onclose: vi.fn(), oninspect: vi.fn(),
+  });
+
+  expect(screen.getByRole('tab', { name: 'src/first.ts · main → origin/topic, preview' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: /src\/second\.ts/ }), 'A comparison opens with its changed files listed').toBeTruthy();
+  await waitFor(() => expect(request.mock.calls.some(([path]) => String(path).includes('/diff'))).toBe(true));
+  for (const [path] of request.mock.calls) {
+    const url = new URL(String(path), window.location.origin);
+    if (url.pathname.endsWith('/files') || url.pathname.endsWith('/diff')) expect(url.searchParams.get('base')).toBe(comparison.base);
+  }
+  expect(screen.getByText('main')).toBeTruthy();
+  expect(screen.getByText('origin/topic')).toBeTruthy();
+});

@@ -21,15 +21,17 @@
    * `popover` presents a quick choice or a preference beside the control that opened it:
    * no backdrop, the page stays visible, and a click outside dismisses it
    * (docs/dialog-design.md, "Which actions need a dialog at all").
+   * `inline` renders the same layout in place as the content of a view: always shown,
+   * with no backdrop, focus trap, Escape handling or close button.
    */
-  interface Props { id?: string; title: string; subtitle?: string; size?: 'sm' | 'md' | 'lg' | 'xl' | 'fullscreen'; popover?: boolean; open?: boolean; busy?: boolean; error?: string; onclose?: () => void; children: Snippet; footer?: Snippet; utility?: Snippet; }
-  let { id, title, subtitle, size = 'md', popover = false, open = $bindable(false), busy = false, error = '', onclose, children, footer, utility }: Props = $props();
+  interface Props { id?: string; title: string; subtitle?: string; size?: 'sm' | 'md' | 'lg' | 'xl' | 'fullscreen'; popover?: boolean; inline?: boolean; open?: boolean; busy?: boolean; error?: string; onclose?: () => void; children: Snippet; footer?: Snippet; utility?: Snippet; }
+  let { id, title, subtitle, size = 'md', popover = false, inline = false, open = $bindable(false), busy = false, error = '', onclose, children, footer, utility }: Props = $props();
   let panel = $state<HTMLDivElement>();
   let previousFocus: HTMLElement | null = null;
   let anchor: HTMLElement | null = null;
   let position = $state<{ left: number; top: number }>();
   $effect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (popover) {
       anchor = opener();
@@ -102,7 +104,14 @@
     }
   }
 </script>
-{#if open}
+{#if inline}
+  <section {id} class="panel-view {size}" aria-label={title}>
+    <header><h2>{title}</h2>{#if subtitle}<p>{subtitle}</p>{/if}</header>
+    {#if error}<div class="modal-error" role="alert">{error}</div>{/if}
+    <div class="modal-body">{@render children()}</div>
+    {#if footer || utility}<footer>{#if utility}<div class="modal-utility">{@render utility()}</div>{/if}<div class="modal-actions">{@render footer?.()}</div></footer>{/if}
+  </section>
+{:else if open}
   <div class="modal-layer" class:popover-layer={popover} role="presentation" onclick={(event) => { if (event.target === event.currentTarget) close(); }}>
     <div {id} bind:this={panel} class="modal {size}" class:popover role="dialog" aria-modal={!popover} aria-label={title} tabindex="-1" onkeydown={handleKey}
       style:left={position ? `${position.left}px` : undefined} style:top={position ? `${position.top}px` : undefined}>
