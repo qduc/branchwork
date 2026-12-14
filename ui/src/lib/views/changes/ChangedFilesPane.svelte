@@ -712,8 +712,9 @@
     padding: 0;
     accent-color: var(--color-accent);
   }
-  /* Give the whole selection gutter to the checkbox without moving the file icon. */
-  .file-check { flex: 0 0 25px; height: 100%; align-items: center; padding-left: 7px; }
+  /* Give the whole selection gutter to the checkbox without moving the file icon.
+     The gutter matches the 20px reserve .file-details drops in selection mode. */
+  .file-check { flex: 0 0 20px; height: 100%; align-items: center; padding-left: 7px; }
   .file-details {
     position: relative;
     display: flex;

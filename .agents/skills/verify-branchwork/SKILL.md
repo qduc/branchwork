@@ -1,6 +1,6 @@
 ---
 name: verify-branchwork
-description: Launch Branchwork's browser sample against a disposable repository and drive the UI with Playwright to check history, filters, staging, committing and diff layout. Use after any change to index.html, workspace.html, ui.css, desktop.css or the JS modules.
+description: Launch Branchwork's browser sample against a disposable repository and drive the UI with Playwright to check history, filters, staging, committing, diff layout and word-level diff highlighting. Use after any change to index.html, ui/src, the embedded JS modules or the diff renderer.
 ---
 
 # Verify Branchwork
@@ -15,12 +15,25 @@ cargo build --release                       # the HTML/CSS/JS are embedded at bu
 D=$(mktemp -d) && cd "$D" && python3 /path/to/branchwork/demo.py atlas
 # Isolate saved repositories; the server otherwise reuses the last run's list.
 BRANCHWORK_WORKSPACE="$D/ws.json" /path/to/branchwork/target/release/git-workbench atlas &
-node .claude/skills/verify-branchwork/verify.js http://127.0.0.1:8080 "$D/shots"
+node /path/to/branchwork/.agents/skills/verify-branchwork/verify.js http://127.0.0.1:8080 "$D/shots"
 kill %1
 ```
 
-`verify.js` needs Playwright (`NODE_PATH=$(npm root -g)` if it is installed globally) and exits non-zero on any failed check.
-It prints PASS/FAIL per check and writes screenshots to the directory you pass.
+`verify.js` exits non-zero on any failed check and writes screenshots to the directory you pass.
+It checks the workspace list, history loading and filters, the Local Changes column (commit box,
+select mode, hunk staging, commit), unified vs split diff rendering, word-level change highlights,
+theme differences, narrow-width overflow and console cleanliness.
+
+## Playwright resolution
+
+`verify.js` needs the `playwright` module and is not bundled with the repo. Resolution order:
+
+1. Plain `require('playwright')` (local install or `NODE_PATH`).
+2. If the module is missing, set `NODE_PATH` to any node_modules that contains it, e.g.
+   `NODE_PATH=$(npm root -g)` or another checkout's pnpm store
+   (`<repo>/node_modules/.pnpm/playwright@<version>/node_modules`).
+3. If the bundled Chromium is missing on the machine, the script falls back to the system Chrome
+   (`channel: 'chrome'`) automatically.
 
 ## Readiness
 
