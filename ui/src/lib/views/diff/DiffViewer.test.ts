@@ -67,14 +67,15 @@ it('filters read-only views without changing the remaining line numbers or hidin
   const patch = '@@ -1,2 +1,2 @@\n preserved context\n-old text\n+new text\n' +
     '@@ -10 +12 @@\n-has  spaces\n+has spaces\n' +
     '@@ -20 +22 @@\n-keep  trailing marker\n+keep trailing marker\n\\ No newline at end of file\n';
-  render(DiffViewer, { patch, readonly: true, oninspect: () => {} });
+  const { container } = render(DiffViewer, { patch, readonly: true, oninspect: () => {} });
   await fireEvent.click(screen.getByRole('button', { name: 'Diff display options' }));
   await fireEvent.click(screen.getByRole('checkbox', { name: 'Collapse unchanged lines' }));
   expect(screen.queryByText('preserved context')).toBeNull();
   await fireEvent.click(screen.getByRole('checkbox', { name: 'Hide whitespace-only changes' }));
   expect(screen.queryByText('has spaces')).toBeNull();
   expect(screen.getAllByRole('button', { name: 'After line 22' }).length).toBeGreaterThan(0);
-  expect(screen.getAllByText('new text').length).toBeGreaterThan(0);
+  // Word-level highlights split the line into text nodes; verify the whole line stays literal.
+  expect(Array.from(container.querySelectorAll('.add code')).some(code => code.textContent === 'new text')).toBe(true);
   await fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
   expect(screen.getAllByText('has spaces').length).toBeGreaterThan(0);
   await fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
@@ -185,6 +186,29 @@ it('keeps large diffs navigable without offering a write on a partly shown hunk'
   expect(frames.has(pending)).toBe(false);
   expect(container.textContent).not.toContain('last change');
   expect(container.querySelector('.add')?.textContent).toContain('new');
+});
+
+it('marks the changed words inside a paired change in both layouts', async () => {
+  preferences.setDiffLayout('unified');
+  const patch = '@@ -1,4 +1,4 @@\n context\n-return value;\n+return result;\n-old first\n+new first\n';
+  const { container, rerender } = render(DiffViewer, { patch, readonly: true });
+  const marks = () => Array.from(container.querySelectorAll('.diff-code .word-change')).map(node => node.textContent);
+  expect(marks()).toEqual(['value', 'result', 'old', 'new']);
+  // The highlight is presentation only: the line text stays verbatim for copy and selection.
+  expect(container.querySelector('.diff-code.del code')?.textContent).toBe('return value;');
+  await fireEvent.click(screen.getByRole('button', { name: 'Side by side' }));
+  await tick();
+  expect(Array.from(container.querySelectorAll('.del .word-change')).map(node => node.textContent)).toEqual(['value', 'old']);
+  expect(Array.from(container.querySelectorAll('.add .word-change')).map(node => node.textContent)).toEqual(['result', 'new']);
+  await rerender({ patch });
+  expect(marks()).toEqual(['value', 'result', 'old', 'new']);
+});
+
+it('leaves whitespace-only and unrelated rewrites to the line background', async () => {
+  preferences.setDiffLayout('unified');
+  const patch = '@@ -1,4 +1,4 @@\n-whas  spaces\n+whas spaces\n-abc\n+xyz\n';
+  const { container } = render(DiffViewer, { patch, readonly: true });
+  expect(container.querySelector('.word-change')).toBeNull();
 });
 
 it('keeps patch text literal and uses original body indices for line staging across layouts', async () => {

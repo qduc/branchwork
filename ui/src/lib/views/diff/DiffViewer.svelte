@@ -677,6 +677,8 @@
     }
     .line-marker { width: 2ch; flex: none; color: var(--diff-line-color); text-align: center; user-select: none; }
     .diff-code code { flex: 1; min-width: 0; padding: 0 .8ch; font: inherit; overflow-wrap: anywhere; tab-size: 4; white-space: pre-wrap; }
+    .diff-code.add code .word-change { background: color-mix(in srgb, var(--color-green) 32%, transparent); border-radius: 3px; }
+    .diff-code.del code .word-change { background: color-mix(in srgb, var(--color-red) 32%, transparent); border-radius: 3px; }
     .diff-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .diff-pair > .diff-code:first-child { border-right: 1px solid var(--color-line); }
     .diff-code.current-change .line-number:first-child, .diff-pair.current-change .line-number { box-shadow: inset 2px 0 var(--color-accent); }
