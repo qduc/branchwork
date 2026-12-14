@@ -206,7 +206,7 @@ it('marks the changed words inside a paired change in both layouts', async () =>
 
 it('leaves whitespace-only and unrelated rewrites to the line background', async () => {
   preferences.setDiffLayout('unified');
-  const patch = '@@ -1,4 +1,4 @@\n-whas  spaces\n+whas spaces\n-abc\n+xyz\n';
+  const patch = '@@ -1,6 +1,6 @@\n-whas  spaces\n+whas spaces\n-abc\n+xyz\n-  foo bar\n+  baz qux\n';
   const { container } = render(DiffViewer, { patch, readonly: true });
   expect(container.querySelector('.word-change')).toBeNull();
 });

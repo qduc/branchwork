@@ -10,9 +10,10 @@ interface Token { text: string; start: number }
 
 // Words, whitespace runs and single punctuation marks. Splitting punctuation
 // keeps a highlight on the changed word instead of the whole expression.
+// Unicode mode keeps astral code points (e.g. emoji) and non-ASCII words intact.
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
-  for (const match of text.matchAll(/[A-Za-z0-9_]+|\s+|[^\sA-Za-z0-9_]/g)) {
+  for (const match of text.matchAll(/[\p{L}\p{N}_]+|\s+|[^\s\p{L}\p{N}_]/gu)) {
     tokens.push({ text: match[0], start: match.index });
   }
   return tokens;
@@ -64,13 +65,18 @@ export function wordRanges(before: string, after: string): WordRanges | null {
 
   const changedA = new Uint8Array(a.length);
   const changedB = new Uint8Array(b.length);
+  let sharedContent = false;
   let i = 0;
   let j = 0;
   while (i < a.length && j < b.length) {
-    if (equal(a[i], b[j])) { i++; j++; }
-    else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) changedA[i++] = 1;
+    if (equal(a[i], b[j])) {
+      if (!/\s/.test(a[i].text)) sharedContent = true;
+      i++;
+      j++;
+    } else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) changedA[i++] = 1;
     else changedB[j++] = 1;
   }
+  if (!sharedContent) return null;
   while (i < a.length) changedA[i++] = 1;
   while (j < b.length) changedB[j++] = 1;
   return { before: ranges(before, a, changedA), after: ranges(after, b, changedB) };

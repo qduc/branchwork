@@ -19,10 +19,11 @@ it('keeps each changed word separate across punctuation and operators', () => {
   expect(words(after, result.after)).toEqual(['y', 'bar', '2']);
 });
 
-it('returns null for identical lines or lines without a shared anchor', () => {
+it('returns null for identical lines or lines without a shared content anchor', () => {
   expect(wordRanges('same text', 'same text')).toBeNull();
   expect(wordRanges('', 'added')).toBeNull();
   expect(wordRanges('abc', 'xyz')).toBeNull();
+  expect(wordRanges('  foo bar', '  baz qux')).toBeNull();
 });
 
 it('treats whitespace as an anchor so whitespace-only edits stay unhighlighted', () => {
@@ -44,4 +45,14 @@ it('aligns insertions and deletions of whole words without overlapping ranges', 
   expect(words(before, result.before)).toEqual([]);
   expect(words(after, result.after)).toEqual(['two and']);
   for (const [start, end] of result.after) expect(end).toBeLessThanOrEqual(after.length);
+});
+
+it('keeps surrogate pairs and non-ASCII words intact across highlights', () => {
+  const emoji = wordRanges('status 🚀', 'status 🔥')!;
+  expect(words('status 🚀', emoji.before)).toEqual(['🚀']);
+  expect(words('status 🔥', emoji.after)).toEqual(['🔥']);
+
+  const accented = wordRanges('return café;', 'return thé;')!;
+  expect(words('return café;', accented.before)).toEqual(['café']);
+  expect(words('return thé;', accented.after)).toEqual(['thé']);
 });
