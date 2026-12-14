@@ -1,4 +1,24 @@
 import type { PatchHunk, PatchLine } from '../../git/patch';
+import { lineWordRanges } from '../../git/wordDiff';
+
+// Word-level highlights replace text nodes inside <code>. The concatenated
+// text stays identical, so copying, searching and aria labels are untouched.
+function appendText(element: HTMLElement, text: string, ranges: Array<[number, number]> | undefined) {
+  if (!ranges) {
+    element.textContent = text;
+    return;
+  }
+  let cursor = 0;
+  for (const [start, end] of ranges) {
+    if (start > cursor) element.append(text.slice(cursor, start));
+    const span = document.createElement('span');
+    span.className = 'word-change';
+    span.textContent = text.slice(start, end);
+    element.append(span);
+    cursor = end;
+  }
+  if (cursor < text.length) element.append(text.slice(cursor));
+}
 
 type Side = 'before' | 'after';
 
@@ -43,7 +63,7 @@ export function createDiffBlock(node: HTMLElement, block: Block) {
     return span;
   }
 
-  function cell(line: PatchLine, layout: Side | 'unified') {
+  function cell(line: PatchLine, layout: Side | 'unified', highlight?: Array<[number, number]>) {
     let element: HTMLElement;
     if (selectable && line.bodyIndex !== undefined && (line.kind === 'add' || line.kind === 'del')) {
       const button = document.createElement('button');
@@ -66,7 +86,7 @@ export function createDiffBlock(node: HTMLElement, block: Block) {
     const code = document.createElement('code');
     // Native selection skips empty flex rows. A break preserves blank lines
     // when copying without inserting placeholder text into the patch.
-    if (line.text) code.textContent = line.text;
+    if (line.text) appendText(code, line.text, highlight);
     else code.append(document.createElement('br'));
     element.append(code);
     lines.push({ element, line });
@@ -80,11 +100,11 @@ export function createDiffBlock(node: HTMLElement, block: Block) {
       const { before, after } = hunk.rows[i];
       element = document.createElement('div');
       element.className = 'diff-pair';
-      element.append(cell(before, 'before'), cell(after, 'after'));
+      element.append(cell(before, 'before', lineWordRanges(hunk, before)), cell(after, 'after', lineWordRanges(hunk, after)));
       line = before.kind === 'del' ? before : after;
     } else {
       line = hunk.unified[i];
-      element = cell(line, 'unified');
+      element = cell(line, 'unified', lineWordRanges(hunk, line));
     }
     const change = line.kind === 'add' || line.kind === 'del' ? changes.get(line.offset) : undefined;
     if (change !== undefined) element.dataset.change = String(change);
