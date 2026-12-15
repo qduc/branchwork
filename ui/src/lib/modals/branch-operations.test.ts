@@ -325,6 +325,48 @@ it('keeps retry available after a temporary Push failure', async () => {
   expect(posted(fetcher.mock.calls)).toHaveLength(1);
 });
 
+it('keeps a non-current Push on the selected branch through Fetch and review', async () => {
+  let reads = 0;
+  const fetcher = networkFetch(() => ({
+    ...networkReview(2, reads++ === 0 ? 1 : 0), kind: 'local', current: false, oid: commit
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  render(NetworkActionModal, {
+    open: true, initialAction: 'push', pushTarget: { ref: localRef, oid: commit }, onsettings: vi.fn(), onpull: vi.fn()
+  });
+  await screen.findByText(/Switch to one/);
+  expect(screen.getByRole('dialog', { name: 'Push one' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Review pull…' })).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Push' }).disabled).toBe(true);
+  expect(posted(fetcher.mock.calls)).toHaveLength(0);
+  await fireEvent.click(screen.getByRole('button', { name: 'Fetch & review changes' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Push all 2 commits' }));
+  const requests = fetcher.mock.calls.map(([url]) => requestUrl(url)).filter(url => url.pathname.endsWith('/network'));
+  expect(requests.map(url => url.searchParams.get('ref'))).toEqual([localRef, localRef, localRef, localRef]);
+  const writes = posted(fetcher.mock.calls).map(([url]) => Object.fromEntries(requestUrl(url).searchParams));
+  expect(writes.map(write => write.op)).toEqual(['fetch', 'push']);
+  expect(writes[1]).toMatchObject({
+    ref: localRef, head: `${currentRef}@${head}`, oid: commit, ticket: 'review-ticket', expectedUpstream: upstreamOid
+  });
+});
+
+it.each([
+  [{ oid: upstreamOid }, 'The selected branch changed'],
+  [{ head: `${currentRef}@${commit}` }, 'The checked-out branch changed']
+] as const)('blocks a targeted Push when the review is stale (%o)', async (changed, message) => {
+  const fetcher = networkFetch(() => ({
+    ...networkReview(1, 0), kind: 'local', current: false, oid: commit, ...changed
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  render(NetworkActionModal, {
+    open: true, initialAction: 'push', pushTarget: { ref: localRef, oid: commit }, onsettings: vi.fn()
+  });
+  await screen.findByText(new RegExp(message));
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Push' }).disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Fetch & review changes' })).toBeNull();
+  expect(posted(fetcher.mock.calls)).toHaveLength(0);
+});
+
 it('offers fetch and pull recovery when Push is behind', async () => {
   let reads = 0;
   const fetcher = networkFetch(() => networkReview(1, reads++ === 0 ? 2 : 0));

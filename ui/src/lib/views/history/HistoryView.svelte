@@ -3,6 +3,7 @@
   import { lastPinnedDiffTab, type OpenCommitDiff } from '../../stores/diffTabs.svelte';
   import { Filter, RefreshCw, Pin, X } from '@lucide/svelte';
   import { checkoutStore } from '../../stores/checkout.svelte';
+  import { provideBranchInfo } from '../checkout/branchInfo.svelte';
   import ExplorerSidebar from '../checkout/ExplorerSidebar.svelte';
   import { router } from '../../stores/router.svelte';
   import { rememberInspector, rememberLog, savedInspector, savedLog, type InspectorState, type LogState } from '../../stores/historySession';
@@ -16,6 +17,7 @@
   import CommitInspector from './CommitInspector.svelte';
   import HistoryFilterBar from './HistoryFilterBar.svelte';
   let { sidebar = !preferences.drawerCollapsed, onfilterapplied, openSelectedDiff = $bindable(), onaction, ondiff }: { sidebar?: boolean; onfilterapplied?: () => void; openSelectedDiff?: () => void; onaction: (action: string) => void; ondiff: OpenCommitDiff } = $props();
+  provideBranchInfo();
   let query = $state('');
   const pinned = $derived(lastPinnedDiffTab(checkoutStore.id));
   let tablePane: HTMLDivElement;

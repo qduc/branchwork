@@ -7,7 +7,7 @@
   import { router } from '../../stores/router.svelte';
   import { branchActions } from '../../git/branchActions';
   import { repositoryLocationActions } from '../../git/repositoryActions';
-  import { BranchworkClient } from '../../api/client';
+  import { createBranchInfo, logBranchInfo } from './branchInfo.svelte';
   import type { BranchTarget } from '../../types/git';
   import type { MenuItem } from '../../components/ui/ActionDropdown.svelte';
   import BranchSection from './BranchSection.svelte';
@@ -48,11 +48,8 @@
   const head = $derived(checkoutStore.status?.head);
   const targets = $derived(checkoutStore.action?.branches ?? []);
   type BranchRow = { name: string; key: string; target?: BranchTarget };
-  type BranchSummary = Awaited<ReturnType<BranchworkClient['branchSummary']>>;
-  let metadata = $state.raw<{ checkout: string; ref: string; snapshot: BranchSummary } | null>(null);
-  const summary = $derived(metadata && metadata.checkout === checkoutStore.id && metadata.ref === currentRef ? metadata.snapshot : null);
-  let reviewing = $state(false);
-  const detailsByRef = $derived(new Map(summary?.head === head ? summary?.branches.map(item => [item.ref, item]) : []));
+  const branchInfo = logBranchInfo() ?? createBranchInfo(() => !!onfilter);
+  const { details } = branchInfo;
   const knownBranches = $derived<BranchRow[]>(checkoutStore.action?.branches
     ? targets.map(target => ({ name: target.name, key: target.ref, target }))
     : checkoutStore.branches.map(name => ({ name, key: name })));
@@ -69,32 +66,11 @@
   const favorites = $derived(settings.favorites.flatMap(ref => byRef.get(ref) ?? []));
   const recent = $derived(settings.recent.flatMap(ref => byRef.get(ref) ?? []));
 
-  function details(target?: BranchTarget) {
-    const entry = target && detailsByRef.get(target.ref);
-    return entry?.oid === target?.oid ? entry : undefined;
-  }
   function mergeState(target?: BranchTarget) {
     if (!target || !head) return undefined;
     if (target.ref === currentRef || target.oid === head) return true;
     return details(target)?.merged;
   }
-
-  $effect(() => {
-    const checkout = checkoutStore.id;
-    if (!checkout || !onfilter || currentRef === undefined || !targets.length) {
-      metadata = null;
-      reviewing = false;
-      return;
-    }
-    const client = new BranchworkClient(checkout);
-    const ref = currentRef;
-    let active = true;
-    reviewing = true;
-    void client.branchSummary().then(snapshot => {
-      if (active && checkoutStore.id === checkout && Array.isArray(snapshot?.branches)) metadata = { checkout, ref, snapshot };
-    }).catch(() => { if (active) metadata = null; }).finally(() => { if (active) reviewing = false; });
-    return () => { active = false; };
-  });
 
   function update(changes: Partial<BranchSidebarSettings>) {
     if (changes.scope || changes.merged) searchOpen = {};
@@ -178,8 +154,8 @@
       </div>
     {/if}
     {#if settings.merged !== 'all'}
-      {#if reviewing}<p class="branch-status" role="status">Checking merge status…</p>
-      {:else if !summary}<p class="branch-status" role="status">Some merge status is unavailable</p>
+      {#if branchInfo.reviewing}<p class="branch-status" role="status">Checking merge status…</p>
+      {:else if !branchInfo.summary}<p class="branch-status" role="status">Some merge status is unavailable</p>
       {:else if knownBranches.some(row => mergeState(row.target) === undefined && (settings.scope === 'all' || settings.scope === row.target?.kind))}<p class="branch-status">Showing branches with known merge status</p>{/if}
     {/if}
     <button class="nav-row all-branches" class:selected={!branch} aria-pressed={!branch} title="Show log for all branches" onclick={() => onfilter?.('')}><Network size={14} />All branches</button>
@@ -259,7 +235,7 @@
     {/if}
     {@render section('Local', local, true, true)}
     {@render section('Remote', remote, false, true)}
-    {#if narrowing && !matchRows.length && !reviewing}
+    {#if narrowing && !matchRows.length && !branchInfo.reviewing}
       <p class="empty-inline" role="status">No matching branches</p>
       <Button size="sm" variant="ghost" onclick={clearFilters}>Clear branch filters</Button>
     {/if}

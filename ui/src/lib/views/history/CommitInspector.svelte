@@ -4,6 +4,7 @@
   import { savedInspector, type InspectorState } from '../../stores/historySession';
   import { copyText } from '../../clipboard';
   import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
+  import { logBranchInfo } from '../checkout/branchInfo.svelte';
   import { commitActions } from '../../git/commitActions';
   import { logRowHeights, preferences } from '../../stores/preferences.svelte';
   import { checkoutStore } from '../../stores/checkout.svelte';
@@ -16,6 +17,7 @@
   import FileStatusBadge from '../../components/ui/FileStatusBadge.svelte';
   import IconButton from '../../components/ui/IconButton.svelte';
   import PaginationBar from '../../components/ui/PaginationBar.svelte';
+  const branchInfo = logBranchInfo();
   let { openSelectedDiff = $bindable(), checkoutId, commit, onaction, ondiff, onstate, onauthor, onpath, busy }: {
     openSelectedDiff?: () => void;
     checkoutId: string;
@@ -198,7 +200,7 @@
           <div class="commit-tools">
             <span class="hash">{selected.id.slice(0, 12)}</span>
             <IconButton label="Copy commit ID" size="sm" onclick={copy}><Copy size={14} /></IconButton>
-            <ActionContextMenu label="Commit actions" items={commitActions(selected.id, checkoutStore.status?.head, onaction, selected.author, onauthor)}>
+            <ActionContextMenu label={selected.id.slice(0, 10)} items={commitActions(selected, checkoutStore.status?.head, onaction, onauthor, undefined, branchInfo?.worktree)}>
               {#snippet children(openAt)}
                 <IconButton label="Commit actions" size="sm" onclick={(event) => openAt(event.currentTarget as HTMLElement)}><MoreHorizontal size={15} /></IconButton>
               {/snippet}

@@ -5,7 +5,9 @@
   import { computeCommitGraph } from '../../git/graph';
   import CommitGraphCell from './CommitGraphCell.svelte';
   import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
+  import { logBranchInfo } from '../checkout/branchInfo.svelte';
   import { commitActions } from '../../git/commitActions';
+  const branchInfo = logBranchInfo();
   let { rows, selected, head, onselect, onaction, onauthor, onboundary, onfiles, batch, onbatch, onpage }: {
     rows: CommitRow[];
     batch?: string[];
@@ -151,7 +153,7 @@
   {#each rows as row, index (row.id)}
     {@const labels = refs(row.refs)}
     {@const extra = Math.max(0, labels.length - 1) + (row.hiddenRefs ?? 0)}
-    <ActionContextMenu label={row.id.slice(0, 10) + ' · ' + row.subject} items={commitActions(row.id, head, action => { onselect(row); onaction(action); }, row.author, onauthor, selected)}>
+    <ActionContextMenu label={row.id.slice(0, 10)} items={commitActions(row, head, action => { onselect(row); onaction(action); }, onauthor, selected, branchInfo?.worktree)}>
       <div class="commit-row" class:selected={selected === row.id} role="row" aria-selected={selected === row.id}
         tabindex={selected === row.id || (!selected && index === 0) ? 0 : -1}
         onkeydown={(event) => navigate(event, index)} onclick={event => {
