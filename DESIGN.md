@@ -36,6 +36,8 @@ The default toolbar starts all six daily workflows directly. Keep the toolbar, F
 
 Dockable panes, full keymaps and portable settings are future possibilities. Keep those decisions separate from the current interaction guarantees.
 
+On Linux, the workspace, checkout and review headers share the title bar so more history fits on screen. Reserve space for dragging and keep window controls available during reviews and dialogs. File opens the native menu and offers the system frame for desktops with different window conventions. Apply that preference at launch so GTK can choose the frame before showing the window.
+
 ## Workflow guarantees
 
 - Let a newcomer practice a real partial commit without configuring a Git identity. Keep the sample local and use a new folder the user chooses. A repository opened from the desktop menu belongs in the switcher immediately.

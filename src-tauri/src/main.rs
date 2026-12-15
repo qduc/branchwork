@@ -9,7 +9,7 @@ use std::{
 };
 use tauri::{
     async_runtime::spawn_blocking,
-    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
+    menu::{MenuItem, PredefinedMenuItem, Submenu},
     webview::NewWindowResponse,
     AppHandle, Emitter, Manager, State, WebviewWindowBuilder,
 };
@@ -17,6 +17,8 @@ use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
+#[cfg(target_os = "linux")]
+const SYSTEM_TITLEBAR: &str = "system-titlebar";
 const OPEN: &str = "open-repository";
 const SWITCH: &str = "switch-repository";
 const REVEAL: &str = "reveal-repository";
@@ -27,6 +29,10 @@ struct DesktopState {
     workspace: Arc<DesktopWorkspace>,
     recent_file: PathBuf,
     selection: Mutex<Selection>,
+    #[cfg(target_os = "linux")]
+    file_menu: Submenu<tauri::Wry>,
+    #[cfg(target_os = "linux")]
+    system_titlebar: tauri::menu::CheckMenuItem<tauri::Wry>,
     recent_menu: Submenu<tauri::Wry>,
     reveal_item: MenuItem<tauri::Wry>,
 }
@@ -376,12 +382,18 @@ fn refresh_menu(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .filter_map(|id| saved.repos.iter().find(|repo| repo.id == *id))
         .collect();
-    let can_reveal = selection
+    let current = selection
         .current
         .as_ref()
-        .is_some_and(|id| saved.repos.iter().any(|repo| repo.id == *id));
+        .and_then(|id| saved.repos.iter().find(|repo| repo.id == *id));
     drop(selection);
-    state.reveal_item.set_enabled(can_reveal)?;
+    #[cfg(target_os = "linux")]
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(error) = window.set_title(&window_title(current, &saved.repos)) {
+            eprintln!("Could not update window title: {error}");
+        }
+    }
+    state.reveal_item.set_enabled(current.is_some())?;
 
     let labels: Vec<_> = recent.iter().map(|repo| recent_label(repo)).collect();
     let items: Vec<_> = recent
@@ -423,6 +435,24 @@ fn show_error(app: &AppHandle, error: String) {
 
 fn handle_menu(app: &AppHandle, id: &str) {
     match id {
+        #[cfg(target_os = "linux")]
+        SYSTEM_TITLEBAR => {
+            let state = app.state::<DesktopState>();
+            let item = &state.system_titlebar;
+            let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+                let path = app.path().app_data_dir()?.join(SYSTEM_TITLEBAR);
+                if item.is_checked()? {
+                    fs::write(&path, [])?;
+                } else if path.try_exists()? {
+                    fs::remove_file(&path)?;
+                }
+                Ok(())
+            })();
+            if let Err(error) = result {
+                let _ = item.set_checked(!item.is_checked().unwrap_or_default());
+                show_error(app, format!("Could not save title bar preference: {error}"));
+            }
+        }
         OPEN => {
             let handle = app.clone();
             let workspace = app.state::<DesktopState>().workspace.clone();
@@ -461,6 +491,31 @@ fn handle_menu(app: &AppHandle, id: &str) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn window_title(current: Option<&Repository>, repos: &[Repository]) -> String {
+    let Some(repo) = current else {
+        return "Branchwork".into();
+    };
+    let label = if repos.iter().any(|other| other.id != repo.id && other.name == repo.name) {
+        &repo.path
+    } else {
+        &repo.name
+    };
+    format!("{} — Branchwork", label.replace(['\r', '\n', '\t'], " "))
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn show_file_menu(
+    window: tauri::WebviewWindow,
+    state: State<'_, DesktopState>,
+    x: f64,
+    y: f64,
+) -> Result<(), String> {
+    window.popup_menu_at(&state.file_menu, tauri::LogicalPosition::new(x, y))
+        .map_err(|error| error.to_string())
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let data = app.path().app_data_dir()?;
     fs::create_dir_all(&data)?;
@@ -469,9 +524,15 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let recent_file = data.join("recent.json");
     let recent = read_recents(&recent_file);
 
-    let open = MenuItem::with_id(app, OPEN, "Open Repository…", true, Some("CmdOrCtrl+O"))?;
+    // GTK popup menus do not draw the accelerator column of a native menubar.
+    let (open_label, switch_label) = if cfg!(target_os = "linux") {
+        ("Open Repository…  (Ctrl+O)", "Switch Repository…  (Ctrl+K)")
+    } else {
+        ("Open Repository…", "Switch Repository…")
+    };
+    let open = MenuItem::with_id(app, OPEN, open_label, true, Some("CmdOrCtrl+O"))?;
     let recent_menu = Submenu::new(app, "Open Recent", false)?;
-    let switch = MenuItem::with_id(app, SWITCH, "Switch Repository…", true, Some("CmdOrCtrl+K"))?;
+    let switch = MenuItem::with_id(app, SWITCH, switch_label, true, Some("CmdOrCtrl+K"))?;
     let reveal = if cfg!(target_os = "macos") {
         "Reveal in Finder"
     } else if cfg!(target_os = "windows") {
@@ -487,7 +548,26 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         true,
         &[&open, &recent_menu, &switch, &separator, &reveal_item],
     )?;
-    let menu = Menu::new(app)?;
+    #[cfg(target_os = "linux")]
+    let native = data.join(SYSTEM_TITLEBAR).exists();
+    #[cfg(target_os = "linux")]
+    let system_titlebar = {
+        let item = tauri::menu::CheckMenuItem::with_id(
+            app,
+            SYSTEM_TITLEBAR,
+            "Use System Title Bar (after restart)",
+            true,
+            native,
+            None::<&str>,
+        )?;
+        file_menu.append(&PredefinedMenuItem::separator(app)?)?;
+        file_menu.append(&item)?;
+        item
+    };
+    #[cfg(target_os = "linux")]
+    let integrated = !native && std::env::var_os("BRANCHWORK_NATIVE_TITLEBAR").is_none();
+    #[cfg(not(target_os = "linux"))]
+    let menu = tauri::menu::Menu::new(app)?;
     #[cfg(target_os = "macos")]
     menu.append(&Submenu::with_items(
         app,
@@ -503,6 +583,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             &PredefinedMenuItem::quit(app, None)?,
         ],
     )?)?;
+    #[cfg(not(target_os = "linux"))]
     menu.append(&file_menu)?;
     #[cfg(target_os = "macos")]
     menu.append(&Submenu::with_items(
@@ -519,6 +600,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             &PredefinedMenuItem::select_all(app, None)?,
         ],
     )?)?;
+    #[cfg(not(target_os = "linux"))]
     app.set_menu(menu)?;
     app.manage(DesktopState {
         workspace: Arc::new(workspace),
@@ -527,6 +609,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             current: None,
             recent,
         }),
+        #[cfg(target_os = "linux")]
+        file_menu,
+        #[cfg(target_os = "linux")]
+        system_titlebar,
         recent_menu,
         reveal_item,
     });
@@ -539,7 +625,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .find(|window| window.label == "main")
         .ok_or_else(|| io::Error::other("Missing the main desktop window configuration."))?;
-    WebviewWindowBuilder::from_config(app, window_config)?
+    let builder = WebviewWindowBuilder::from_config(app, window_config)?;
+    #[cfg(target_os = "linux")]
+    // On Wayland GTK must choose its decoration mode before the first map.
+    let builder = builder.visible(false).decorations(!integrated).initialization_script(format!(
+        "window.__BRANCHWORK_FILE_MENU__ = true; window.__BRANCHWORK_TITLEBAR__ = {integrated};"
+    ));
+    let _window = builder
         .on_navigation(|url| {
             let app_origin = matches!(
                 (url.scheme(), url.host_str(), url.port()),
@@ -549,6 +641,27 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         })
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::prelude::*;
+        // GTK only activates a menubar's shortcuts while the bar is visible.
+        // Attach them to the window instead when File lives in the app header.
+        let shortcuts = gtk::AccelGroup::new();
+        for (key, id) in [('o', OPEN), ('k', SWITCH)] {
+            let handle = app.handle().clone();
+            shortcuts.connect_accel_group(
+                key as u32,
+                gtk::gdk::ModifierType::CONTROL_MASK,
+                gtk::AccelFlags::VISIBLE,
+                move |_, _, _, _| {
+                    handle_menu(&handle, id);
+                    true
+                },
+            );
+        }
+        _window.gtk_window()?.add_accel_group(&shortcuts);
+        _window.show()?;
+    }
     Ok(())
 }
 
@@ -562,6 +675,8 @@ fn main() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "linux")]
+            show_file_menu,
             desktop_request,
             save_patch,
             save_file_patch,
@@ -579,6 +694,19 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn title_distinguishes_checkouts_without_menu_escaping() {
+        let repos = ["one", "two"].map(|id| Repository {
+            id: id.into(),
+            name: "A&B".into(),
+            path: format!("/{id}/A&B"),
+        });
+        assert_eq!(window_title(None, &repos), "Branchwork");
+        assert_eq!(window_title(Some(&repos[0]), &repos[..1]), "A&B — Branchwork");
+        assert_eq!(window_title(Some(&repos[1]), &repos), "/two/A&B — Branchwork");
+    }
 
     #[test]
     fn recent_labels_fit_long_unicode_names_and_escape_menu_mnemonics() {

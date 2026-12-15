@@ -99,10 +99,9 @@
 .log-pane { container-type:inline-size; container-name:log }
 .log-pane .search-input { max-width:340px; min-width:0; flex:1; height:25px }
 .log-pane .pane-header { padding:0 7px; gap:4px }
-.log-pane .scope { min-width:0; min-height:24px; border:none; cursor:pointer; text-align:left; max-width:34%; padding:2px 8px; font-size:12px; color:var(--color-muted) }
-.scope:hover { color:var(--color-accent) }
-.log-pane .scope.filtered { color:var(--color-accent); background:color-mix(in srgb, var(--color-accent) 10%, transparent) }
-.log-pane .scope:hover { background:var(--color-raised) }
+.log-pane .scope { min-width:0; height:25px; min-height:0; cursor:pointer; text-align:left; max-width:34%; padding-block:0; font-size:12px; color:var(--color-muted) }
+.log-pane .scope.filtered { color:var(--color-accent); background-color:color-mix(in srgb, var(--color-accent) 10%, transparent) }
+.log-pane .scope:hover { background-color:var(--color-raised) }
 .history-table-pane { flex:1; overflow:auto; scroll-padding-top:26px }
 .commit-table { min-width:calc(440px + var(--graph-width)) }
 .commit-head, .commit-row {
@@ -217,4 +216,15 @@ body:focus-within .commit-row.selected:not(:focus-within) { background:color-mix
 @media (max-width:630px) {
   .checkout-app .activity-rail { flex-wrap:wrap; height:auto; padding-bottom:3px }
   .activity-rail :is(#historyNav,#changesNav) { height:32px }
+}
+
+/* The same window buttons stay in place when a review covers the checkout. */
+#app .window-header { user-select:none; padding-right:126px; min-height:39px }
+.checkout-top.window-header .brand-button strong { display:none }
+.checkout-top.window-header .top-utilities { padding-left:48px }
+.diff-tab-strip.window-header .checkout-context { min-width:68px }
+@media (max-width:1020px) {
+  .checkout-top.window-header :is(.divider,.transfer,#repo .trailing) { display:none }
+  .checkout-top.window-header { gap:1px }
+  .checkout-top.window-header .button.md { padding-inline:4px }
 }

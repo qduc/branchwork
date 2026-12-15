@@ -266,7 +266,7 @@
   .branch-search :global(.search-input) { flex: 1; }
   .branch-settings { display: grid; gap: 5px; margin: 0 9px 7px; }
   .branch-settings label { display: grid; gap: 2px; color: var(--color-muted); font-size: 12px; }
-  .branch-settings select { min-width: 0; color: var(--color-text); background: var(--color-raised); }
+  .branch-settings select { min-width: 0; color: var(--color-text); background-color: var(--color-raised); }
   .branch-settings .group-setting { display: flex; align-items: center; }
   .branch-status { margin: 4px 12px; color: var(--color-muted); font-size: 12px; }
   .branch-row { display: flex; align-items: center; min-width: 0; }

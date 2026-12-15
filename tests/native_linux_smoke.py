@@ -28,7 +28,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BINARY = ROOT / "src-tauri/target/debug/branchwork"
-MAIN_WINDOW = "^Branchwork$"
+MAIN_WINDOW = "^(.* — )?Branchwork$"
 PICKER_WINDOW = "^Open Repository$"
 
 
@@ -62,6 +62,7 @@ def background(command, *, env, log, cwd=None, stdout=None):
 
 def isolated_environment(work):
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.pop("BRANCHWORK_NATIVE_TITLEBAR", None)
     env.update(
         GDK_BACKEND="x11",
         GDK_SCALE="1",
@@ -301,6 +302,8 @@ def verify_native(app, checkouts, binary, data_home):
     print("Folder pickers return a selection, a cancellation, and reject unknown purposes.", flush=True)
 
     app.ipc("remember_checkout", {"id": opened})
+    wait(lambda: app.xdo("getwindowname", window) == "atlas-one — Branchwork",
+         "The window title did not follow the checkout")
     recent = wait(lambda: next(data_home.glob("*/recent.json"), None), "Recent repositories were not saved")
     assert json.loads(recent.read_text()) == [opened], "The remembered checkout was not first in recents"
 

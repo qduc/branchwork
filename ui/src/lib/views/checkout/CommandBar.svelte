@@ -248,7 +248,7 @@
   .results small { margin-left:auto; white-space:normal }
   .setting { min-height:36px }
   .setting label { flex:1; color:var(--color-text); font-size:13px }
-  .setting select { min-height:26px; padding:2px; font-size:12px }
+  .setting select { min-height:26px; padding-block:2px; font-size:12px }
   .compact button span { display:none }
   @container commands (max-width:680px) {
     .daily button { min-width:24px; padding-inline:4px; gap:4px }

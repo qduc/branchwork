@@ -8,6 +8,7 @@
   import type { MenuItem } from '../../components/ui/ActionDropdown.svelte';
   import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
   import Button from '../../components/ui/Button.svelte';
+  import FileMenu from '../../components/ui/FileMenu.svelte';
   import IconButton from '../../components/ui/IconButton.svelte';
   import NavigationButtons from '../../components/ui/NavigationButtons.svelte';
   import Kbd from '../../components/ui/Kbd.svelte';
@@ -42,9 +43,10 @@
     return items;
   });
 </script>
-<header class="checkout-top" class:distinct>
+<header class="checkout-top" class:window-header={window.__BRANCHWORK_TITLEBAR__} class:distinct>
   <h1 class="sr-only">{distinct ? path : name} · {branch}</h1>
   <button class="brand-button" aria-label="Branchwork workspace overview" title="Workspace overview" onclick={() => router.workspace()}><span aria-hidden="true" class="brand-mark"></span><strong>Branchwork</strong></button>
+  <FileMenu />
   <NavigationButtons />
   <span class="divider"></span>
   <ActionContextMenu label={name} items={repositoryItems}>

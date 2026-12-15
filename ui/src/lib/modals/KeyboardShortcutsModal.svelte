@@ -14,6 +14,7 @@
     const { keys } = readToolbar(readSetting(settingsKey));
     return [
       { title: 'Navigation', items: [
+        ...(window.__BRANCHWORK_FILE_MENU__ ? [['File menu', 'Alt+F / F10']] : []),
         ...(isNative() ? [['Open repository folder', mod + 'O']] : []),
         ['Switch repository', mod + 'K'],
         ['Find action', mod + 'Shift+P'],

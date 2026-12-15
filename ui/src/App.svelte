@@ -1,6 +1,7 @@
 <script lang="ts">
   import { activeDiff, hideDiffTabs, getDiffReviewFile, restoreDiffLocation, type OpenCommitDiff } from './lib/stores/diffTabs.svelte';
   import { onMount, tick, untrack } from 'svelte';
+  import WindowControls from './lib/components/ui/WindowControls.svelte';
   import WorkspaceView from './lib/views/workspace/WorkspaceView.svelte';
   import CheckoutShell from './lib/views/checkout/CheckoutShell.svelte';
   import ToastViewport from './lib/components/ui/ToastViewport.svelte';
@@ -297,6 +298,7 @@
     if (search) { event.preventDefault(); search.focus(); }
   }
 }} />
+{#if window.__BRANCHWORK_TITLEBAR__}<WindowControls />{/if}
 {#if router.route.page === 'workspace'}<WorkspaceView onswitch={() => dispatch('repo-switcher')} begincheckout={beginWorkspaceCheckout} />{:else}<CheckoutShell covered={editorOpen} checkoutId={router.route.checkoutId} initialView={router.route.initialView} onaction={dispatch} ondiff={openDiffEntry} />{/if}
 {#if activeReview}
   {@const review = activeReview}
