@@ -46,8 +46,18 @@
   const integrate = $derived(operation === 'merge' || operation === 'rebase');
   const singleCommit = $derived(operation === 'cherry-pick' || operation === 'revert');
   const blockedByEdits = $derived((integrate || singleCommit) && checkoutStore.status?.trackedChanges);
+  const strategies = [
+    { flag: '--ff', label: 'Fast-forward when possible' },
+    { flag: '--ff-only', label: 'Fast-forward only' },
+    { flag: '--no-ff', label: 'Always create a merge commit' }
+  ];
+  let strategy = $state('');
+  let pause = $state(false);
+  const effectiveMode = $derived(strategy || resolved?.mergeMode);
+  const createsCommit = $derived(operation === 'merge' && effectiveMode !== '--ff-only' &&
+    (relationship === 'diverged' || (relationship === 'fast-forward' && effectiveMode === '--no-ff')));
   const mergeBlock = $derived(operation === 'merge' && ready && (resolved?.mergeBlock ||
-    (relationship === 'diverged' && resolved?.mergeMode === '--ff-only' ? 'Git requires a fast-forward. These branches have diverged.' : '')));
+    (relationship === 'diverged' && effectiveMode === '--ff-only' ? (strategy ? 'These branches have diverged. Fast-forward only cannot merge them.' : 'Git requires a fast-forward. These branches have diverged.') : '')));
   const canApply = $derived(!mergeBlock && !blockedByEdits && relationship !== 'already-merged' && relationship !== 'no-common-ancestor');
   const stale = $derived(!!resolved && !ready);
   const receivingBranch = $derived(checkoutStore.status?.branch || 'current branch');
@@ -56,8 +66,9 @@
     ? [checkoutStore.repositoryLabel, (resolved?.head || checkoutStore.status?.head || '').slice(0, 7)].filter(Boolean).join(' · ')
     : `${checkoutStore.repositoryLabel ?? ''} · ${checkoutStore.status?.branch ?? ''}`);
   const showReview = $derived((integrate || singleCommit) && ready && !!resolved?.head && !!resolved.oid && canApply);
-  const mergeOutcome = $derived(operation === 'merge' && relationship === 'fast-forward' && resolved?.mergeMode === '--no-ff'
-    ? 'Creates a merge commit as configured in Git'
+  const mergeOutcome = $derived(createsCommit && pause ? 'Stages the merge for review before committing'
+    : createsCommit && relationship === 'fast-forward'
+    ? strategy ? 'Creates a merge commit' : 'Creates a merge commit as configured in Git'
     : relationship === 'fast-forward' ? `Fast-forwards ${receivingBranch}`
     : relationship === 'diverged' ? 'Creates a merge commit'
     : relationship === 'no-common-ancestor' ? `No shared history with ${receivingBranch}` : '');
@@ -115,6 +126,8 @@
     const request = ++reviewRequest;
     resolved = null;
     mainline = '';
+    strategy = '';
+    pause = false;
     error = '';
     loading = Boolean(reference);
     if (!reference) return;
@@ -181,6 +194,7 @@
   async function run() {
     if (!canRun || !resolved) return;
     const { checkout, ref, oid, head, currentRef, tree } = resolved;
+    const stopBeforeCommit = createsCommit && pause;
     const prepare = operation === 'undo' && keepStaged;
     const draftKey = preferences.draftKey(checkout, currentRef);
     const restoreMessage = prepare && !preferences.drafts[draftKey] ? resolved.message : '';
@@ -189,7 +203,9 @@
     error = '';
     try {
       await new BranchworkClient(checkout).runAction(operation, {
-        ref, oid, head, currentRef, tree, mainline, mergeMode: resolved.mergeMode, keepStaged: prepare ? '1' : undefined
+        ref, oid, head, currentRef, tree, mainline, mergeMode: resolved.mergeMode,
+        mergeStrategy: strategy || undefined, mergeCommit: stopBeforeCommit ? 'pause' : undefined,
+        keepStaged: prepare ? '1' : undefined
       }, needsMessage ? message : '');
       if (restoreMessage && !preferences.drafts[draftKey]) preferences.setDraft(draftKey, restoreMessage);
       if (checkoutStore.id === checkout) open = false;
@@ -202,6 +218,10 @@
         router.renameLogBranch(checkout, oldName, message);
       } else await checkoutStore.refreshAfterOperation(checkout, refreshHistory);
       if (checkoutStore.id !== checkout) return;
+      if (stopBeforeCommit) {
+        router.checkout(checkout, 'recovery');
+        return;
+      }
       if (prepare) {
         router.checkout(checkout, 'changes');
         await tick();
@@ -246,6 +266,24 @@
     {#if !mergeBranches.length}<p>{checkoutStore.loading ? 'Loading branches…' : 'No other branches are available.'}</p>{/if}
   {:else if operation === 'merge'}
     <p class="hint">From <code>{mergeBranchName}</code>{#if ready && resolved} · <code>{resolved.oid.slice(0, 7)}</code> · {resolved.message || '(no commit message)'}{/if}</p>
+  {/if}
+  {#if operation === 'merge' && ready && resolved?.mergeMode && (relationship === 'fast-forward' || relationship === 'diverged')}
+    <div class="merge-options">
+      <label>Fast-forward policy
+        <select disabled={busy} value={effectiveMode} onchange={event => {
+          strategy = event.currentTarget.value === resolved?.mergeMode ? '' : event.currentTarget.value;
+          pause = false;
+        }}>
+          {#each strategies as choice}
+            <option value={choice.flag}>{choice.label}{choice.flag === resolved.mergeMode ? ' (Git default)' : ''}</option>
+          {/each}
+        </select>
+      </label>
+      <label class="checkbox"><input type="checkbox" bind:checked={pause} disabled={busy || !createsCommit} /> Stop before committing</label>
+      {#if !createsCommit && relationship === 'fast-forward'}
+        <span class="hint">A fast-forward skips the merge commit.</span>
+      {/if}
+    </div>
   {/if}
   {#if loading}<Verdict tone="busy">Reviewing…</Verdict>
   {:else if stale}<Verdict tone="warn">The checkout changed. Review again.</Verdict>
@@ -310,6 +348,12 @@
     {#if offerLocalChanges}
       <Button id={prioritizeReview ? undefined : recoveryId} variant={prioritizeReview || canRun ? 'secondary' : 'primary'} onclick={() => { open = false; router.checkout(checkoutStore.id, 'changes'); }} disabled={busy}>Review Local Changes</Button>
     {/if}
-    <Button variant={['delete', 'undo', 'revert'].includes(operation) ? 'danger' : 'primary'} onclick={run} disabled={!canRun}>{busy ? 'Working…' : title}</Button>
+    <Button variant={['delete', 'undo', 'revert'].includes(operation) ? 'danger' : 'primary'} onclick={run} disabled={!canRun}>{busy ? 'Working…' : createsCommit && pause ? 'Merge without committing' : title}</Button>
   {/snippet}
 </Modal>
+
+<style>
+  .merge-options { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px }
+  .merge-options label { display:flex; flex-direction:row; align-items:center; gap:6px; flex-wrap:wrap }
+  .merge-options select { max-width:100% }
+</style>

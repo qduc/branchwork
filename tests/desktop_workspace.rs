@@ -680,6 +680,45 @@ fn local_merge_binds_the_reviewed_fast_forward_policy_and_rejects_squash() {
     json(apply("--no-ff"));
     assert_eq!(git(&repo, &["rev-parse", "HEAD^1", "HEAD^2"]), format!("{base}{target}"));
     assert_eq!(git(&repo, &["config", "merge.ff"]), "false\n");
+    assert_eq!(git(&repo, &["log", "-1", "--format=%s"]), "Merge branch 'topic'\n");
+}
+
+#[test]
+fn one_time_merge_policy_pauses_on_the_pinned_remote_tip_and_keeps_git_defaults() {
+    let scratch = Scratch::new();
+    let repo = create_checkout(&scratch.0, "merge options", &["notes"]);
+    git(&repo, &["restore", "."]);
+    let base = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["switch", "-c", "feature"]);
+    fs::write(repo.join("notes"), "new content").unwrap();
+    git(&repo, &["commit", "-am", "Incoming"]);
+    let tip = git(&repo, &["rev-parse", "HEAD"]);
+    let source = "refs/remotes/origin/feature";
+    git(&repo, &["update-ref", source, tip.trim()]);
+    git(&repo, &["switch", "main"]);
+    git(&repo, &["config", "merge.ff", "only"]);
+    let workspace = DesktopWorkspace::open(scratch.0.join("state"), None).unwrap();
+    let id = workspace.register(&repo).unwrap();
+    let action = format!("/r/{id}/api/action");
+    let apply = |mode: &str, strategy: &str| workspace.request("POST", &format!(
+        "{action}?op=merge&mergeMode={mode}&mergeStrategy={strategy}&mergeCommit=pause&head={}&currentRef=refs/heads/main&ref={source}&oid={}",
+        base.trim(), tip.trim()), vec![]);
+    for invalid in ["--squash", "--ff", "--ff-only"] {
+        assert_ne!(apply("--ff-only", invalid).status, 200);
+    }
+    assert_ne!(apply("--ff", "--no-ff").status, 200);
+    git(&repo, &["update-ref", source, base.trim()]);
+    assert_ne!(apply("--ff-only", "--no-ff").status, 200);
+    git(&repo, &["update-ref", source, tip.trim()]);
+    json(apply("--ff-only", "--no-ff"));
+    assert_eq!(git(&repo, &["rev-parse", "HEAD", "MERGE_HEAD"]), format!("{base}{tip}"));
+    assert_eq!(git(&repo, &["show", ":notes"]), "new content");
+    let review = json(workspace.request("GET", &format!("{action}?op=state&scope=operation"), vec![]));
+    let token = object_id(&review, "token");
+    json(workspace.request("POST", &format!("{action}?op=recover&decision=continue&token={token}"), vec![]));
+    assert_eq!(git(&repo, &["rev-parse", "HEAD^1", "HEAD^2"]), format!("{base}{tip}"));
+    assert_eq!(git(&repo, &["log", "-1", "--format=%s"]), "Merge remote-tracking branch 'origin/feature'\n");
+    assert_eq!(git(&repo, &["config", "merge.ff"]), "only\n");
 }
 
 #[test]

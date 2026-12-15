@@ -60,6 +60,35 @@ pub(super) fn validate(repo: &Path, reference: &str, pull: bool, request: &Reque
 pub(super) fn apply(repo: &Path, reference: &str, head: &str, target: &str, pull: bool, request: &Request) -> Result<()> {
     rewrite::guard_merge_checkout(repo, head, target)?;
     let mut flag = validate(repo, reference, pull, request)?;
+    let mut commit = "--commit";
+    let mut subject = None;
+    if !pull {
+        // Validate the reviewed Git default separately from this operation's override.
+        if let Ok(choice) = request.get("mergeStrategy") {
+            flag = match choice {
+                "--ff" | "--no-ff" | "--ff-only" => choice,
+                _ => return Err("Choose a valid fast-forward policy.".into()),
+            };
+        }
+        if let Ok(choice) = request.get("mergeCommit") {
+            if choice != "pause" || flag == "--ff-only" {
+                return Err("Choose a merge commit to stop before committing.".into());
+            }
+            // --no-commit alone cannot stop a fast-forward.
+            if flag == "--ff" && integration_paths::common_bases(repo, head, target)?.trim() == head {
+                return Err("Choose Always create a merge commit to stop before committing.".into());
+            }
+            flag = "--no-ff";
+            commit = "--no-commit";
+        }
+        // action_revision verified this exact ref. Use its name only for the message.
+        let source = request.get("ref")?;
+        if let Some(name) = source.strip_prefix("refs/heads/") {
+            subject = Some(format!("Merge branch '{name}'"));
+        } else if let Some(name) = source.strip_prefix("refs/remotes/") {
+            subject = Some(format!("Merge remote-tracking branch '{name}'"));
+        }
+    }
     // Git can include a staged submodule pointer in a merge commit when
     // diff.ignoreSubmodules hides it from Git's own pre-merge check.
     if flag != "--ff-only" {
@@ -75,6 +104,9 @@ pub(super) fn apply(repo: &Path, reference: &str, head: &str, target: &str, pull
             checked(index)?;
         }
     }
-    actions::execute(repo, &["-c", "submodule.recurse=false", "merge", flag, "--no-edit",
-        "--no-squash", "--commit", "--no-autostash", "--no-overwrite-ignore", "--", target], None)
+    let mut args = vec!["-c", "submodule.recurse=false", "merge", flag, "--no-edit",
+        "--no-squash", commit, "--no-autostash", "--no-overwrite-ignore"];
+    if let Some(message) = subject.as_deref() { args.extend(["-m", message]); }
+    args.extend(["--", target]);
+    actions::execute(repo, &args, None)
 }

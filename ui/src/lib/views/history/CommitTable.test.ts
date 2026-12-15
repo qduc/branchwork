@@ -87,7 +87,7 @@ it('offers every commit action from the row menu, targeting the clicked commit',
   await fireEvent.contextMenu(screen.getByRole('row', { name: /^c/ }));
   await fireEvent.click(screen.getByRole('menuitem', { name: 'More history actions' }));
   expect(screen.queryByRole('menuitem', { name: 'Undo latest commit…' }), 'Only HEAD can be undone').toBeNull();
-  await fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowLeft' });
+  await fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
   await fireEvent.click(screen.getByRole('menuitem', { name: 'Cherry-pick…' }));
   expect(onselect).toHaveBeenLastCalledWith(rows[2]);
   expect(onaction).toHaveBeenLastCalledWith('cherry-pick:c');
@@ -125,18 +125,18 @@ it('matches exact branch tips even when decorations are hidden and routes each m
   const checkout = vi.spyOn(checkoutStore, 'switchBranch').mockResolvedValue();
   await fireEvent.contextMenu(buttons[2]);
   expect(screen.queryByText('Branch actions')).toBeNull();
-  await fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   await fireEvent.contextMenu(buttons[0]);
   expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: 'Checkout branch' }).disabled).toBe(true);
   expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: 'Merge into release/v2…' }).disabled).toBe(true);
-  await fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   await fireEvent.contextMenu(buttons[1]);
   expect(screen.getByText('COMMIT')).toBeTruthy();
   expect(screen.getByText('HISTORY')).toBeTruthy();
   expect(screen.queryByText('Branch actions')).toBeNull();
   expect(screen.queryByText(topic.name)).toBeNull();
   await fireEvent.click(screen.getByText('Branches (2)'));
-  expect(screen.queryByText('COMMIT')).toBeNull();
+  expect(screen.getByText('COMMIT')).toBeTruthy();
   expect(screen.getByText(topic.name)).toBeTruthy();
   expect(screen.getByText('origin/topic · Remote')).toBeTruthy();
   await fireEvent.click(screen.getByText('origin/topic · Remote'));
@@ -149,6 +149,20 @@ it('matches exact branch tips even when decorations are hidden and routes each m
   await fireEvent.click(screen.getByText(topic.name));
   await fireEvent.click(screen.getByText('Checkout branch'));
   expect(checkout).toHaveBeenCalledWith(topic.branch);
+});
+
+it('opens nested flyouts on hover and keeps the parent commands visible', async () => {
+  const { buttons, onaction } = renderBranches();
+  await fireEvent.contextMenu(buttons[1]);
+  const parent = screen.getByText('Branches (2)');
+  await fireEvent.pointerEnter(parent);
+  expect(parent.getAttribute('aria-expanded')).toBe('true');
+  await fireEvent.pointerEnter(screen.getByText(topic.name));
+  expect(screen.getAllByRole('menu')).toHaveLength(3);
+  expect(screen.getByText('COMMIT')).toBeTruthy();
+  expect(onaction).not.toHaveBeenCalled();
+  await fireEvent.click(screen.getByText('Merge into release/v2…'));
+  expect(onaction).toHaveBeenCalledWith(`merge:${topic.ref}`);
 });
 
 it('keeps branch operations scoped to the clicked tip and dismisses a stale submenu', async () => {
@@ -168,9 +182,9 @@ it('keeps branch operations scoped to the clicked tip and dismisses a stale subm
   await fireEvent.click(screen.getByText('origin/topic · Remote'));
   await fireEvent.click(screen.getByText('Branch actions'));
   expect(screen.queryByText('Rename…')).toBeNull();
-  await fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   expect(document.activeElement).toBe(screen.getByText('Branch actions'));
-  await fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowLeft' });
+  await fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
   expect(document.activeElement).toBe(screen.getByText('origin/topic · Remote'));
   await fireEvent.click(screen.getByText(topic.name));
   await fireEvent.click(screen.getByText('Branch actions'));
@@ -188,7 +202,7 @@ it('returns from a long branch list to the same choice and then to the Log row',
   checkoutStore.action = { branches };
   await fireEvent.contextMenu(buttons[1]);
   await fireEvent.click(screen.getByText('Branches (60)'));
-  await fireEvent.keyDown(screen.getByRole('menu'), { key: 'End' });
+  await fireEvent.keyDown(document.activeElement!, { key: 'End' });
   expect(document.activeElement).toBe(screen.getByText('team/59'));
   await fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
   await fireEvent.click(screen.getByText('Back · team/59'));

@@ -108,6 +108,34 @@ it('starts Merge with a branch picker and only applies the branch explicitly rev
   expect(Object.fromEntries(params)).toMatchObject({ op: 'merge', ref: remoteRef, oid: upstreamOid, head, currentRef, mergeMode: '--no-ff' });
 });
 
+it('overrides fast-forward for this merge and opens recovery to review the staged result', async () => {
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') return jsonResponse({ ok: true });
+    const request = requestUrl(url);
+    const op = request.searchParams.get('op');
+    if (op === 'state') return jsonResponse({ head, currentRef });
+    if (op === 'resolve') return jsonResponse({ oid: commit, message: 'Local tip' });
+    return reviewDetails(request) ?? jsonResponse({ relationship: 'fast-forward', mergeMode: '--ff-only' });
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const navigate = vi.spyOn(router, 'checkout').mockImplementation(() => {});
+  try {
+    render(GitOperationModal, { props: { open: true, operation: 'merge', target: localRef, title: 'Merge' } });
+    await screen.findByText('Fast-forwards main');
+    const policy = screen.getByLabelText('Fast-forward policy');
+    const pause = screen.getByLabelText('Stop before committing');
+    expect(pause).toHaveProperty('disabled', true);
+    await fireEvent.change(policy, { target: { value: '--no-ff' } });
+    await fireEvent.click(pause);
+    expect(screen.getByText('Stages the merge for review before committing')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Merge without committing' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('linked', 'recovery'));
+    expect(Object.fromEntries(requestUrl(posted(fetcher.mock.calls)[0][0]).searchParams)).toMatchObject({
+      ref: localRef, oid: commit, mergeMode: '--ff-only', mergeStrategy: '--no-ff', mergeCommit: 'pause'
+    });
+  } finally { navigate.mockRestore(); }
+});
+
 it('opens Merge review directly for the branch supplied by a context action', async () => {
   const fetcher = vi.fn((url: string) => {
     const { searchParams } = new URL(url, window.location.href);

@@ -19,19 +19,17 @@
   let position = $state<{ x: number; y: number } | null>(null);
   let menu = $state<HTMLDivElement>();
   // Resolve the path against live items so eligibility updates reach an open submenu.
-  let path = $state<{ index: number; scroll: number }[]>([]);
-  const parent = $derived.by(() => {
-    let level = items;
-    let current: ContextItem | undefined;
-    for (const { index } of path) {
-      current = level[index];
-      if (!current?.submenu) return undefined;
-      level = current.submenu;
+  let path = $state<number[]>([]);
+  const panels: HTMLDivElement[] = [];
+  const levels = $derived.by(() => {
+    const result = [{ visible: items, pageTitle: label }];
+    for (const index of path) {
+      const parent = result[result.length - 1].visible[index];
+      if (!parent?.submenu || parent.disabled) break;
+      result.push({ visible: parent.submenu, pageTitle: parent.submenuTitle ?? parent.label });
     }
-    return current;
+    return result;
   });
-  const visible = $derived(parent?.submenu ?? items);
-  const pageTitle = $derived(parent?.submenuTitle ?? parent?.label);
   function branchRefs(level: ContextItem[]): string[] {
     return level.flatMap(item => item.ref ?? (item.submenu ? branchRefs(item.submenu) : []));
   }
@@ -56,21 +54,35 @@
     if (!position || !menu) return;
     menu.showPopover?.();
     fit();
-    (menu.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? menu).focus({ preventScroll: true });
+    (panels[0].querySelector<HTMLButtonElement>('button:not(:disabled)') ?? panels[0]).focus({ preventScroll: true });
   }
 
   function fit() {
     if (!position || !menu) return;
-    position = {
-      x: Math.max(0, Math.min(position.x, window.innerWidth - menu.offsetWidth)),
-      y: Math.max(0, Math.min(position.y, window.innerHeight - menu.offsetHeight)),
-    };
+    let { x, y } = position;
+    let left = false;
+    for (let depth = 0; depth <= path.length; depth++) {
+      const panel = panels[depth];
+      if (!panel) break;
+      if (depth) {
+        const previous = panels[depth - 1];
+        const bounds = previous.getBoundingClientRect();
+        const trigger = previous.querySelector<HTMLElement>(`[data-item="${path[depth - 1]}"]`);
+        if (!trigger) break;
+        const rightSpace = window.innerWidth - bounds.right;
+        if ((left ? bounds.left : rightSpace) < panel.offsetWidth) left = bounds.left > rightSpace;
+        x = left ? bounds.left - panel.offsetWidth : bounds.right;
+        y = trigger.getBoundingClientRect().top - 5;
+      }
+      panel.style.left = Math.max(0, Math.min(x, window.innerWidth - panel.offsetWidth)) + 'px';
+      panel.style.top = Math.max(0, Math.min(y, window.innerHeight - panel.offsetHeight)) + 'px';
+    }
   }
 
   $effect(() => {
     if (!position) return;
     const refs = branchRefs(items);
-    if (!items.length || (path.length && !parent) || refs.length !== openedRefs.length ||
+    if (!items.length || levels.length !== path.length + 1 || refs.length !== openedRefs.length ||
       refs.some((ref, index) => ref !== openedRefs[index])) return close(true);
     function outside(event: Event) {
       if (event.target instanceof Node && !menu?.contains(event.target)) close();
@@ -86,6 +98,7 @@
   });
 
   function close(restoreFocus = false) {
+    cancelHover();
     path = [];
     position = null;
     if (restoreFocus) opener?.focus({ preventScroll: true });
@@ -103,23 +116,51 @@
     void show(bounds.left + 8, bounds.bottom, trigger);
   }
 
-  async function changePage(index?: number) {
-    if (!menu) return;
-    const previous = index === undefined ? path.pop() : undefined;
-    if (index !== undefined) path.push({ index, scroll: menu.scrollTop });
-    await tick();
-    if (!menu) return;
-    fit();
-    menu.scrollTop = previous?.scroll ?? 0;
-    const target = previous && menu.querySelector<HTMLButtonElement>(`[data-item="${previous.index}"]:not(:disabled)`);
-    (target ?? menu.querySelector<HTMLButtonElement>('[data-item]:not(:disabled)') ?? menu).focus();
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  function cancelHover() {
+    clearTimeout(hoverTimer);
   }
 
-  function handleMenu(event: KeyboardEvent) {
+  function hover(event: PointerEvent, depth: number, index: number) {
+    cancelHover();
+    if (event.pointerType === 'touch' || path[depth] === index) return;
+    const item = levels[depth].visible[index];
+    const trigger = event.currentTarget as HTMLButtonElement;
+    function reveal() {
+      if (!trigger.isConnected || trigger.disabled) return;
+      trigger.focus({ preventScroll: true });
+      if (item.submenu) void expand(depth, index, false);
+      else path.length = depth;
+    }
+    // Allow diagonal travel across neighboring items into an open flyout.
+    if (path.length > depth) hoverTimer = setTimeout(reveal, 180);
+    else reveal();
+  }
+
+  async function expand(depth: number, index: number, enter = true) {
+    cancelHover();
+    path = [...path.slice(0, depth), index];
+    await tick();
+    if (!menu || path[depth] !== index) return;
+    fit();
+    const child = panels[depth + 1];
+    child.scrollTop = 0;
+    if (enter) (child.querySelector<HTMLButtonElement>('[data-item]:not(:disabled)') ?? child).focus();
+  }
+
+  function back(depth: number) {
+    cancelHover();
+    const index = path[depth - 1];
+    path.length = depth - 1;
+    panels[depth - 1].querySelector<HTMLButtonElement>(`[data-item="${index}"]`)?.focus();
+  }
+
+  function handleMenu(event: KeyboardEvent, depth: number) {
+    cancelHover();
     if (path.length && (event.key === 'ArrowLeft' || event.key === 'Escape')) {
       event.preventDefault();
       event.stopPropagation();
-      void changePage();
+      back(path.length);
       return;
     }
     if (event.key === 'ArrowRight' && event.target instanceof HTMLButtonElement && event.target.hasAttribute('aria-haspopup')) {
@@ -137,7 +178,8 @@
     }
     if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
 
-    const options = [...(menu?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
+    path.length = depth;
+    const options = [...(panels[depth].querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
     const current = options.findIndex(option => option === document.activeElement);
     const step = event.key === 'ArrowUp' ? -1 : 1;
     const index = event.key === 'Home' ? 0
@@ -153,35 +195,44 @@
   void show(event.clientX, event.clientY, trigger);
 }}>{@render children(openAt)}</div>
 {#if position}
-  <div bind:this={menu} use:placeMenu class="menu context-menu" popover="manual" role="menu" tabindex="-1" aria-label={pageTitle ?? label} style:left={`${position.x}px`} style:top={`${position.y}px`} onkeydown={handleMenu}>
-    {#if parent}
-      <button class="menu-back" role="menuitem" tabindex="-1" onclick={() => changePage()}>
-        <ChevronLeft size={15} />Back · {pageTitle}
-      </button>
-      <hr />
-    {:else if label !== 'Commit actions'}<div class="menu-title">{label}</div>{/if}
-    {#each visible as item, i}
-      {#if item.branch}
-        <div class="menu-branch"><GitBranch size={14} />{item.branch}</div>
-      {:else if item.group}
-        <div class="menu-group">{item.group}</div>
-      {/if}
-      {#if item.divider || (item.danger && !visible[i-1]?.danger)}<hr />{/if}
-      {#if !item.divider}
-        <button role="menuitem" data-item={i} class:danger={item.danger} class:has-icon={!!item.icon}
-          aria-haspopup={item.submenu ? 'menu' : undefined} disabled={item.disabled} title={item.reason}
-          tabindex="-1" onclick={() => {
-            if (item.submenu) return changePage(i);
-            close(true);
-            item.action?.();
-          }}>
-          {#if item.icon}<item.icon size={15} />{/if}{item.label}{#if item.submenu}<ChevronRight size={14} class="submenu-arrow" />{/if}
-        </button>
-      {/if}
+  <div bind:this={menu} use:placeMenu class="menu-layer" popover="manual" role="presentation">
+    {#each levels as { visible, pageTitle }, depth}
+      <div bind:this={panels[depth]} class="menu context-menu" role="menu" tabindex="-1" aria-label={pageTitle}
+        onpointerenter={cancelHover} onscroll={fit} onkeydown={event => handleMenu(event, depth)}>
+        {#if depth}
+          <button class="menu-back" role="menuitem" tabindex="-1" onclick={() => back(depth)}>
+            <ChevronLeft size={15} />Back · {pageTitle}
+          </button>
+          <hr />
+        {:else if label !== 'Commit actions'}<div class="menu-title">{label}</div>{/if}
+        {#each visible as item, i}
+          {#if item.branch}
+            <div class="menu-branch"><GitBranch size={14} />{item.branch}</div>
+          {:else if item.group}
+            <div class="menu-group">{item.group}</div>
+          {/if}
+          {#if item.divider || (item.danger && !visible[i-1]?.danger)}<hr />{/if}
+          {#if !item.divider}
+            <button role="menuitem" data-item={i} class:danger={item.danger} class:has-icon={!!item.icon}
+              onpointerenter={event => hover(event, depth, i)} onpointerleave={cancelHover}
+              aria-expanded={item.submenu ? path[depth] === i : undefined}
+              aria-haspopup={item.submenu ? 'menu' : undefined} disabled={item.disabled} title={item.reason}
+              tabindex="-1" onclick={() => {
+                if (item.submenu) return expand(depth, i);
+                close(true);
+                item.action?.();
+              }}>
+              {#if item.icon}<item.icon size={15} />{/if}{item.label}{#if item.submenu}<ChevronRight size={14} class="submenu-arrow" />{/if}
+            </button>
+          {/if}
+        {/each}
+      </div>
     {/each}
   </div>
 {/if}
 <style>
+  .menu-layer { position: fixed; inset: 0 auto auto 0; margin: 0; padding: 0; border: 0; width: 0; height: 0; overflow: visible; }
+  button[aria-expanded="true"] { background: var(--color-selection); }
   .menu-branch, .menu-group { padding: 6px 8px 3px; font-size: 11px; font-weight: 600; color: var(--color-muted); }
   .menu-branch, button.has-icon, button.menu-back { display: flex; align-items: center; justify-content: flex-start; gap: 9px; max-width: min(360px, 90vw); overflow-wrap: anywhere; }
   .menu-branch { font-size: 13px; color: var(--color-text); padding-top: 0; }
