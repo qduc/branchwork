@@ -3,10 +3,10 @@
 
 import subprocess
 
-from native_linux_smoke import MAIN_WINDOW, PICKER_WINDOW, main
+from native_linux_smoke import MAIN_WINDOW, PICKER_WINDOW, close_window, main, wait
 
 
-def verify_switching(app, checkouts, binary, _data_home):
+def verify_switching(app, checkouts, binary, data_home):
     def snapshot():
         return [
             subprocess.check_output(["git", "-C", repo, *args], env=app.env)
@@ -18,9 +18,21 @@ def verify_switching(app, checkouts, binary, _data_home):
     def expect_checkout(name):
         app.expect("document.querySelector('h1')?.textContent === arguments[0] + ' · main'",
                    f"Did not open {name}", name)
+        wait(lambda: app.xdo("getwindowname", window) == f"{name} — Branchwork",
+             f"Window title did not follow {name}")
+
+    def file_menu(key):
+        app.key(key)
+        app.expect("""document.querySelector('[aria-keyshortcuts="Alt+F F10"]')
+                   ?.getAttribute('aria-expanded') === 'true'""", "File did not open")
 
     def open_folder(row, name):
-        app.key("ctrl+o")
+        if row == 0:
+            app.key("ctrl+o")
+        else:
+            file_menu("F10")
+            app.key("Down")
+            app.key("Return")
         app.choose_folder(PICKER_WINDOW, row, places=True)
         app.xdo("windowfocus", "--sync", window)
         expect_checkout(name)
@@ -61,7 +73,31 @@ def verify_switching(app, checkouts, binary, _data_home):
                "The draft, focus or caret did not return")
     switch("atlas-two")
     assert snapshot() == before, "Switching changed Git state"
-    print("Ctrl+O and Ctrl+K shared both checkouts and preserved the draft, caret and Git state.")
+    print("Ctrl+O, File and Ctrl+K shared both checkouts and preserved the draft, caret and Git state.")
+
+    # Switch both ways. The choice must outlive the process without changing its size.
+    size = app.dimensions(window)
+    for integrated in (True, False):
+        file_menu("alt+f")
+        app.key("End")
+        app.key("Return")
+        wait(lambda: bool(list(data_home.glob("*/system-titlebar"))) == integrated,
+             "System title bar preference did not change")
+        if integrated:
+            app.js("""document.querySelector('[aria-label="Close window"]').click()""")
+        else:
+            close_window(app.env["DISPLAY"], window)
+        wait(lambda: not app.xdo("search", "--onlyvisible", "--name", MAIN_WINDOW, check=False),
+             "The native window did not close")
+        app.end_session()
+        app.launch(binary)
+        window = app.window(MAIN_WINDOW)
+        app.expect("!!document.querySelector('.launcher-titlebar,.checkout-top')",
+                   "The app header did not load")
+        assert bool(app.js("return !!document.querySelector('.window-controls')")) != integrated
+        wait(lambda: app.dimensions(window) == size, "Changing title bar changed window size")
+        app.xdo("windowfocus", "--sync", window)
+    print("Both Linux title bar choices survived relaunch at the saved size.")
 
 
 if __name__ == "__main__":

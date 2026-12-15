@@ -8,6 +8,7 @@
   import { closeDiffTab, closeDiffTabsAround, diffTabKey, getDiffReview, getDiffReviewFile, getDiffTabs, lastPinnedDiffTab, openDiffTab, rememberReviewFile, toggleReviewedFile, type CommitDiffEntry, type DiffReviewFile } from '../../stores/diffTabs.svelte';
   import DiffViewer from './DiffViewer.svelte';
   import ActionContextMenu from '../../components/ui/ActionContextMenu.svelte';
+  import FileMenu from '../../components/ui/FileMenu.svelte';
   import IconButton from '../../components/ui/IconButton.svelte';
   import { toolTabs, toolTabTitle, type ToolTab, type ToolTabEntry } from '../../stores/toolTabs.svelte';
   import RevisionReview from '../../modals/RevisionReview.svelte';
@@ -338,7 +339,8 @@
     pinTab();
   }
 }}>
-  <div class="diff-tab-strip">
+  <div class="diff-tab-strip" class:window-header={window.__BRANCHWORK_TITLEBAR__}>
+    <FileMenu />
     {#if onback || onforward}
       <div class="diff-history-nav" role="group" aria-label="Navigation history">
         {#if onback}<button type="button" class="icon-button sm" aria-label="Back" title="Back (Alt+Left)" aria-keyshortcuts="Alt+ArrowLeft" disabled={!canBack} onclick={onback}><ArrowLeft size={16} /></button>{/if}

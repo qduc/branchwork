@@ -89,6 +89,8 @@ to your `PATH` and run `branchwork`. On macOS it installs `Branchwork.app` in
 `~/Applications`. Linux still requires the system libraries listed in the Tauri
 prerequisites for your distro.
 
+On Linux, drag empty space in the header to move the window or double-click it to maximize or restore. Open **File** with Alt+F or F10. To use your desktop’s window frame, check **File → Use System Title Bar (after restart)** and relaunch Branchwork. Uncheck it and relaunch to return to the integrated header. For a single launch, run `BRANCHWORK_NATIVE_TITLEBAR=1 branchwork`.
+
 For frontend development, `pnpm -C ui run dev` starts Vite with API proxying to the browser server. Cargo and the Tauri CLI both prepare the production bundle in `ui/dist/` as part of their builds. They reuse it while the frontend inputs and bundle files match.
 
 ### Desktop validation

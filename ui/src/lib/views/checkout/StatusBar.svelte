@@ -80,7 +80,7 @@
   .branch { max-width:25vw; color:var(--color-text) }
   .branch span { overflow:hidden; text-overflow:ellipsis }
   .changes { border-left:1px solid var(--color-line-strong); padding-left:10px }
-  select { padding:0; font:inherit; color:inherit; min-height:0; height:20px; border:none; background:var(--color-side) }
+  select { padding-block:0; padding-left:0; font:inherit; color:inherit; min-height:0; height:20px; border:none; background-color:transparent; cursor:pointer }
   .spacer { flex:1 }
   .stale { text-decoration:underline dotted; text-underline-offset:3px }
   @media (max-width:630px) { footer { gap:0 } }

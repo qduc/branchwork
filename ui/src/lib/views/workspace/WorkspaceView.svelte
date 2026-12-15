@@ -7,6 +7,7 @@
   import { preferences } from '../../stores/preferences.svelte';
   import { isNative, openNativeRepository } from '../../api/transport';
   import Button from '../../components/ui/Button.svelte';
+  import FileMenu from '../../components/ui/FileMenu.svelte';
   import IconButton from '../../components/ui/IconButton.svelte';
   import NavigationButtons from '../../components/ui/NavigationButtons.svelte';
   import SearchInput from '../../components/ui/SearchInput.svelte';
@@ -106,9 +107,10 @@
 </script>
 
 <div class="project-launcher">
-  <header class="launcher-titlebar">
+  <header class="launcher-titlebar" class:window-header={window.__BRANCHWORK_TITLEBAR__}>
     <div class="launcher-leading">
       <div class="brand"><span class="brand-mark">B</span><strong>Branchwork</strong></div>
+      <FileMenu />
       <NavigationButtons />
     </div>
     <div class="titlebar-actions">
