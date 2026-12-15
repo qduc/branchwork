@@ -20,7 +20,9 @@ To clone on desktop, enter the Git URL or local source path and click **Choose p
 
 **Log.** Select a branch in the sidebar to filter history while staying on your current branch. To switch branches, use the branch name in the top bar. Move through commits with ↑ and ↓, press → to focus changed files, and press Enter to open a diff. Esc returns to the file and ← returns to the log. Use Back and Forward (Alt+← and Alt+→) to retrace selections. Branchwork remembers your place in each checkout during the session.
 
-**Branches.** Right-click a branch to favorite it, or a section to group names by slash. Filter branches by merge status and check where a branch is already in use. Alt+P switches to the previous local branch in this session.
+**Branches.** Right-click a Log row or press Shift+F10 to see the branches pointing at that commit. For a shared tip, open **Branches (N)** and choose a branch by name. Remote-tracking branches are marked **Remote**. Use **Left** or **Esc** to go back one level. Choose **Checkout branch** to switch or **Merge into…** to review the named destination. Under **Branch actions**, **Push…** reviews the selected local branch without switching, and **Set upstream…** opens Remotes with that branch selected.
+
+Right-click a branch to favorite it, or a section to group names by slash. Filter branches by merge status and check where a branch is already in use. Alt+P switches to the previous local branch in this session.
 
 ![Branchwork’s commit history in dark mode, showing the branch graph, the commit list, and the details of the selected commit](docs/screens/history.png)
 
@@ -147,7 +149,7 @@ Use **Select files** or Ctrl+A (⌘A on macOS) from a file row. Each group acts 
 
 Use **Export patch** for a file or **Export selected** for the visible checked files in a group. For a partially staged file, choose **Export staged + unstaged patch…** to combine both parts of the selected paths. During staged review, exports include only staged changes. When applying separate patches with `git apply`, apply the staged one first. Export leaves the index untouched.
 
-To revise the last commit, right-click the current tip in **Log** and choose **Undo latest commit…**. Commit or unstage any other staged changes first. Undo normally returns the edits unstaged. Choose **Keep changes staged and open Local Changes** to review the recovered edits separately from later work in the same files. This also restores the commit message if your draft is empty.
+To revise the last commit, right-click the current tip in **Log** and choose **More history actions → Undo latest commit…**. Commit or unstage any other staged changes first. Undo normally returns the edits unstaged. Choose **Keep changes staged and open Local Changes** to review the recovered edits separately from later work in the same files. This also restores the commit message if your draft is empty.
 
 To amend instead, turn on **Amend** in the composer. Review the message and decide whether to include staged changes. Turning Amend off brings back your ordinary draft. If the branch tip changed, review the new commit before trying again.
 
@@ -191,7 +193,7 @@ For a rebase, cherry-pick or revert, choose **Continue**. A rebase can stop agai
 
 **Squash through HEAD…** combines the selected commit and every later commit through the current tip. Review the list from oldest to newest. It includes commits hidden by Log filters.
 
-Right-click a commit or use **Commit actions** in its details. **Review autosquash…** shows where fixup and squash commits will fold. **Edit history…** starts a plan at the selected commit and includes the rest of the branch through HEAD. Use **Up** and **Down** to reorder and choose Pick, Reword, Squash, Fixup or Drop for each row. Review the whole range before applying. The planner supports up to 500 linear commits on a clean local branch. Publication checks use local remote-tracking refs and tags.
+Right-click a commit or use **Commit actions** in its details. Under **More history actions**, **Review autosquash…** shows where fixup and squash commits will fold. **Edit history…** starts a plan at the selected commit and includes the rest of the branch through HEAD. Use **Up** and **Down** to reorder and choose Pick, Reword, Squash, Fixup or Drop for each row. Review the whole range before applying. The planner supports up to 500 linear commits on a clean local branch. Publication checks use local remote-tracking refs and tags.
 
 **Reset to this commit…** lets you choose what moves. Soft keeps staging and working files. Mixed keeps working files and requires a clean staging area. Keep stops if the checkout would overwrite local edits. Hard replaces tracked files after saving existing tracked edits in a stash. To go back, open **History backups**, inspect the previous tip with **View commit**, then choose **Reset to this backup…**. Review any saved edits in **Stashes** separately.
 

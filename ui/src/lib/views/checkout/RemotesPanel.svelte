@@ -5,6 +5,7 @@
   import Verdict from '../../components/ui/Verdict.svelte';
   import { BranchworkClient } from '../../api/client';
   import { checkoutStore } from '../../stores/checkout.svelte';
+  import { router } from '../../stores/router.svelte';
   import { tracking } from '../../stores/tracking.svelte';
   import { toasts } from '../../stores/toast.svelte';
   import type { NetworkSettings } from '../../types/git';
@@ -37,6 +38,9 @@
 
   onMount(() => {
     client = new BranchworkClient(checkoutStore.id);
+    if (router.route.page === 'checkout' && router.route.checkoutId === client.checkout) {
+      local = router.route.upstreamRef ?? '';
+    }
     void load();
     function removed(event: Event) {
       if ((event as CustomEvent).detail === client.checkout && !editing && !disabled) void load();
@@ -56,12 +60,14 @@
       if (!live || client.checkout !== checkoutStore.id) return;
       settings = reviewed;
       reviewedOid = checkoutStore.status?.currentRef === reviewed.head ? checkoutStore.status?.head ?? '' : '';
-      local = !refresh && reviewed.localBranches.some(branch => branch.ref === local) ? local : reviewed.head;
+      const missing = !!local && !reviewed.localBranches.some(branch => branch.ref === local);
+      local = missing ? '' : local || reviewed.head;
       const tracked = reviewed.localBranches.find(branch => branch.ref === local)?.upstream;
       remote = reviewed.remotes.find(item => item.name === preferred)?.name
         ?? reviewed.remotes.find(item => tracked?.startsWith(`refs/remotes/${item.name}/`))?.name
         ?? reviewed.remotes.find(item => item.name === 'origin')?.name ?? reviewed.remotes[0]?.name ?? '';
       selectRemote(remote);
+      if (missing) error = 'The selected branch is no longer available. Choose a local branch.';
     } catch (cause) {
       settings = null;
       error = cause instanceof Error ? cause.message : String(cause);

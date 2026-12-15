@@ -237,6 +237,7 @@ it('narrows the Log by author and exact file path, shows each active filter and 
   mockReads();
   await openLog('log-scope');
   await fireEvent.contextMenu(await screen.findByRole('row', { name: /older/ }));
+  await fireEvent.click(screen.getByRole('menuitem', { name: 'More history actions' }));
   await fireEvent.click(screen.getByRole('menuitem', { name: 'Filter by author · Author' }));
   await screen.findByRole('button', { name: 'Remove Author · Author' });
   await fireEvent.contextMenu(await screen.findByRole('button', { name: /two\.ts/ }));
@@ -269,6 +270,7 @@ it('resumes a pinned comparison with its base and labels, and exports the target
   await fireEvent.click(await screen.findByRole('button', { name: 'Reopen pinned diffs' }));
   expect(ondiff).toHaveBeenCalledWith(entry, 'resume');
   await fireEvent.contextMenu(await screen.findByTitle('older'));
+  await fireEvent.click(screen.getByRole('menuitem', { name: 'More history actions' }));
   await fireEvent.click(await screen.findByText('Export commit patch (first parent)…'));
   expect(onaction).toHaveBeenCalledWith('export-commit:older');
 });
@@ -346,4 +348,20 @@ it('adds a contiguous commit range and rejects an oversized extension without ch
   expect(document.querySelectorAll('.commit-row input:checked')).toHaveLength(4);
   await fireEvent.click(screen.getByRole('button', { name: 'Batch actions' }));
   expect(action).toHaveBeenLastCalledWith('batch:row-1,row-2,row-3,row-4');
+});
+
+it('offers the inspected branch even with the sidebar hidden', async () => {
+  mockReads();
+  preferences.drawerCollapsed = true;
+  const onaction = vi.fn();
+  await openLog('inspector-branch', vi.fn(), onaction);
+  const actions = await screen.findByRole('button', { name: 'Commit actions' });
+  checkoutStore.action = { branches: [
+    { name: 'topic', branch: 'topic', ref: 'refs/heads/topic', kind: 'local', oid: 'newest' },
+  ] };
+  await fireEvent.click(actions);
+  expect(screen.getByRole('menu', { name: 'newest' })).toBeTruthy();
+  await fireEvent.click(screen.getByText('Branch actions'));
+  await fireEvent.click(screen.getByText('Set upstream…'));
+  expect(onaction).toHaveBeenCalledWith('remote-settings:refs/heads/topic');
 });

@@ -1,6 +1,6 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { BranchworkClient, type CheckoutRevision } from '../api/client';
-import type { ActionSnapshot, ChangedFile, CommitRow, HistoryPageResponse, RepoStatus, TransferProgress } from '../types/git';
+import type { ActionSnapshot, BranchTarget, ChangedFile, CommitRow, HistoryPageResponse, RepoStatus, TransferProgress } from '../types/git';
 import { workspaceStore } from './workspace.svelte';
 import { toasts } from './toast.svelte';
 import { preferences } from './preferences.svelte';
@@ -28,6 +28,15 @@ class CheckoutStore {
   private historyCursors = new Map<number, string | null>([[1, null]]);
   get historyCursor() { return this.historyCursors.get(this.historyPage) ?? undefined; }
   branches = $state<string[]>([]);
+  branchesByCommit = $derived.by(() => {
+    const tips = new Map<string, BranchTarget[]>();
+    for (const branch of this.action?.branches ?? []) {
+      const group = tips.get(branch.oid) ?? [];
+      group.push(branch);
+      tips.set(branch.oid, group);
+    }
+    return tips;
+  });
   localBranches = $derived(this.action?.branches?.filter(target => target.kind === 'local').map(target => target.branch) ?? []);
   branchesByName = $derived(new Map(this.branches.map(name => [name, name])));
   branchesByRef = $derived(new Map(this.localBranches.map(name => [`refs/heads/${name}`, name])));

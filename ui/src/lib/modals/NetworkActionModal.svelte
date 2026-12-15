@@ -12,9 +12,10 @@
   import { toasts } from '../stores/toast.svelte';
   import type { NetworkReview } from '../types/git';
 
-  let { open = $bindable(false), initialAction, onsettings, onpull }: {
+  let { open = $bindable(false), initialAction, pushTarget, onsettings, onpull }: {
     open?: boolean;
     initialAction?: 'pull' | 'push';
+    pushTarget?: { ref: string; oid: string };
     onsettings: () => void;
     onpull?: () => void;
   } = $props();
@@ -41,10 +42,14 @@
   const syncActions: Operation[] = ['fetch', 'update', 'pull-rebase', 'pull-merge', 'push', 'push-lease'];
   const pullActions: Operation[] = ['update', 'pull-merge', 'pull-rebase'];
   const pushBehind = $derived(operation === 'push' && (review?.counts?.behind ?? 0) > 0);
+  const target = $derived(initialAction === 'push' ? pushTarget : undefined);
+  const sourceRef = $derived(target?.ref ?? checkoutStore.status?.currentRef);
+  const checkoutHead = $derived(`${checkoutStore.status?.currentRef ?? ''}@${checkoutStore.status?.head ?? ''}`);
   const available = $derived((initialAction === 'pull' ? pullActions : initialAction === 'push' ? ['push'] as const : syncActions)
-    .filter(op => review?.current && review[op]));
-  const current = $derived(!!reviewed && reviewed.checkout === checkoutStore.id && reviewed.ref === checkoutStore.status?.currentRef
-    && (!checkoutStore.status?.head || reviewed.review.oid === checkoutStore.status.head));
+    .filter(op => review && (review.current || target) && review[op]));
+  const current = $derived(!!reviewed && reviewed.checkout === checkoutStore.id && reviewed.ref === sourceRef
+    && (target ? reviewed.review.head === checkoutHead && reviewed.review.oid === target.oid
+      : !checkoutStore.status?.head || reviewed.review.oid === checkoutStore.status.head));
   const destination = $derived(review?.remote && review.branch ? `${review.remote}/${review.branch}` : '');
   const title = $derived(initialAction === 'pull' ? 'Pull' : initialAction === 'push' ? 'Push' : 'Synchronize repository');
   const diverged = $derived(!!review?.counts?.ahead && !!review.counts.behind);
@@ -67,27 +72,26 @@
     return initialAction ? title : operation ? labels[operation] : 'Run action';
   });
   const remoteEndpoint = $derived(pushing ? review?.pushUrl : review?.fetchUrl);
-  const currentRef = $derived(checkoutStore.status?.currentRef);
-  const branch = $derived(checkoutStore.status?.branch);
+  const branch = $derived(target ? target.ref.slice('refs/heads/'.length) : checkoutStore.status?.branch);
   const modalTitle = $derived(!branch || !initialAction ? title : initialAction === 'push' ? `Push ${branch}` : `Pull into ${branch}`);
-  const subtitle = $derived([checkoutStore.repositoryLabel, (review?.oid || checkoutStore.status?.head || '').slice(0, 7),
+  const subtitle = $derived([checkoutStore.repositoryLabel, (review?.oid || target?.oid || checkoutStore.status?.head || '').slice(0, 7),
     pushing && current && !recovery && destination ? `${branch} → ${destination}` : ''].filter(Boolean).join(' · '));
   const stale = $derived(!!reviewed && !current);
   const showReview = $derived(!mergeBlock && !loading && !stale && !recovery && !!review?.oid && !!review.upstreamOid && available.length > 0);
   // Without a usable upstream the only way forward is the remote configuration.
-  const needsRemotes = $derived(!loading && !error && !stale && !(review && available.length) && !!currentRef);
+  const needsRemotes = $derived(!loading && !error && !stale && !(review && available.length) && !!sourceRef);
   const remotesLabel = $derived(review?.publish ? 'Publish branch…' : destination ? 'Open Remotes…' : 'Set upstream…');
 
   $effect(() => {
     const checkout = checkoutStore.id;
-    const ref = currentRef;
+    const ref = sourceRef;
     const action = initialAction;
     if (!open) return;
     untrack(() => void load(checkout, ref, action));
     return () => { reviewRequest++; };
   });
 
-  async function load(checkout = checkoutStore.id, ref = checkoutStore.status?.currentRef, action = initialAction) {
+  async function load(checkout = checkoutStore.id, ref = sourceRef, action = initialAction) {
     const request = ++reviewRequest;
     const isCurrent = () => open && request === reviewRequest && checkout === checkoutStore.id;
     // Keep an ordinary Push in view after recovery. A force push always requires a new choice.
@@ -101,7 +105,11 @@
     try {
       const snapshot = await new BranchworkClient(checkout).networkReview(ref, true);
       if (!isCurrent()) return;
-      if (ref !== checkoutStore.status?.currentRef || snapshot.head !== `${ref}@${snapshot.oid}`) {
+      if (target && (snapshot.kind !== 'local' || snapshot.oid !== target.oid)) {
+        throw new Error('The selected branch changed. Close this review and select the branch again.');
+      }
+      const expectedHead = target ? checkoutHead : `${ref}@${snapshot.oid}`;
+      if (ref !== sourceRef || snapshot.head !== expectedHead) {
         throw new Error('The checked-out branch changed. Review the remote action again.');
       }
       reviewed = { checkout, ref, review: snapshot };
@@ -199,7 +207,10 @@
       {#if error}<Verdict tone="warn">{error}</Verdict>
       {:else}<Verdict tone="busy">Fetching the latest commits…</Verdict>{/if}
     {:else if pushBehind}
-      <Verdict tone="warn">{destination} has {plural(review.counts?.behind ?? 0, 'new commit')}. Pull or fetch first.</Verdict>
+      <Verdict tone="warn">
+        {destination} has {plural(review.counts?.behind ?? 0, 'new commit')}.
+        {review.current ? 'Pull or fetch first.' : `Switch to ${branch} to integrate the changes first.`}
+      </Verdict>
     {:else if operation === 'push-lease'}
       <Verdict tone="danger">Replace the remote branch at <code>{review.upstreamOid.slice(0, 10)}</code> with <code>{review.oid.slice(0, 10)}</code>.</Verdict>
     {:else if operation === 'push'}
@@ -245,7 +256,7 @@
       {/key}
     {/if}
   {:else if !error}
-    {#if !currentRef}
+    {#if !sourceRef}
       <Verdict tone="warn">Check out a local branch first.</Verdict>
     {:else if initialAction === 'push' && review?.publish}
       <Verdict tone="warn">{branch} isn't published yet</Verdict>
@@ -264,7 +275,7 @@
   {#snippet utility()}
     {#if !stale && !recovery}<IconButton label="Review again" onclick={reviewAgain} disabled={busy || loading}><RefreshCw size={14} /></IconButton>{/if}
     {#if !needsRemotes}<Button variant="ghost" onclick={onsettings} disabled={busy || loading}>Remotes</Button>{/if}
-    {#if current && review?.current && review.fetch && recovery !== 'review' && (initialAction || pushBehind || error || recovery)}
+    {#if current && review?.fetch && (review.current || target) && recovery !== 'review' && (initialAction || pushBehind || error || recovery)}
       <Button id={recovery === 'fetch' ? recoveryId : undefined} variant={recovery === 'fetch' ? 'primary' : 'ghost'} onclick={() => run('fetch', true)} disabled={busy || loading}>Fetch &amp; review changes</Button>
     {/if}
   {/snippet}

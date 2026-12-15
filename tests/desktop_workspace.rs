@@ -3104,9 +3104,15 @@ fn desktop_push_keeps_split_destinations_and_custom_tracking() {
     let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
     let checkout = workspace.register(&repo).unwrap();
     let path = format!("/r/{checkout}/api/network?ref=refs/heads/main");
-    let review = json(workspace.request("GET", &path, vec![]));
+    git(&repo, &["switch", "-c", "other", base.trim()]);
+    let review = json(workspace.request("GET", &format!("{path}&counts=1"), vec![]));
+    assert!(review.contains("\"current\":false"), "{review}");
+    assert!(review.contains("\"counts\":{\"ahead\":1,\"behind\":0}"), "{review}");
+    assert!(review.contains("\"fetchUrl\":\"../fetch.git\""), "{review}");
     let request = network_review(&format!("{path}&op=push&expectedUpstream={}", base.trim()), &review);
     json(workspace.request("POST", &request, vec![]));
+    assert_eq!(git(&repo, &["branch", "--show-current"]).trim(), "other");
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), base);
     assert_eq!(git(&root.join("fetch.git"), &["rev-parse", "main"]), base);
     assert_eq!(git(&root.join("push.git"), &["rev-parse", "main"]), tip);
     assert_eq!(git(&repo, &["rev-parse", "refs/remotes/custom/base"]), tip);

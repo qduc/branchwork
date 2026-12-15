@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { checkoutStore } from '../../stores/checkout.svelte';
 import { BranchworkClient } from '../../api/client';
+import { router } from '../../stores/router.svelte';
 import { tracking } from '../../stores/tracking.svelte';
 import { toasts } from '../../stores/toast.svelte';
 import type { NetworkReview, NetworkSettings } from '../../types/git';
@@ -264,4 +265,23 @@ it('preserves hidden checks, locks the pending prune and retires the receipt on 
   await fireEvent.click(retry);
   await waitFor(() => expect(document.activeElement).toBe(search()));
   expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'origin/main1' }).checked).toBe(false);
+});
+
+it('preselects the requested upstream branch and never falls back to HEAD if it disappears', async () => {
+  const ref = 'refs/heads/feature';
+  const snapshot = settings();
+  snapshot.localBranches.push({ ref, name: 'feature', upstream: '', missingUpstream: false });
+  vi.spyOn(api, 'networkSettings').mockResolvedValueOnce(snapshot).mockResolvedValue(settings());
+  const previous = router.route;
+  try {
+    router.route = { page: 'checkout', checkoutId: 'remotes', initialView: 'remotes', upstreamRef: ref };
+    render(RemotesPanel, { onstale: vi.fn() });
+    const branch = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Local branch' });
+    expect(branch.value).toBe(ref);
+    await fireEvent.click(screen.getByRole('button', { name: 'Review current settings' }));
+    await screen.findByText(/selected branch is no longer available/);
+    expect(branch.value).toBe('');
+  } finally {
+    router.route = previous;
+  }
 });

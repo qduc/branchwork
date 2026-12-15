@@ -8,7 +8,7 @@ import { toolTabKey, toolTabs, type ToolTab } from './toolTabs.svelte';
 
 const checkoutViews = ['history', 'changes', 'recovery', 'outgoing', 'incoming', 'remotes', 'worktrees', 'backups'] as const;
 export type CheckoutView = typeof checkoutViews[number];
-export type Route = { page: 'workspace' } | { page: 'checkout'; checkoutId: string; initialView?: CheckoutView };
+export type Route = { page: 'workspace' } | { page: 'checkout'; checkoutId: string; initialView?: CheckoutView; upstreamRef?: string };
 
 type HistoryDestination = { checkoutId: string; log: LogState } |
   { checkoutId: string; commitId: string; branch?: string; keepScope?: boolean };

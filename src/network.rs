@@ -213,7 +213,7 @@ fn selection(repo: &Path, name: &str) -> Result<Selection> {
         s.push &= single_push_destination;
         s.delete_remote &= single_push_destination;
         if single_push_destination { s.push_url = push.trim_end_matches('\n').into(); }
-        if s.current && s.fetch {
+        if s.kind == "local" && s.fetch {
             s.fetch_url = display_url(fetch.lines().next().unwrap_or_default());
             s.fetch_identity = with_input(repo, &["hash-object", "--stdin"], fetch.as_bytes())?.trim_end().into();
         }
@@ -1116,7 +1116,7 @@ fn api(repo: &Path, r: &Request) -> Result<String> {
         } else {
             None
         };
-        let counts = if s.current && r.query.get("counts").is_some_and(|value| value == "1") {
+        let counts = if r.query.get("counts").is_some_and(|value| value == "1") {
             upstream_oid.as_deref().and_then(|upstream| {
                 inspect::divergence_counts(repo, &format!("{}...{upstream}", s.oid)).ok()
             })

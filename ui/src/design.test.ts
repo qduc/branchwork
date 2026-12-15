@@ -82,6 +82,7 @@ describe('Branchwork design guard — see DESIGN.md before changing these workfl
     expect(document.activeElement).toBe(row);
     expect(onaction).not.toHaveBeenCalled();
     await open();
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Compare' }));
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Compare with HEAD' }));
     expect(onaction).toHaveBeenCalledWith('compare:second');
     expect(onaction).toHaveReturnedWith('second');

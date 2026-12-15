@@ -38,7 +38,7 @@
     if (router.route.page !== 'checkout') return;
     router.showCommit(router.route.checkoutId, id, branch);
   }
-  type Dialog = { checkoutId: string; action: string; target: string; operation?: string };
+  type Dialog = { pushTarget?: { ref: string; oid: string }; checkoutId: string; action: string; target: string; operation?: string };
   let dialog = $state.raw<Dialog | null>(null);
   let navigationIntent = 0;
   const open = $derived(dialog !== null);
@@ -77,7 +77,7 @@
   function openLineInspection(target: LineInspectionTarget) { openTool({ kind: 'lines', target }); }
   function viewFor(value: string): CheckoutView | undefined {
     if (value === 'recovery' || value === 'worktrees' || value === 'backups') return value;
-    if (value === 'remote-settings' || value === 'network:remotes') return 'remotes';
+    if (value === 'remote-settings' || value.startsWith('remote-settings:') || value === 'network:remotes') return 'remotes';
     if (value === 'network:incoming' || value === 'network:outgoing') return value.slice('network:'.length) as CheckoutView;
   }
   function dispatch(value: string) {
@@ -88,7 +88,9 @@
       if (router.route.page !== 'checkout') return;
       checkoutReview = null;
       dialog = null;
-      router.checkout(router.route.checkoutId, view);
+      if (value.startsWith('remote-settings:')) {
+        router.navigate({ page: 'checkout', checkoutId: router.route.checkoutId, initialView: view, upstreamRef: value.slice('remote-settings:'.length) });
+      } else router.checkout(router.route.checkoutId, view);
       return;
     }
     if (value === 'discard') {
@@ -124,7 +126,9 @@
       else void compareRevisions('HEAD', target);
       return;
     }
-    if (command === 'network') {
+    if (command === 'push-branch') {
+      dialog = { checkoutId, action: 'network', target: 'push', pushTarget: { ref: parts[0], oid: parts[1] } };
+    } else if (command === 'network') {
       dialog = { checkoutId, action: 'network', target };
     } else if (command.startsWith('rewrite-')) {
       dialog = { checkoutId, action: 'rewrite', target, operation: command.slice('rewrite-'.length) };
@@ -326,7 +330,7 @@
       onreview={entry => { if (dialog === session) openTool(entry); }}
       onopen={entry => { if (dialog === session) openDiffEntry(entry); }} />
   {/if}
-  {#if action === 'network'}<NetworkActionModal initialAction={target === 'push' || target === 'pull' ? target : undefined} onpull={() => navigate('network:pull')} bind:open={() => true, setOpen} onsettings={() => navigate('remote-settings')} />{/if}
+  {#if action === 'network'}<NetworkActionModal pushTarget={session.pushTarget} initialAction={target === 'push' || target === 'pull' ? target : undefined} onpull={() => navigate('network:pull')} bind:open={() => true, setOpen} onsettings={() => navigate(session.pushTarget ? `remote-settings:${session.pushTarget.ref}` : 'remote-settings')} />{/if}
   {#if action === 'stale-tracking'}<StaleTrackingModal bind:open={() => true, setOpen} initialRemote={target || 'origin'} />{/if}
   {#if action === 'tags'}<TagsModal onaction={navigate} bind:open={() => true, setOpen} onopencommit={viewCommit} oncreate={() => navigate('tag')} />{/if}
   {#if action === 'save-stash'}<StashActionModal action="save" bind:open={() => true, setOpen} />{/if}
