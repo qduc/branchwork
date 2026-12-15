@@ -89,7 +89,7 @@ This comparison covers the Git Log commit menu and the branches popup/tree in In
 | Commit in the Log | Compare, browse, filter by author, copy the ID, export, create a branch or tag, check out, cherry-pick, revert, edit history or reset. The current tip offers **Undo latest commit…**. |
 | Log column heading | Show, hide or move supported columns. |
 | File in a commit | Show its diff, open it pinned, filter the Log by path or copy the path. |
-| Local file | Show or expand the diff, copy paths, export, stage or unstage. Unstaged files offer discard or deletion as appropriate. A conflicted path offers resolution. |
+| Local file, group or folder | Show or expand the diff, copy paths, export, stage or unstage. Unstaged files offer discard or deletion as appropriate. A conflicted path offers resolution. A group or folder targets every matching file inside it, including folded descendants. |
 | Editor tab | Close the tab. Delete also closes the focused tab, including either Delete key on macOS. A diff tab also offers pinning and closing other diff tabs or the ones to the right. Commit diff tabs can export the first-parent patch. |
 | Stash entry | Preview, apply and keep, apply and remove on success, drop, or copy its object ID. |
 

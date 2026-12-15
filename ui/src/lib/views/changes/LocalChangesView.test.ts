@@ -249,6 +249,44 @@ it('targets the file under the pointer or its visible checked selection, and kee
   expect(writes[0][1]?.body).toBe('src/app.ts\0docs/setup.md');
 });
 
+it('right-clicks a group to target every file it contains instead of opening the browser menu', async () => {
+  const { request } = openChanges('group-menu', [], ['src/lib/a.ts', 'src/lib/b.ts']);
+  await waitFor(() => expect(checkoutStore.activePatchToken).toBe('unstaged:src/app.ts'));
+  const untracked = within(screen.getByRole('region', { name: 'Untracked' }));
+  const group = untracked.getByRole('button', { name: 'Untracked 3' });
+  const open = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 });
+  await fireEvent(group, open);
+  expect(open.defaultPrevented).toBe(true);
+  const menu = screen.getByRole('menu', { name: 'Actions for Untracked · 3 files' });
+  expect(within(menu).getByRole('menuitem', { name: 'Copy file paths' })).toBeTruthy();
+  expect(within(menu).queryByRole('menuitem', { name: /Show diff/ })).toBeNull();
+  await fireEvent.keyDown(menu, { key: 'Escape' });
+  expect(document.activeElement).toBe(group);
+
+  await fireEvent.contextMenu(group);
+  await fireEvent.click(screen.getByRole('menuitem', { name: 'Stage 3 files' }));
+  await waitFor(() => expect(checkoutStore.status?.untracked).toEqual([]));
+  const writes = request.mock.calls.filter(([url]) => url.includes('op=stage-batch'));
+  expect(writes.map(([, options]) => options?.body)).toEqual(['scratch.md\0src/lib/a.ts\0src/lib/b.ts']);
+});
+
+it('right-clicks a tree folder to target its nested files even while folded', async () => {
+  const { request } = openChanges('folder-menu', [], ['src/lib/a.ts', 'src/lib/b.ts']);
+  await waitFor(() => expect(checkoutStore.activePatchToken).toBe('unstaged:src/app.ts'));
+  await fireEvent.click(screen.getByRole('button', { name: 'Tree view' }));
+  const untracked = within(screen.getByRole('region', { name: 'Untracked' }));
+  const folder = untracked.getByRole('button', { name: 'src' });
+  await fireEvent.click(folder);
+  expect(folder.getAttribute('aria-expanded')).toBe('false');
+  await fireEvent.contextMenu(folder);
+  const menu = screen.getByRole('menu', { name: 'Actions for folder src · Untracked' });
+  expect(within(menu).getByRole('menuitem', { name: 'Copy file paths' })).toBeTruthy();
+  await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Stage 2 files' }));
+  await waitFor(() => expect(checkoutStore.status?.untracked).toEqual(['scratch.md']));
+  const writes = request.mock.calls.filter(([url]) => url.includes('op=stage-batch'));
+  expect(writes.map(([, options]) => options?.body)).toEqual(['src/lib/a.ts\0src/lib/b.ts']);
+});
+
 it('reviews discard only for the targeted file and makes no write when canceled', async () => {
   const { request } = openChanges('discard-menu');
   const row = await screen.findByRole('button', { name: 'README.md' });

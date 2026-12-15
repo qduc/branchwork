@@ -352,35 +352,46 @@
     group !== 'conflicts' && (group === 'staged') === (checkoutStore.selectedArea === 'staged') && shown.has(checkoutStore.selectedFile)
   ) ? exportItems([checkoutStore.selectedFile]) : []);
 
-  function menuFor(file: ChangedFile, group: Group, paths: string[], checked: boolean): MenuItem[] {
+  function buildMenu(group: Group, paths: string[], options: {
+    file?: ChangedFile;
+    scope: string;
+    checked: boolean;
+    collection: boolean;
+  }): MenuItem[] {
+    const { file, scope, checked, collection } = options;
     const area = group === 'staged' ? 'staged' : 'unstaged';
-    const selectedFiles = paths.length > 1;
-    const scope = selectedFiles ? `${paths.length} selected files` : 'file';
+    const multiple = paths.length > 1;
+    const conflicts = group === 'conflicts' || !!file?.conflicts;
+    const inspect = !!file && (collection ? paths.length === 1 : true);
     const busyReason = locked ? 'Wait for the current action to finish.' : undefined;
     const writeReason = operation ? 'Finish the current Git operation first.' : busyReason;
     const limit = paths.length > 200 ? 'Select up to 200 files for this action.' : undefined;
     const reviewReason = writeReason ?? limit;
-    const items: MenuItem[] = [{
-      label: file.conflicts ? 'Resolve conflict…' : selectedFiles ? 'Show diff for this file' : 'Show diff',
-      action: () => selectFile(file, area),
-    }, {
-      label: selectedFiles ? 'Copy selected file paths' : 'Copy file path',
-      action: () => copyText(paths.join('\n'), paths.length > 1 ? 'Paths' : 'Path'),
-    }];
-    if (file.conflicts) return items;
+    const items: MenuItem[] = [];
+    if (inspect && file) {
+      items.push({
+        label: conflicts ? 'Resolve conflict…' : multiple ? 'Show diff for this file' : 'Show diff',
+        action: () => selectFile(file, area),
+      });
+    }
     items.push({
-      label: 'Expand diff',
-      action: () => openDiff(file, area),
-    }, ...exportItems(paths, checked ? group : undefined, busyReason ?? limit), { divider: true, label: '' }, {
+      label: collection ? (multiple ? 'Copy file paths' : 'Copy file path') : (multiple ? 'Copy selected file paths' : 'Copy file path'),
+      action: () => copyText(paths.join('\n'), multiple ? 'Paths' : 'Path'),
+    });
+    if (conflicts) return items;
+    if (inspect && file) {
+      items.push({ label: 'Expand diff', action: () => openDiff(file, area) });
+    }
+    items.push(...exportItems(paths, checked ? group : undefined, busyReason ?? limit), { divider: true, label: '' }, {
       label: `${area === 'staged' ? 'Unstage' : 'Stage'} ${scope}`,
       disabled: !!writeReason, reason: writeReason,
-      action: () => void changeStaging(group, paths, selectedFiles ? undefined : file),
+      action: () => void changeStaging(group, paths, collection || multiple ? undefined : file),
     });
     if (group !== 'staged') {
       const deleting = group === 'untracked';
       const label = deleting
-        ? (selectedFiles ? `Delete ${paths.length} untracked files…` : 'Delete untracked file…')
-        : (selectedFiles ? `Discard changes in ${scope}…` : 'Discard unstaged changes…');
+        ? (multiple ? `Delete ${paths.length} untracked files…` : 'Delete untracked file…')
+        : (multiple ? `Discard changes in ${scope}…` : 'Discard unstaged changes…');
       items.push({
         label,
         danger: true, disabled: !!reviewReason, reason: reviewReason,
@@ -388,6 +399,33 @@
       });
     }
     return items;
+  }
+
+  function menuFor(file: ChangedFile, group: Group, paths: string[], checked: boolean): MenuItem[] {
+    return buildMenu(group, paths, {
+      file, scope: paths.length > 1 ? `${paths.length} selected files` : 'file', checked, collection: false,
+    });
+  }
+
+  // A group or folder targets every matching file inside it, even when folded.
+  function collectionMenu(group: Group, paths: string[], file?: ChangedFile): MenuItem[] {
+    if (!paths.length) return [];
+    return buildMenu(group, paths, {
+      file, scope: paths.length > 1 ? `${paths.length} files` : 'file', checked: true, collection: true,
+    });
+  }
+
+  function folderPaths(node: FileTreeNode): string[] {
+    return node.children.flatMap(child => child.file ? [child.file.path] : folderPaths(child));
+  }
+
+  function folderFile(node: FileTreeNode): ChangedFile | undefined {
+    for (const child of node.children) {
+      if (child.file) return child.file;
+      const file = folderFile(child);
+      if (file) return file;
+    }
+    return undefined;
   }
 </script>
 
@@ -545,10 +583,17 @@
     {#if node.folder}
       {@const key = `${group}:${node.path}`}
       {@const open = reveal || !folded.has(key)}
-      <button class="folder" aria-expanded={open} disabled={reveal} title={node.path}
-        onclick={() => open ? folded.add(key) : folded.delete(key)}>
-        <ChevronRight size={13} class="folder-chevron" /><FolderOpen size={14} />{node.name}
-      </button>
+      {@const paths = folderPaths(node)}
+      <ActionContextMenu items={collectionMenu(group, paths, folderFile(node))}
+        label={`Actions for folder ${node.path} · ${groupTitle[group]}`}>
+        {#snippet children(openAt)}
+          <button class="folder" aria-expanded={open} disabled={reveal} title={node.path}
+            aria-keyshortcuts="Shift+F10"
+            onclick={() => open ? folded.add(key) : folded.delete(key)}>
+            <ChevronRight size={13} class="folder-chevron" /><FolderOpen size={14} />{node.name}
+          </button>
+        {/snippet}
+      </ActionContextMenu>
       {#if open}
         <div class="tree-children">
           {#each node.children as child (child.path)}{@render renderNode(child, group, selectedPaths)}{/each}
@@ -559,25 +604,32 @@
   {/snippet}
 
   {#each visibleGroups as { group, matches, expanded, shown, paths } (group)}
+    {@const groupPaths = matches.map(file => file.path)}
     <section class="change-group" class:drop-target={dragTarget === group} aria-label={groupTitle[group]}
       ondragover={(event) => dragOver(event, group)}
       ondragleave={(event) => { if (dragTarget === group && !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) dragTarget = undefined; }}
       ondrop={(event) => dropFile(event, group)}>
-      <header>
-        <button class="group-toggle" aria-expanded={expanded} disabled={reveal}
-          onclick={() => collapsed[group] = !collapsed[group]}>
-          {#if expanded}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if}
-          <span>{groupTitle[group]}</span>
-          <span class="group-count">{matches.length}</span>
-        </button>
-        {#if group !== 'conflicts' && !operation && !choosing && matches.length}
-          {@const action = `${group === 'staged' ? 'Unstage' : 'Stage'} ${filter || shown.size !== matches.length ? 'shown' : 'all'} ${group} files`}
-          <button class="file-action" aria-label={action} title={action}
-            disabled={locked || !shown.size} onclick={() => changeStaging(group, [...shown])}>
-            {#if group === 'staged'}<Minus size={14} />{:else}<Plus size={14} />{/if}
-          </button>
-        {/if}
-      </header>
+      <ActionContextMenu items={collectionMenu(group, groupPaths, matches[0])}
+        label={`Actions for ${groupTitle[group]} · ${groupPaths.length} ${groupPaths.length === 1 ? 'file' : 'files'}`}>
+        {#snippet children(openAt)}
+          <header>
+            <button class="group-toggle" aria-expanded={expanded} disabled={reveal}
+              aria-keyshortcuts="Shift+F10"
+              onclick={() => collapsed[group] = !collapsed[group]}>
+              {#if expanded}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if}
+              <span>{groupTitle[group]}</span>
+              <span class="group-count">{matches.length}</span>
+            </button>
+            {#if group !== 'conflicts' && !operation && !choosing && matches.length}
+              {@const action = `${group === 'staged' ? 'Unstage' : 'Stage'} ${filter || shown.size !== matches.length ? 'shown' : 'all'} ${group} files`}
+              <button class="file-action" aria-label={action} title={action}
+                disabled={locked || !shown.size} onclick={() => changeStaging(group, [...shown])}>
+                {#if group === 'staged'}<Minus size={14} />{:else}<Plus size={14} />{/if}
+              </button>
+            {/if}
+          </header>
+        {/snippet}
+      </ActionContextMenu>
       {#if expanded}
         <!-- Rows in a group share the same instructions for each partial and selection state. -->
         {#each [false, true] as partial}
@@ -676,7 +728,7 @@
   .review-filter { justify-content: space-between; padding: 4px 8px 4px 12px; font-size: 12px; color: var(--color-muted); }
   .review-filter button { color: var(--color-accent); }
   .changed-files-scroll { flex: 1; min-height: 0; overflow: auto; padding: 3px 4px; }
-  .change-group > header { display: flex; align-items: center; gap: 2px; height: 28px; padding-right: 3px; }
+  .change-group header { display: flex; align-items: center; gap: 2px; height: 28px; padding-right: 3px; }
   .group-toggle {
     display: flex;
     flex: 1;
