@@ -1,3 +1,4 @@
+import { SvelteSet } from 'svelte/reactivity';
 import { readSetting, saveSetting } from './storage';
 import { BranchworkClient } from '../api/client';
 import type { NetworkReview } from '../types/git';
@@ -19,7 +20,7 @@ export function fetchAge(time: number | undefined, now: number) {
 
 class Tracking {
   private request = 0;
-  private scope = '';
+  private scope = $state('');
   private snapshot = $state.raw<NetworkReview>();
   private times = new Map<string, number>();
   counts = $derived(this.snapshot?.counts ?? undefined);
@@ -28,7 +29,8 @@ class Tracking {
   canSchedule = $derived(this.available && !!this.snapshot?.fetchIdentity);
   interval = $state(0);
   fetched = $state<number>();
-  fetching = $state(false);
+  private fetchingScopes = new SvelteSet<string>();
+  fetching = $derived(this.fetchingScopes.has(this.scope));
   state = $state<'loading' | 'unavailable' | 'untracked' | 'ready'>('loading');
   failure = $state('');
 
@@ -89,16 +91,17 @@ class Tracking {
     };
   }
 
-  async fetch(automatic = false) {
+  async fetch(automatic: boolean | 'open' = false) {
     const { id, status } = store;
     const ref = status?.currentRef;
     const review = this.snapshot;
-    if (!ref || !review?.fetch || this.fetching || store.busy || store.loading ||
-        store.progress || store.action?.operation || review.oid !== status.head ||
-        key(id, ref, review) !== this.scope) return;
-    if (automatic && (!this.interval || document.hidden || document.querySelector('[role=dialog]'))) return;
-    this.fetching = true;
     const scope = this.scope;
+    if (!ref || !review?.fetch || !scope || this.fetchingScopes.has(scope) || store.busy || store.loading ||
+        store.progress || store.action?.operation || review.oid !== status.head ||
+        key(id, ref, review) !== scope) return;
+    if (automatic === true && (!this.interval || document.hidden || document.querySelector('[role=dialog]'))) return;
+    if (automatic === 'open' && (document.hidden || document.querySelector('[role=dialog]'))) return;
+    this.fetchingScopes.add(scope);
     try {
       const request = new BranchworkClient(id).network<{ ok: boolean }>({
         op: 'fetch', ref, head: review.head, oid: review.oid,
@@ -115,7 +118,7 @@ class Tracking {
         // A changed tip or URL invalidates the old ticket. Retry with a fresh local review.
         await store.refreshAfterOperation(id);
       }
-    } finally { this.fetching = false; }
+    } finally { this.fetchingScopes.delete(scope); }
   }
 }
 export const tracking = new Tracking();

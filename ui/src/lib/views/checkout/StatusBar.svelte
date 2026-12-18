@@ -10,8 +10,16 @@
   const disabled = $derived(store.loading || store.busy || tracking.fetching || !!store.action?.operation || !!store.progress);
   const age = $derived(fetchAge(tracking.fetched, Math.max(now, tracking.fetched ?? 0)));
   const stale = $derived(!tracking.fetched || now - tracking.fetched >= 3600000);
+  let autoFetchedCheckout = '';
   $effect(() => {
-    void tracking.load(store.id, status?.currentRef, status?.head);
+    const checkout = store.id;
+    const ref = status?.currentRef;
+    const head = status?.head;
+    void tracking.load(checkout, ref, head).then(() => {
+      if (!checkout || !store.status || checkout !== store.id || autoFetchedCheckout === checkout) return;
+      autoFetchedCheckout = checkout;
+      if (ref && head && tracking.available) void tracking.fetch('open');
+    });
   });
   $effect(() => {
     const minutes = tracking.interval;

@@ -5,6 +5,7 @@
   import Button from '../components/ui/Button.svelte';
   import IconButton from '../components/ui/IconButton.svelte';
   import Verdict from '../components/ui/Verdict.svelte';
+  import { tracking } from '../stores/tracking.svelte';
   import { plural } from '../text';
   import RevisionReview from './RevisionReview.svelte';
   import { ApiError, BranchworkClient } from '../api/client';
@@ -12,10 +13,11 @@
   import { toasts } from '../stores/toast.svelte';
   import type { NetworkReview } from '../types/git';
 
-  let { open = $bindable(false), initialAction, pushTarget, onsettings, onpull }: {
+  let { open = $bindable(false), initialAction, pushTarget, quick = false, onsettings, onpull }: {
     open?: boolean;
     initialAction?: 'pull' | 'push';
     pushTarget?: { ref: string; oid: string };
+    quick?: boolean;
     onsettings: () => void;
     onpull?: () => void;
   } = $props();
@@ -24,6 +26,7 @@
   let loading = $state(false);
   let busy = $state(false);
   let error = $state('');
+  let needsReview = $state(false);
   let recovery = $state<'fetch' | 'review' | null>(null);
   const recoveryId = $props.id();
   let strategy = $state<HTMLSelectElement>();
@@ -81,17 +84,18 @@
   // Without a usable upstream the only way forward is the remote configuration.
   const needsRemotes = $derived(!loading && !error && !stale && !(review && available.length) && !!sourceRef);
   const remotesLabel = $derived(review?.publish ? 'Publish branch…' : destination ? 'Open Remotes…' : 'Set upstream…');
+  const showModal = $derived(!quick || needsReview);
 
   $effect(() => {
     const checkout = checkoutStore.id;
     const ref = sourceRef;
     const action = initialAction;
     if (!open) return;
-    untrack(() => void load(checkout, ref, action));
+    untrack(() => void load(checkout, ref, action, true));
     return () => { reviewRequest++; };
   });
 
-  async function load(checkout = checkoutStore.id, ref = sourceRef, action = initialAction) {
+  async function load(checkout = checkoutStore.id, ref = sourceRef, action = initialAction, quickStart = false) {
     const request = ++reviewRequest;
     const isCurrent = () => open && request === reviewRequest && checkout === checkoutStore.id;
     // Keep an ordinary Push in view after recovery. A force push always requires a new choice.
@@ -100,8 +104,13 @@
     recovery = null;
     error = '';
     operation = '';
+    needsReview = quick && !quickStart;
     loading = Boolean(checkout && ref);
-    if (!checkout || !ref) return;
+    if (!checkout || !ref) {
+      if (quick) needsReview = true;
+      return;
+    }
+    let quickOperation: Operation | '' = '';
     try {
       const snapshot = await new BranchworkClient(checkout).networkReview(ref, true);
       if (!isCurrent()) return;
@@ -113,14 +122,28 @@
         throw new Error('The checked-out branch changed. Review the remote action again.');
       }
       reviewed = { checkout, ref, review: snapshot };
+      if (quickStart && quick && action === 'pull' && snapshot.update &&
+          !(snapshot.counts?.ahead && snapshot.counts.behind)) {
+        quickOperation = 'update';
+      } else if (quickStart && quick && action === 'push' && !target && snapshot.current &&
+          snapshot.push && snapshot.counts?.behind === 0) {
+        quickOperation = 'push';
+      }
       // A known divergence calls for an explicit choice of integration strategy.
       if (action !== 'pull' || !snapshot.counts?.ahead || !snapshot.counts.behind) {
         operation = retryPush && available.includes('push') ? 'push' : available[0] ?? '';
       }
     } catch (cause) {
-      if (isCurrent()) error = cause instanceof Error ? cause.message : String(cause);
+      if (isCurrent()) {
+        error = cause instanceof Error ? cause.message : String(cause);
+        if (quick) needsReview = true;
+      }
     } finally {
       if (isCurrent()) loading = false;
+    }
+    if (isCurrent()) {
+      if (quickOperation) void run(quickOperation);
+      else if (quick) needsReview = true;
     }
   }
 
@@ -164,6 +187,7 @@
       await checkoutStore.refreshAfterOperation(checkout, refreshHistory);
       if (!open || checkout !== checkoutStore.id) return;
       if (reviewAfterFetch || result.reviewedUpstreamChanged) {
+        if (quick) needsReview = true;
         await load();
         if (result.reviewedUpstreamChanged && open && checkout === checkoutStore.id && !error) {
           error = result.message || 'The upstream changed. Review the fetched commits before pulling again.';
@@ -172,6 +196,7 @@
       }
       if (result.paused) toasts.notify(result.message || 'Operation paused for conflict review.', 'warning');
       else toasts.notify(result.message || `${labels[action]} completed.`, 'success');
+      if (action === 'push') void tracking.load(checkout, ref, checkoutStore.status?.head);
       open = false;
     } catch (cause) {
       if (cause instanceof ApiError) {
@@ -179,6 +204,7 @@
         if (cause.status === 412) recovery = 'review';
       }
       error = cause instanceof Error ? cause.message : String(cause);
+      if (quick) needsReview = true;
       await checkoutStore.refreshAfterOperation(checkout, refreshHistory);
     } finally {
       busy = false;
@@ -191,6 +217,7 @@
   }
 </script>
 
+{#if showModal}
 <Modal title={modalTitle} {subtitle} size={showReview ? 'xl' : 'md'} bind:open {busy} error={recovery ? '' : error}>
   {#if loading}
     <Verdict tone="busy">Reviewing branch tracking…</Verdict>
@@ -291,6 +318,7 @@
     </Button>
   {/snippet}
 </Modal>
+{/if}
 
 <style>
   .review-target { min-width: 0; overflow-wrap: anywhere; }

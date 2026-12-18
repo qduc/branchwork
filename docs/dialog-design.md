@@ -117,7 +117,7 @@ DESIGN.md's surface guide already maps needs to surfaces. This audit applies tha
 3. **Is it a preference that applies immediately?** Use a popover beside its control.
 4. **Is it one short input on a visible object?** Edit it inline, or in a popover anchored to the object.
 5. **Can the effect be undone easily?** Run it directly and show a toast with **Undo**.
-6. **Otherwise it's a consequential decision** (it rewrites history, publishes, can't be undone, or needs review before writing). Use a focused dialog.
+6. **Otherwise it's a consequential decision** (it rewrites history, publishes, can't be undone, or needs review before writing). Use a focused dialog. Ordinary current-branch Pull and Push are explicit exceptions: use fast-forward-only Pull and start Push directly only when tracking counts confirm no incoming commits. Keep a focused review for diverged Pulls, branch-targeted pushes, unknown or moved destinations, and force pushes.
 
 ### Result
 
@@ -161,7 +161,7 @@ DESIGN.md's surface guide already maps needs to surfaces. This audit applies tha
 - Stash *save* (part of `StashActionModal`). Use a message field and an *include untracked* checkbox where the Stash action lives. *Apply and keep* and *Apply and remove* run directly with a result toast.
 
 **Keep as a dialog.** These are consequential decisions, and the visual redesign applies to them.
-- Merge review (`GitOperationModal`), Pull and Push review (`NetworkActionModal`), rebase, reset (`ResetModal`), delete branch, undo latest commit, the reword, squash and drop reviews, `InteractiveRebaseModal`, `AutosquashModal` and `BatchSeriesModal`.
+- Merge review (`GitOperationModal`), Pull and Push review when a strategy or destination needs attention (`NetworkActionModal`), rebase, reset (`ResetModal`), delete branch, undo latest commit, the reword, squash and drop reviews, `InteractiveRebaseModal`, `AutosquashModal` and `BatchSeriesModal`.
 - Destructive confirmations: `DiscardConfirmModal`, `DeleteUntrackedModal`, `DiscardHunkModal`, `BranchCleanupModal`, `StaleTrackingModal`, stash *drop*, worktree *remove*, and recovery *skip* and *abort*.
 - `WorktreesModal` *add*. It has several inputs and creates files on disk.
 
