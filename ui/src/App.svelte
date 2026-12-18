@@ -332,7 +332,7 @@
       onreview={entry => { if (dialog === session) openTool(entry); }}
       onopen={entry => { if (dialog === session) openDiffEntry(entry); }} />
   {/if}
-  {#if action === 'network'}<NetworkActionModal pushTarget={session.pushTarget} initialAction={target === 'push' || target === 'pull' ? target : undefined} onpull={() => navigate('network:pull')} bind:open={() => true, setOpen} onsettings={() => navigate(session.pushTarget ? `remote-settings:${session.pushTarget.ref}` : 'remote-settings')} />{/if}
+  {#if action === 'network'}<NetworkActionModal pushTarget={session.pushTarget} initialAction={target === 'push' || target === 'pull' ? target : undefined} quick={target === 'push' || target === 'pull'} onpull={() => navigate('network:pull')} bind:open={() => true, setOpen} onsettings={() => navigate(session.pushTarget ? `remote-settings:${session.pushTarget.ref}` : 'remote-settings')} />{/if}
   {#if action === 'stale-tracking'}<StaleTrackingModal bind:open={() => true, setOpen} initialRemote={target || 'origin'} />{/if}
   {#if action === 'tags'}<TagsModal onaction={navigate} bind:open={() => true, setOpen} onopencommit={viewCommit} oncreate={() => navigate('tag')} />{/if}
   {#if action === 'save-stash'}<StashActionModal action="save" bind:open={() => true, setOpen} />{/if}

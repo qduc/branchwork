@@ -209,6 +209,55 @@ it('preselects fast-forward only for Pull and requires separate confirmation', a
   });
 });
 
+it('runs a safe toolbar Pull without opening its review dialog', async () => {
+  const fetcher = networkFetch(() => networkReview(0, 2));
+  vi.stubGlobal('fetch', fetcher);
+  render(NetworkActionModal, { open: true, initialAction: 'pull', quick: true, onsettings: vi.fn() });
+  await waitFor(() => expect(posted(fetcher.mock.calls)).toHaveLength(1));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(requestUrl(posted(fetcher.mock.calls)[0][0]).searchParams.get('op')).toBe('update');
+});
+
+it('runs a safe toolbar Push without opening its review dialog', async () => {
+  const fetcher = networkFetch(() => networkReview(2, 0));
+  vi.stubGlobal('fetch', fetcher);
+  render(NetworkActionModal, { open: true, initialAction: 'push', quick: true, onsettings: vi.fn() });
+  await waitFor(() => expect(posted(fetcher.mock.calls)).toHaveLength(1));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(requestUrl(posted(fetcher.mock.calls)[0][0]).searchParams.get('op')).toBe('push');
+});
+
+it('keeps the Pull strategy review when the branches have diverged', async () => {
+  const fetcher = networkFetch(() => networkReview(1, 2));
+  vi.stubGlobal('fetch', fetcher);
+  render(NetworkActionModal, { open: true, initialAction: 'pull', quick: true, onsettings: vi.fn() });
+  const strategy = await screen.findByLabelText<HTMLSelectElement>('Integration strategy');
+  expect(strategy.value).toBe('');
+  expect(screen.getByRole('dialog', { name: 'Pull into main' })).toBeTruthy();
+  expect(posted(fetcher.mock.calls)).toHaveLength(0);
+});
+
+it('keeps Push review when the destination already has incoming commits', async () => {
+  const fetcher = networkFetch(() => networkReview(2, 1));
+  vi.stubGlobal('fetch', fetcher);
+  render(NetworkActionModal, { open: true, initialAction: 'push', quick: true, onsettings: vi.fn() });
+  await screen.findByText(/upstream\/stable has 1 new commit/);
+  expect(screen.getByRole('dialog', { name: 'Push main' })).toBeTruthy();
+  expect(posted(fetcher.mock.calls)).toHaveLength(0);
+});
+
+it('shows a direct Push failure and recovery without hiding the Git error', async () => {
+  const fetcher = vi.fn((url: string, init?: RequestInit) => Promise.resolve(
+    init?.method === 'POST' ? new Response('Credential helper required', { status: 400 })
+      : reviewDetails(requestUrl(url)) ?? jsonResponse(networkReview(1, 0))
+  ));
+  vi.stubGlobal('fetch', fetcher);
+  render(NetworkActionModal, { open: true, initialAction: 'push', quick: true, onsettings: vi.fn() });
+  await screen.findByText('Credential helper required');
+  expect(screen.getByRole('dialog', { name: 'Push main' })).toBeTruthy();
+  expect(posted(fetcher.mock.calls)).toHaveLength(1);
+});
+
 it('distinguishes a configured merge commit from an explicit fast-forward only pull', async () => {
   const fetcher = networkFetch(() => ({ ...networkReview(0, 1), mergeMode: '--no-ff' }));
   vi.stubGlobal('fetch', fetcher);
@@ -268,6 +317,31 @@ it('keeps Pull open and requires a second confirmation when fetch reveals a movi
   expect(posted(fetcher.mock.calls)).toHaveLength(1);
   expect(requestUrl(posted(fetcher.mock.calls)[0][0]).searchParams.get('reviewedUpstream')).toBe('missing');
   await fireEvent.click(pull);
+  expect(requestUrl(posted(fetcher.mock.calls)[1][0]).searchParams.get('reviewedUpstream')).toBe(newTip);
+});
+
+it('does not automatically Pull again after the upstream moves during its one-click attempt', async () => {
+  let fetched = false;
+  const newTip = '4'.repeat(40);
+  const fetcher = vi.fn((path: string, init?: RequestInit) => {
+    const url = requestUrl(path);
+    if (init?.method === 'POST') {
+      if (fetched) return Promise.resolve(jsonResponse({ ok: true }));
+      fetched = true;
+      return Promise.resolve(jsonResponse({ ok: false, reviewedUpstreamChanged: true }));
+    }
+    return Promise.resolve(reviewDetails(url) ?? jsonResponse({
+      ...networkReview(0, fetched ? 2 : 1), upstreamOid: fetched ? newTip : ''
+    }));
+  });
+  vi.stubGlobal('fetch', fetcher);
+  render(NetworkActionModal, { open: true, initialAction: 'pull', quick: true, onsettings: vi.fn() });
+  await screen.findByText('The upstream changed. Review the fetched commits before pulling again.');
+  expect(posted(fetcher.mock.calls)).toHaveLength(1);
+  const pull = screen.getByRole<HTMLButtonElement>('button', { name: 'Pull' });
+  expect(pull.disabled).toBe(false);
+  await fireEvent.click(pull);
+  await waitFor(() => expect(posted(fetcher.mock.calls)).toHaveLength(2));
   expect(requestUrl(posted(fetcher.mock.calls)[1][0]).searchParams.get('reviewedUpstream')).toBe(newTip);
 });
 
@@ -332,7 +406,7 @@ it('keeps a non-current Push on the selected branch through Fetch and review', a
   }));
   vi.stubGlobal('fetch', fetcher);
   render(NetworkActionModal, {
-    open: true, initialAction: 'push', pushTarget: { ref: localRef, oid: commit }, onsettings: vi.fn(), onpull: vi.fn()
+    open: true, initialAction: 'push', pushTarget: { ref: localRef, oid: commit }, quick: true, onsettings: vi.fn(), onpull: vi.fn()
   });
   await screen.findByText(/Switch to one/);
   expect(screen.getByRole('dialog', { name: 'Push one' })).toBeTruthy();

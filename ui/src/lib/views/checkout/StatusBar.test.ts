@@ -18,7 +18,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-it('keeps sync local by default and routes each indicator to the relevant review', async () => {
+it('fetches once when opening a checkout and routes each indicator to the relevant review', async () => {
   const network = vi.spyOn(api, 'network').mockResolvedValue({ ok: true });
   vi.spyOn(api, 'networkReview').mockResolvedValue(review);
   vi.spyOn(store, 'refreshAfterOperation').mockResolvedValue(undefined);
@@ -33,11 +33,39 @@ it('keeps sync local by default and routes each indicator to the relevant review
   expect(onaction.mock.calls.flat()).toEqual(['network:outgoing', 'network:incoming']);
   await fireEvent.click(screen.getByText('1 staged'));
   expect(onchanges).toHaveBeenCalledWith(true);
-  await tracking.fetch(true);
-  expect(network).not.toHaveBeenCalled();
-  await fireEvent.click(screen.getByText('Fetch time unknown'));
-  await waitFor(() => expect(screen.getByText('Fetched just now')).toBeTruthy());
+  await waitFor(() => expect(network).toHaveBeenCalledTimes(1));
   expect(network).toHaveBeenCalledWith(expect.objectContaining({ op: 'fetch', ticket: 'ticket', ref: 'refs/heads/main' }), '');
+  await tracking.fetch(true);
+  expect(network).toHaveBeenCalledTimes(1);
+  await fireEvent.click(await screen.findByText('Fetched just now'));
+  await waitFor(() => expect(screen.getByText('Fetched just now')).toBeTruthy());
+  expect(network).toHaveBeenCalledTimes(2);
+});
+
+it('starts the new checkout fetch while an earlier checkout fetch is still running', async () => {
+  let finishFirst!: (result: { ok: boolean }) => void;
+  let finishSecond!: (result: { ok: boolean }) => void;
+  const network = vi.spyOn(api, 'network')
+    .mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { finishSecond = resolve; }));
+  vi.spyOn(api, 'networkReview').mockResolvedValue(review);
+  vi.spyOn(api, 'networkProgress').mockResolvedValue(null);
+  const refresh = vi.spyOn(store, 'refreshAfterOperation').mockResolvedValue(undefined);
+  store.id = 'one';
+  store.status = { currentRef: 'refs/heads/main', branch: 'main', head: 'abc', root: '/', repo: 'one',
+    changedCount: 0, stagedCount: 0, trackedChanges: false };
+  render(StatusBar, { onaction: vi.fn(), onchanges: vi.fn() });
+  await waitFor(() => expect(network).toHaveBeenCalledTimes(1));
+
+  store.id = 'two';
+  store.status = { currentRef: 'refs/heads/main', branch: 'main', head: 'abc', root: '/', repo: 'two',
+    changedCount: 0, stagedCount: 0, trackedChanges: false };
+  await waitFor(() => expect(network).toHaveBeenCalledTimes(2));
+
+  finishFirst({ ok: true });
+  finishSecond({ ok: true });
+  await waitFor(() => expect(refresh).toHaveBeenCalledWith('two', false));
+  expect(refresh).not.toHaveBeenCalledWith('one', false);
 });
 
 it('scopes background fetch to the configured endpoint and refuses unsupported intervals', async () => {
