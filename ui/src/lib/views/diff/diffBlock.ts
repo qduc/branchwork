@@ -1,5 +1,6 @@
 import type { PatchHunk, PatchLine } from '../../git/patch';
 import { lineWordRanges } from '../../git/wordDiff';
+import type { DiffCode, DiffSide as Side } from './diffSyntax';
 
 // Word-level highlights replace text nodes inside <code>. The concatenated
 // text stays identical, so copying, searching and aria labels are untouched.
@@ -20,8 +21,6 @@ function appendText(element: HTMLElement, text: string, ranges: Array<[number, n
   if (cursor < text.length) element.append(text.slice(cursor));
 }
 
-type Side = 'before' | 'after';
-
 interface Block {
   hunk: PatchHunk;
   start: number;
@@ -38,7 +37,7 @@ interface Block {
 // per gutter, marker and line. Never parse patch content as markup.
 export function createDiffBlock(node: HTMLElement, block: Block) {
   const { hunk, split, start, end, changes, selectable, inspect, inspectBefore } = block;
-  const lines: { element: HTMLElement; line: PatchLine }[] = [];
+  const lines: (DiffCode & { element: HTMLElement })[] = [];
   const buttons: { element: HTMLButtonElement; index: number }[] = [];
   const numbers: { element: HTMLButtonElement; side: Side; number: number }[] = [];
   const rows: { element: HTMLElement; line: PatchLine; change?: number }[] = [];
@@ -89,7 +88,7 @@ export function createDiffBlock(node: HTMLElement, block: Block) {
     if (line.text) appendText(code, line.text, highlight);
     else code.append(document.createElement('br'));
     element.append(code);
-    lines.push({ element, line });
+    lines.push({ element, code, line, side: layout === 'before' || line.kind === 'del' ? 'before' : 'after' });
     return element;
   }
 

@@ -127,6 +127,8 @@ export class BranchworkClient {
     return this.readPatchPages('inspect', { op: 'working', mode: 'file', ref, file }, signal);
   }
   inspect<T = Record<string, unknown>>(params: Record<string, unknown>, signal?: AbortSignal) { return this.get<T>('inspect', params, signal); }
+  /** The text of an exact Git blob, or null when it is binary or too large to read. */
+  readBlob(id: string, signal?: AbortSignal) { return this.inspect<string | null>({ op: 'object', id }, signal); }
   async inspectPatch(params: Record<string, unknown>) {
     const response = await transportFetch(this.base('inspect', params));
     if (!response.ok) throw new Error((await response.text()) || response.statusText);

@@ -11,6 +11,9 @@ pub(super) fn inspect(repo: &Path, r: &Request) -> Result<Response> {
     if matches!(operation, "blame" | "line-history") {
         return inspect_lines(repo, r, operation);
     }
+    if operation == "object" {
+        return blob_text(repo, r.get("id")?);
+    }
     let oid = revision(repo, r.get("ref")?)?;
     let file = r.query.get("path").map(String::as_str).unwrap_or("");
     let object = if file.is_empty() { oid.clone() } else { format!("{oid}:{}", safe_file(file)?) };
@@ -75,6 +78,26 @@ pub(super) fn inspect(repo: &Path, r: &Request) -> Result<Response> {
         }
         _=>Err("Unknown inspection.".into())
     }
+}
+
+// The blob named by a patch's index line. Null tells the client to manage
+// without the whole file, which is expected for binary and very large files.
+fn blob_text(repo: &Path, id: &str) -> Result<Response> {
+    const MAX_BYTES: u64 = 1024 * 1024;
+    if !matches!(id.len(), 4..=64) || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Choose an exact file object.".into());
+    }
+    let mut git = cmd(repo);
+    git.args(["cat-file", "blob", id]);
+    let bytes = read_git_stream(&mut git, None, |stdout| {
+        let mut bytes = Vec::new();
+        stdout.take(MAX_BYTES + 1).read_to_end(&mut bytes).map_err(|error| error.to_string())?;
+        let too_large = bytes.len() as u64 > MAX_BYTES;
+        Ok((bytes, too_large))
+    })?;
+    let text = String::from_utf8(bytes).ok()
+        .filter(|text| text.len() as u64 <= MAX_BYTES && !text.contains('\0'));
+    Ok(answer(JSON, text.map_or_else(|| "null".into(), |text| json(&text))))
 }
 
 fn tree_page(repo: &Path, r: &Request, oid: &str, directory: &str, object: &str) -> Result<Response> {

@@ -439,7 +439,7 @@
         {/if}
       </aside>
     {/if}
-    <DiffViewer bind:this={viewer} {patch} file={displayedFile} {error} {loading} {readingKey} readonly inspectBefore={Boolean(before)}
+    <DiffViewer bind:this={viewer} {patch} checkout={checkoutId} file={displayedFile} {error} {loading} {readingKey} readonly inspectBefore={Boolean(before)}
       beforeLabel={labels?.[0] ?? (before ? before.slice(0, 7) : 'Before')} afterLabel={labels?.[1] ?? commitId.slice(0, 7)}
       oninspect={(side, start, end) => {
         const ref = side === 'before' ? before : commitId;

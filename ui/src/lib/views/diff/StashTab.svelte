@@ -189,7 +189,7 @@
       </div>
       {#if patchFile}
         {@const source = patchFile.source}
-        <DiffViewer bind:this={viewer} readonly {patch} {loading} error={patchError} file={patchFile.path}
+        <DiffViewer bind:this={viewer} readonly {patch} {loading} error={patchError} checkout={client.checkout} file={patchFile.path}
           beforeLabel={source === 'untracked' ? 'Empty file' : source === 'unstaged' ? 'Stashed index' : 'Base commit'}
           afterLabel={source === 'untracked' ? 'Untracked in stash' : source === 'staged' ? 'Stashed index' : 'Stashed working tree'}
           readingKey={JSON.stringify([client.checkout, 'stash', active.id, source, patchFile.path])} />

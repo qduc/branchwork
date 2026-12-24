@@ -6,6 +6,8 @@
   import { ChevronDown, ChevronUp, Copy, FileCode2, ListFilter, Search, Undo2, X } from '@lucide/svelte';
   import { tick, untrack, type Snippet } from 'svelte';
   import { createDiffBlock } from './diffBlock';
+  import { createDiffSyntax } from './diffSyntax';
+  import { BranchworkClient } from '../../api/client';
   import { parsePatch } from '../../git/patch';
   import type { PatchHunk, PatchLine } from '../../git/patch';
   import { preferences } from '../../stores/preferences.svelte';
@@ -14,10 +16,12 @@
   import { toasts } from '../../stores/toast.svelte';
 
   type Side = 'before' | 'after';
-  let { patch, file = '', readonly = false, staged = false, onstage, ondiscard, onstagelines, inspectBefore = false, oninspect,
+  let { patch, file = '', checkout, readonly = false, staged = false, onstage, ondiscard, onstagelines, inspectBefore = false, oninspect,
     beforeLabel, afterLabel, pending = false, loading = false, error = '', toolbarTail, readingKey }: {
     patch: string;
     file?: string;
+    /** Lets syntax colors read the whole file instead of guessing from a hunk. */
+    checkout?: string;
     readonly?: boolean;
     staged?: boolean;
     onstage?: (hunk: number) => Promise<void>;
@@ -35,6 +39,11 @@
   } = $props();
 
   const parsed = $derived(parsePatch(patch));
+  const syntax = $derived.by(() => {
+    const client = checkout ? new BranchworkClient(checkout) : undefined;
+    return createDiffSyntax(parsed, file, client && ((id, signal) => client.readBlob(id, signal)));
+  });
+  $effect(() => syntax.dispose);
   let filtersOpen = $state(false);
   let collapseContext = $state(false);
   let hideWhitespace = $state(false);
@@ -375,6 +384,7 @@
       const { rows, lines, buttons, numbers } = createDiffBlock(node, {
         ...block, split, changes: changes.byOffset, inspect: readonly && !!oninspect, inspectBefore
       });
+      $effect(() => syntax.highlight(node, lines, block.hunk));
       if (rows.some(row => row.line.kind === 'context')) $effect(() => {
         let next: HTMLElement | null = null;
         for (let i = rows.length - 1; i >= 0; i--) {
@@ -677,7 +687,7 @@
     }
     .line-marker { width: 2ch; flex: none; color: var(--diff-line-color); text-align: center; user-select: none; }
     .diff-code code { flex: 1; min-width: 0; padding: 0 .8ch; font: inherit; overflow-wrap: anywhere; tab-size: 4; white-space: pre-wrap; }
-    .diff-code.add code .word-change { background: color-mix(in srgb, var(--color-green) 32%, transparent); border-radius: 3px; }
+    .diff-code.add code .word-change { background: color-mix(in srgb, var(--color-green) 26%, transparent); border-radius: 3px; }
     .diff-code.del code .word-change { background: color-mix(in srgb, var(--color-red) 32%, transparent); border-radius: 3px; }
     .diff-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .diff-pair > .diff-code:first-child { border-right: 1px solid var(--color-line); }

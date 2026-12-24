@@ -246,7 +246,7 @@
           <p>Showing the start of a large comparison. Select Full versions to read the original text.</p>
           <pre class="workflow-preview">{comparison.text}</pre>
         {:else if comparison.text}
-          <DiffViewer patch={comparison.text} readonly />
+          <DiffViewer patch={comparison.text} {file} checkout={checkoutId} readonly />
         {:else}<p>The two versions match.</p>{/if}
       {:else}
         {#each stages as stage}

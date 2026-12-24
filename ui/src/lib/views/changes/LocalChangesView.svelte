@@ -181,12 +181,13 @@
       <span>Previous {showPrevious.staged ? 'staged' : 'unstaged'} diff</span>
       <button onclick={() => previousPreview = undefined}>Show current diff</button>
     </div>
-    <DiffViewer patch={showPrevious.patch} file={showPrevious.file} readonly
+    <DiffViewer patch={showPrevious.patch} checkout={checkoutStore.id} file={showPrevious.file} readonly
       beforeLabel={showPrevious.staged ? 'HEAD' : 'Index'} afterLabel={showPrevious.staged ? 'Index' : 'Working tree'}
       toolbarTail={expandButton} />
   {:else if previewVisible}
     <DiffViewer
       patch={checkoutStore.activePatch}
+      checkout={checkoutStore.id}
       file={checkoutStore.selectedFile}
       readingKey={JSON.stringify([checkoutStore.id, checkoutStore.selectedFile, checkoutStore.selectedArea])}
       loading={checkoutStore.patchLoading} {pending}

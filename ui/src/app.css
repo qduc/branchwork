@@ -8,6 +8,8 @@
   --color-green: #65c68b; --color-amber: #e6b35a; --color-red: #ef7777;
   --color-add-bg: #18372a; --color-add-ink: #a9e5bd; --color-del-bg: #3a2025; --color-del-ink: #f3aeb4;
   --color-hunk-bg: #202a38;
+  /* Readable on added, removed and changed-word backgrounds. Avoid red and green, which mean removed and added. */
+  --color-syntax-keyword: #d9c0ff; --color-syntax-string: #efcb98; --color-syntax-number: #ffc2ae; --color-syntax-comment: #c8ccd4; --color-syntax-function: #b3d1ff; --color-syntax-type: #8fdfe4;
   --color-lane-1: #77a8ff; --color-lane-2: #c084fc; --color-lane-3: #55c6a3; --color-lane-4: #f0b45c; --color-lane-5: #ed7183; --color-lane-6: #67d2dc;
   --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "SFMono-Regular", Consolas, monospace;
@@ -15,7 +17,15 @@
 }
 
 :root { color-scheme: dark; font-family: var(--font-sans); font-size: 13px; font-variant-numeric: tabular-nums; color: var(--color-text); background: var(--color-bg); --z-sticky:10; --z-drawer:20; --z-overlay:40; --z-modal:50; --z-menu:60; --z-toast:100 }
-@media (prefers-color-scheme:light) { :root { color-scheme:light; --color-primary:#2460c2; --color-green:#18794e; --color-amber:#9b6200; --color-red:#b42335; --color-bg:#ffffff; --color-side:#f3f4f6; --color-panel:#fff; --color-raised:#f1f3f6; --color-line:#d9dee7; --color-line-strong:#bdc5d1; --color-text:#1d2430; --color-muted:#5d6673; --color-dim:#565f6e; --color-selection:#d4e6ff; --color-accent:#1f59b7; --color-lane-1:#2a65c6; --color-lane-2:#8849b6; --color-lane-3:#247f67; --color-lane-4:#965c05; --color-lane-5:#b1344f; --color-lane-6:#157684; --color-add-bg:#def5e8; --color-add-ink:#14512e; --color-del-bg:#fbe5e7; --color-del-ink:#8c2732; --color-hunk-bg:#e9eef7 } }
+@media (prefers-color-scheme:light) { :root { color-scheme:light; --color-primary:#2460c2; --color-green:#18794e; --color-amber:#9b6200; --color-red:#b42335; --color-bg:#ffffff; --color-side:#f3f4f6; --color-panel:#fff; --color-raised:#f1f3f6; --color-line:#d9dee7; --color-line-strong:#bdc5d1; --color-text:#1d2430; --color-muted:#5d6673; --color-dim:#565f6e; --color-selection:#d4e6ff; --color-accent:#1f59b7; --color-lane-1:#2a65c6; --color-lane-2:#8849b6; --color-lane-3:#247f67; --color-lane-4:#965c05; --color-lane-5:#b1344f; --color-lane-6:#157684; --color-add-bg:#def5e8; --color-add-ink:#14512e; --color-del-bg:#fbe5e7; --color-del-ink:#8c2732; --color-hunk-bg:#e9eef7; --color-syntax-keyword:#64259b; --color-syntax-string:#634000; --color-syntax-number:#7d2c11; --color-syntax-comment:#404753; --color-syntax-function:#1b478f; --color-syntax-type:#094f5b } }
+@media not (forced-colors: active) {
+  ::highlight(syntax-keyword) { color:var(--color-syntax-keyword) }
+  ::highlight(syntax-string) { color:var(--color-syntax-string) }
+  ::highlight(syntax-number) { color:var(--color-syntax-number) }
+  ::highlight(syntax-comment) { color:var(--color-syntax-comment) }
+  ::highlight(syntax-function) { color:var(--color-syntax-function) }
+  ::highlight(syntax-type) { color:var(--color-syntax-type) }
+}
 * { box-sizing: border-box }
 html,body,#app { width:100%; min-width:320px; height:100%; margin:0; overflow:hidden }
 button,input,select,textarea { font:inherit }
