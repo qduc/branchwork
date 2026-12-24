@@ -408,7 +408,7 @@
     </div>
     <div class="preview">
       {#if file && fileReview}
-        <DiffViewer bind:this={viewer} {patch} file={file.path} readonly error={patchError} loading={patchLoading} {beforeLabel} {afterLabel}
+        <DiffViewer bind:this={viewer} {patch} {checkout} file={file.path} readonly error={patchError} loading={patchLoading} {beforeLabel} {afterLabel}
           readingKey={JSON.stringify([checkout, working ? other : commit ? firstParent : fileReview.base, commit?.id ?? fileReview.to, file.path, file.oldPath])} />
       {/if}
     </div>

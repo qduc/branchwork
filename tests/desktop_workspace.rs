@@ -2826,6 +2826,35 @@ fn desktop_revision_tree_pages_and_searches_a_pinned_snapshot() {
 }
 
 #[test]
+fn desktop_reads_the_exact_blob_a_patch_names() {
+    let Some(root) = isolated_fixture("desktop_reads_the_exact_blob_a_patch_names") else {
+        return;
+    };
+    let repo = create_checkout(&root, "blob checkout", &["README.md"]);
+    fs::write(repo.join("code.ts"), "const a = \"é\";\n").unwrap();
+    fs::write(repo.join("data.bin"), b"a\0b").unwrap();
+    fs::write(repo.join("latin.txt"), b"caf\xe9\n").unwrap();
+    fs::write(repo.join("limit.txt"), "x".repeat(1024 * 1024)).unwrap();
+    fs::write(repo.join("large.txt"), "x".repeat(1024 * 1024 + 1)).unwrap();
+    git(&repo, &["add", "--", "."]);
+    let workspace = DesktopWorkspace::open(root.join("state"), None).unwrap();
+    let checkout = workspace.register(&repo).unwrap();
+    let read = |id: &str| workspace.request("GET", &format!("/r/{checkout}/api/inspect?op=object&id={id}"), vec![]);
+    let blob = |file: &str| git(&repo, &["rev-parse", &format!(":{file}")]).trim().to_owned();
+    let code = blob("code.ts");
+    fs::write(repo.join("code.ts"), "later edit\n").unwrap();
+    assert_eq!(json(read(&code)), "\"const a = \\\"é\\\";\\n\"");
+    assert_eq!(json(read(&code[..12])), json(read(&code)));
+    assert_eq!(json(read(&blob("limit.txt"))).len(), 1024 * 1024 + 2);
+    for file in ["data.bin", "latin.txt", "large.txt"] {
+        assert_eq!(json(read(&blob(file))), "null", "{file}");
+    }
+    for id in ["HEAD", "--help", "", "abc", &"0".repeat(40), git(&repo, &["rev-parse", "HEAD"]).trim()] {
+        assert_ne!(read(id).status, 200, "{id}");
+    }
+}
+
+#[test]
 fn desktop_patch_pages_keep_hunk_indices_and_reject_stale_edits() {
     let Some(root) = isolated_fixture("desktop_patch_pages_keep_hunk_indices_and_reject_stale_edits") else {
         return;
